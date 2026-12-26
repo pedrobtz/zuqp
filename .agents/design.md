@@ -7,8 +7,10 @@ RFC is now a pointer here.
 - **Status:** Adopted. This file is the package's `.agents/design.md`;
   `.agents/roadmap.md` carries the stages and their exit criteria. Each
   decision in section 16 stays the maintainer's until a stage records it.
-  Revised 2026-10-13 against the DAQP source (see section 21).
-- **Date:** 2026-10-09; revised 2026-10-13.
+  Revised 2026-10-13 against the DAQP source (see section 21), and
+  2026-12-26 with the decisions D16 to D22 on open questions 2 to 8 (see
+  section 22).
+- **Date:** 2026-10-09; revised 2026-10-13 and 2026-12-26.
 - **Package:** `zuqp` (repository skeleton created; neither `zuqp` nor
   `daqp` was in CRAN's package index on 2026-10-13). Vendors DAQP.
 - **Source:** the DAQP repository (`darnstrom/daqp`) at `master` commit
@@ -30,7 +32,9 @@ RFC is now a pointer here.
   alternatives review that proposed this package ("DAQP for quadprog: a
   small, library-free C solver; dense active-set, warm starts"). The
   reading was of source, not of a running build; section 13 says what
-  the first stage measures.
+  the first stage measures. The 2026-12-26 expert review read and built
+  DAQP at v0.12.1 (`08b456a`), the release D19 pins; where this file
+  cites DAQP's source without a version, it means v0.12.1.
 
 ## 1. What zuqp is
 
@@ -72,18 +76,19 @@ The one-line statement that governs every decision below:
 - `qp_model()`: a reusable model whose `f`, bounds and constraint
   vectors (and optionally `H` and `A`) are updated in place and
   re-solved warm.
-- Binary constraints (`binary =`), solved by DAQP's branch and bound.
-  DAQP's branch and bound runs only on the plain active-set path: with a
-  singular `H` or an LP it returns `DAQP_EXIT_NONCONVEX`
-  (`src/api.c`, `daqp_solve`), so binary constraints need a positive
-  definite `H` (§6).
+- Binary constraints on variables (`binary =`) and on rows of `A`
+  (`binary_rows =`), solved by DAQP's branch and bound (D17). At v0.12.1
+  the branch and bound also runs with a singular `H` and with `H = NULL`
+  (mixed-integer LPs), so binary constraints need no positive definite
+  `H` (D19, §6).
 - A `quadprog`-compatible front end, `qp_solve_quadprog()`, taking
   `solve.QP()`'s `Dmat, dvec, Amat, bvec, meq` and returning its list
   shape, so migration is a rename.
 - Exit status as a classed result field, never a silent wrong answer.
-- Every field of `DAQPSettings` reachable through `qp_settings()`,
-  including the branch-and-bound pruning tolerances and the
-  equality-reduction policy (§5).
+- Every field of `DAQPSettings` reachable through `qp_settings()` (19 at
+  v0.12.1), including the branch-and-bound pruning tolerances, the
+  equality-reduction policy and `presolve`, plus zuqp's own opt-in
+  `polish` (§5, D20).
 
 **Later, when asked:**
 
@@ -165,19 +170,22 @@ validate and pack  (R/qp-solve.R, src/zqp_pack.c)
      interface passes a C-contiguous array and the Julia interface
      assigns A' for the same reason)
    - sense flags per constraint: ACTIVE + IMMUTABLE for an equality,
-     BINARY for a binary row, 0 otherwise
+     BINARY for a binary bound or row, 0 otherwise
    |
    v
-DAQP  (src/daqp/, vendored, compiled with -DPROFILING)
+DAQP  (src/vendor/daqp/, v0.12.1, compiled with -DPROFILING)
    - setup_daqp_main() + daqp_solve() for one solve (what
      daqp_quadprog() does, inlined so the workspace is readable)
    - setup_daqp() + daqp_update_ldp() + daqp_solve() for models
    |
    v
 result  (src/zqp_result.c)
-   - x, objective, duals (lam), iterations, nodes, times, whether
-     proximal regularisation was used (work->n_prox), exit flag
-     mapped to a status string
+   - x snapped to the active bounds of the final working set, and
+     polished when asked (D20)
+   - objective, duals (lam) and active (the working set) per D16,
+     iterations, nodes, times, whether proximal regularisation was
+     used (n_prox, of the eliminated problem when elimination ran),
+     exit flag mapped to a status string and success (D18)
 ```
 
 A model (`qp_model()`) is an external pointer to a `DAQPWorkspace` plus
@@ -189,15 +197,20 @@ One-shot solves do not call `daqp_quadprog()`. That function builds a
 workspace on its stack, solves, and frees it, so nothing but
 `DAQPResult` survives; zuqp does the same three steps itself
 (`setup_daqp_main()` with `DAQP_UPDATE_unconstrained |
-DAQP_UPDATE_eliminate`, `daqp_solve()`, the two `free_daqp_*()` calls)
-so that it can read `work->n_prox` before freeing and report whether
-the problem was regularised (§8). `daqp_update_ldp()` is declared in
+DAQP_UPDATE_eliminate`, `daqp_solve()`, the two `free_daqp_*()` calls
+in §12's order) so that it can read `n_prox` before freeing and report
+whether the problem was regularised (§8). When equality elimination
+ran, `n_prox` is read from the eliminated problem, not from the outer
+workspace (D19; that was wrong at `361ce54` too).
+`daqp_update_ldp()` is declared in
 `include/utils.h`, not `include/api.h`; the Python and Julia interfaces
 call it the same way, so it is API in practice (§9).
 
-DAQP calls no R API and prints nothing: `src/api.c` and `src/utils.c`
-include `<stdio.h>` but call nothing from it, and there is no `printf`,
-`exit`, `abort` or `rand` in `src/` (checked at `361ce54`). The timer
+DAQP calls no R API and prints nothing: its only stdio is an unused
+`<stdio.h>` include, there is no `printf`, `exit`, `abort` or `rand` in
+`src/`, and `nm -u` of the objects lists only the allocators, `memcpy`,
+`memmove`, `memset`, `sqrt` and `clock_gettime` (checked at v0.12.1,
+D19). The timer
 exists only under `#ifdef PROFILING` (`src/utils.c`, `src/api.c`): it is
 `clock_gettime(CLOCK_MONOTONIC)` on POSIX and `QueryPerformanceCounter`
 under `_WIN32`. Without `PROFILING`, `time_limit` is never checked and
@@ -209,7 +222,7 @@ build and the Python package both define it; so does zuqp (D10, §13).
 ```r
 # one problem
 qp_solve(H, f, A = NULL, bl = NULL, bu = NULL,
-         lower = NULL, upper = NULL, binary = NULL,
+         lower = NULL, upper = NULL, binary = NULL, binary_rows = NULL,
          settings = qp_settings())
 
 # quadprog's interface, quadprog's result shape
@@ -217,53 +230,67 @@ qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
 
 # repeated problems
 m <- qp_model(H, f, A, bl, bu, lower, upper, binary = NULL,
-              settings = qp_settings())
+              binary_rows = NULL, settings = qp_settings())
 qp_update(m, f = , bl = , bu = , lower = , upper = , H = , A = )
 qp_solve_model(m)
 
 qp_settings(primal_tol = 1e-6, dual_tol = 1e-12, iter_limit = 10000,
             time_limit = 0, eps_prox = -1e-6, eq_reduction = 0,
-            rel_subopt = 0, abs_subopt = 0, fval_bound = 1e30, ...)
+            rel_subopt = 0, abs_subopt = 0, fval_bound = 1e30,
+            presolve = 1, polish = FALSE, ...)
 zuqp_info()
 ```
 
 `qp_settings()` takes every field of `DAQPSettings` under DAQP's name
 with DAQP's default (`daqp_default_settings()`), so DAQP's settings page
-documents zuqp's; the signature above shows the ones users will reach
-for. Two defaults differ from what a `quadprog` user might expect and
-are documented up front: `eps_prox = -1e-6` means *automatic* proximal
-regularisation of a singular `H` (a positive value forces it, `0`
-disables it), and `time_limit = 0` means *no* limit (`Inf` is accepted
-and mapped to `0`).
+documents zuqp's; at v0.12.1 there are 19 (D19), and the signature above
+shows the ones users will reach for. `presolve` (new since `361ce54`,
+default 1) presolves a mixed-integer problem when it is set up and
+reruns on every update of a binary model (§7, §15). One setting is zuqp's own:
+`polish = FALSE`, which when `TRUE` re-solves the free block of the
+final working set with the original `H` (D20, §8). Two defaults differ
+from what a `quadprog` user might expect and are documented up front:
+`eps_prox = -1e-6` means *automatic* proximal regularisation of a
+singular `H` (a positive value forces it, `0` disables it), and
+`time_limit = 0` means *no* limit (`Inf` is accepted and mapped to
+`0`).
 
 **Result** (a list of class `zuqp_result`, the shape `zuprima` shares):
 
 | Field | Meaning |
 | --- | --- |
-| `x` | solution |
-| `value` | objective at `x` |
-| `status` | one of the statuses in the table below |
-| `success` | `status %in% c("optimal", "optimal_inexact")` |
-| `duals` | multipliers, bounds first then rows, signed by side (the `qp_solve()` stage records the sign convention from `ldp2qp_solution`) |
-| `active` | logical, which constraints have a nonzero multiplier (weakly active constraints read `FALSE`; documented) |
-| `regularised` | `TRUE` if DAQP used proximal-point iterations (`work->n_prox > 0`) |
-| `iterations`, `nodes` | DAQP's counters |
+| `x` | solution: double of length `n`, `NA` when there is no solution; named from `colnames(H)`, else `names(f)` (D22); exactly on every bound in the final working set (D20) |
+| `value` | objective at `x`: double of length 1 |
+| `status` | one of the statuses in the table below: a string, never `NA` |
+| `success` | logical, never `NA`: `TRUE` for `optimal` and `soft_optimal`, and for `optimal_inexact` only on a problem with binary constraints; `FALSE` otherwise (D18) |
+| `duals` | DAQP's signed multipliers, bounds first then rows (D16): negative when the lower side is active, positive for the upper side, either sign for an equality, so that `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]` is zero; `NA` when `success` is `FALSE` and after branch and bound |
+| `active` | logical, DAQP's final working set (D16): an equality the unconstrained solution already meets is active with dual 0; `NA` when `duals` is |
+| `regularised` | `TRUE` if DAQP used proximal-point iterations (`n_prox > 0`, read from the eliminated problem when elimination ran, D19) |
+| `iterations`, `nodes` | DAQP's counters; without binary constraints `nodes` counts proximal iterations (D19) |
 | `solve_time`, `setup_time` | seconds, from DAQP's timer |
 | `code` | DAQP's raw exit flag |
 
-Statuses, one per exit flag in `include/constants.h` at `361ce54`:
+`status == "optimal"` stays the strict test. `success` follows what
+qpsolvers, ROI, JuMP and zuprima count: an inexact result without
+binary constraints is a point DAQP found out of tolerance with nothing
+bounding the violation, whereas with binary constraints and a singular
+`H` flag 4 is routine and within 1.6e-8 of the optimum in the expert's
+probes (D18, §17 question 4).
+
+Statuses, one per exit flag in `include/constants.h` at v0.12.1 (D19):
 
 | `code` | DAQP flag | `status` |
 | --- | --- | --- |
 | 5 | `FEASIBLE` | `feasible` (branch and bound stopped by a limit with an integer-feasible incumbent; not proven optimal) |
-| 4 | `OPTIMAL_INEXACT` | `optimal_inexact` (a constraint is violated by more than `primal_tol` after cycling) |
+| 4 | `OPTIMAL_INEXACT` | `optimal_inexact` (without binaries: a constraint is violated by more than `primal_tol` after cycling; with binaries and a singular `H`: the regularisation can make the incumbent suboptimal by more than the pruning tolerances) |
+| 3 | `CONSTRAINED_POINT` | `constrained_point` (reserved; a hierarchical QP stopped early, cannot occur in 0.1.0) |
 | 2 | `SOFT_OPTIMAL` | `soft_optimal` (reserved; needs soft constraints) |
 | 1 | `OPTIMAL` | `optimal` |
-| −1 | `INFEASIBLE` | `infeasible` |
+| −1 | `INFEASIBLE` | `infeasible`, from a solve or from setup and update (`0·x = 1`, inconsistent equalities, inconsistent duplicate equalities) |
 | −2 | `CYCLE` | `cycling` |
 | −3 | `UNBOUNDED` | `unbounded` |
 | −4 | `ITERLIMIT` | `iteration_limit` |
-| −5 | `NONCONVEX` | `nonconvex` (also binary constraints with a singular `H`) |
+| −5 | `NONCONVEX` | `nonconvex` |
 | −6 | `OVERDETERMINED_INITIAL` | from setup: a `zuqp_setup_error`; from a solve: `overdetermined_initial` |
 | −7 | `TIMELIMIT` | `time_limit` |
 | −8 | `UNSUPPORTED` | `unsupported` (hierarchies with prox or AVI; cannot occur in 0.1.0) |
@@ -273,8 +300,9 @@ raw `code`, never to an error, so the package degrades rather than
 breaks.
 
 `qp_solve()` never errors for an infeasible or unbounded problem: the
-status says so. It errors (classed) only for invalid input and for a
-setup DAQP refuses (§10).
+status says so, including `infeasible` returned by DAQP's setup (D19).
+It errors (classed) only for invalid input and for a setup DAQP refuses
+(§10).
 
 `qp_solve_quadprog()` maps `solve.QP()` exactly: `Amat` columns are
 constraints, the first `meq` are equalities, `bvec` is the lower side,
@@ -283,10 +311,12 @@ and the result has `solution`, `value`, `unconstrained.solution`,
 fields have no DAQP counterpart and are documented: `iterations` is
 `quadprog`'s length-two vector (`c(total, dropped)`), returned as
 `c(iterations, NA_integer_)`; `iact` lists the active constraints in
-ascending index order, not in the order `quadprog` added them.
-`Lagrangian` is non-negative, converted from DAQP's signed multipliers.
-On an infeasible problem it raises `zuqp_infeasible`, as `quadprog`
-stops.
+ascending index order, not in the order `quadprog` added them. With `q`
+constraint columns, `Lagrangian = abs(duals[n + seq_len(q)])` and
+`iact = which(active[n + seq_len(q)])`, `0L` when none is active, as
+quadprog's `iact[1:0]` gives (D16). `solution` is unnamed, as quadprog's
+is (D22). On an infeasible problem it raises `zuqp_infeasible`, as
+`quadprog` stops.
 
 ## 6. Problem mapping
 
@@ -295,9 +325,12 @@ stops.
 | `lower`, `upper` (`±Inf` allowed, `NULL` means unbounded) | simple bounds: `ms = n`, rows `1…n` of `blower`/`bupper`, `±DAQP_INF` where unbounded |
 | `A`, `bl`, `bu` | general rows `n+1…m`; `±Inf` sides become `±DAQP_INF` |
 | `bl[i] == bu[i]` | an equality: `sense = DAQP_ACTIVE + DAQP_IMMUTABLE` (5), set explicitly as DAQP's C docs do |
-| `binary = idx` (bound or row indices) | `sense = DAQP_BINARY` (16): `bl` or `bu`, nothing between; at most `n` of them (`setup_daqp_bnb`) |
-| `H` positive semidefinite | DAQP's automatic regularisation (`eps_prox < 0`), reported as `regularised = TRUE` |
-| `H = NULL` | linear program: `setup_daqp_ldp()` marks all `n` directions proximal; `f` must then be given |
+| `binary =` (variable indices, or a logical vector of length `n`) | `sense = DAQP_BINARY` (16) on bound rows `1…n`: `x_i ∈ {lower_i, upper_i}`, `{0, 1}` when neither side is given (D17) |
+| `binary_rows =` (row indices of `A`) | `sense = DAQP_BINARY` (16) on general rows: `A_i x ∈ {bl_i, bu_i}`, nothing between (D17) |
+| `length(binary) + length(binary_rows) <= n` | checked by zuqp; past it DAQP's setup returns −6 (D17) |
+| `H` positive semidefinite | DAQP's automatic regularisation (`eps_prox < 0`), reported as `regularised = TRUE`; binary constraints allowed (D19) |
+| `H = NULL` | linear program: `setup_daqp_ldp()` marks all `n` directions proximal; `f` must then be given; binary constraints allowed, a mixed-integer LP (D19) |
+| `f = NULL` (with `H` given) | zero, passed to DAQP as a zero vector, never as a null pointer (D22) |
 
 `ms` is always `n`: DAQP's first `ms` constraints are bounds on the first
 `ms` *variables* (`blower[1:ms] ≤ x[1:ms] ≤ bupper[1:ms]`, Julia docs),
@@ -310,9 +343,26 @@ Infinity: DAQP's constant is `DAQP_INF = 1e30`; `±Inf` from R is mapped
 to it, and a finite bound at or beyond it is a `zuqp_invalid_argument`
 rather than a silent clamp.
 
-Binary constraints are DAQP's general form `A x ∈ {bl, bu}`; `x_i ∈
-{0, 1}` is the bound case with `lower = 0, upper = 1` and is the
-documented example (open question 3).
+Binary constraints are DAQP's general form `A x ∈ {bl, bu}`, split into
+two arguments so that neither indexes "bounds then rows", where an
+off-by-`n` index would silently hit the wrong constraint (D17).
+`x_i ∈ {0, 1}` is the bound case and the documented example. Both sides
+of every binary bound or row must be finite: DAQP relaxes an infinite
+side and reports `optimal`, so zuqp refuses it (§10).
+
+**Inputs** (D22):
+
+- `H`, `A`, `f` and the bound vectors may be double or integer, and the
+  matrices any `Matrix` object; dimensions are checked before
+  `as.matrix()` (`solve.QP()` takes `nearPD()`'s result, so
+  `qp_solve_quadprog()` must too). Logical matrices, data frames and a
+  plain vector for `A` are refused.
+- `A = NULL` and a zero-row `A` both mean no general rows.
+- Bounds of length 1 are recycled to their full length.
+- `NA` and `NaN` are refused everywhere, with a message that says to use
+  `±Inf`.
+- `x` is named from `colnames(H)`, else `names(f)`;
+  `qp_solve_quadprog()`'s `solution` stays unnamed, as quadprog's is.
 
 ## 7. Warm starts and models
 
@@ -345,6 +395,27 @@ Consequences, all documented:
   a model for callers who update rarely and solve from scratch.
 - `H` and `A` must keep their dimensions; `qp_update()` checks before
   touching the workspace, so a failed update leaves the model solvable.
+- `qp_update(H =)` on an LP model (`H = NULL` at creation) is refused
+  before the workspace is touched: DAQP crashes there (D22).
+- The binary set is fixed at creation: DAQP builds the branch-and-bound
+  structure once at setup, and changing it by a sense update returned
+  the relaxation as `optimal`. `qp_update()` may change the sides of
+  binary bounds and rows only (D17). With `presolve = 1`, DAQP presolves
+  a binary model again on every update (§15).
+- An update DAQP refuses is redone before the next solve, so that solve
+  reports on the updated problem; before v0.12.1 it returned `optimal`
+  for the previous problem (D19).
+- The active set is kept after every status: warm solves after
+  `infeasible` and after iteration limits matched cold solves (D22).
+
+**The model object** (D22). A model is a classed list around a bare
+external pointer. In `qp_update()`, `NULL` means unchanged, and it
+returns `invisible(m)`. Copies of a model share the workspace, which is
+documented; 0.1.0 has no copy function. A model restored by `readRDS()`
+or `load()` has a null pointer and raises `zuqp_invalid_model` (a
+`zuqp_invalid_argument`), checked in C before any dereference. A model
+created with `f = NULL` passes a zero vector to DAQP, so later `f`
+updates take effect: a DAQP model set up with a null `f` ignores them.
 
 Typical loop:
 
@@ -361,53 +432,88 @@ for (t in seq_len(T)) {
 
 - `H` is symmetrised (`(H + t(H)) / 2`) after a check that it was
   symmetric to `1e-10` relative; otherwise a `zuqp_invalid_argument`.
-- Non-finite entries in `H`, `f` or `A` are errors; `±Inf` only in bounds.
+- Non-finite entries in `H`, `f` or `A` are errors; `±Inf` only in
+  bounds; `NA` and `NaN` nowhere (D22).
 - Positive semidefinite problems: DAQP's default `eps_prox = -1e-6`
   regularises a singular factorisation automatically, so zuqp has no
-  retry of its own. It reports what happened (`regularised = TRUE`) and
+  retry of its own. It reports what happened (`regularised = TRUE`, from
+  the eliminated problem's `n_prox` when elimination ran, D19) and
   never silently changes the problem. With `eps_prox = 0` a singular
   `H` is DAQP's `nonconvex` status (the PSD stage confirms the flag).
+- Exactness at the solution (D20). DAQP forms `x` from the dual, so an
+  active bound is missed by up to 3.8e-12 (exact on 54 of 905 binding
+  bounds in the expert's runs; quadprog on 220). zuqp therefore sets
+  `x` exactly to the bound for every bound in DAQP's final working set
+  ("snap"); this moves `x` by less than `primal_tol`, is documented, and
+  does not change the problem. `active` is read from the same working
+  set (D16).
+- Accuracy on the proximal path (D20). The proximal stop test is
+  absolute, so harder semidefinite problems missed 1e-9 by up to 9.5e-7
+  at default settings, and tightening `eta_prox` produced false
+  `unbounded` exits. The opt-in `qp_settings(polish = TRUE)` re-solves
+  the free block of the final working set with the original `H`; with
+  it the worst error was 4.4e-13 on 185 problems at four scales. It was
+  tested on working sets of bounds only. zuactglm's inner problem uses
+  the split form β = p − q with `qp_settings(primal_tol = 1e-12,
+  polish = TRUE)`.
+- An unbounded LP returns `unbounded` after one iteration.
 - Tolerances are DAQP's defaults, exposed in `qp_settings()` with
   DAQP's names (§5).
 
 ## 9. The vendored library, as zuqp uses it
 
-- `src/daqp/`: the ten `src/*.c` files and thirteen `include/*.h` at a
-  pinned commit, plus `LICENSE` into `inst/COPYRIGHTS`. Neither
-  directory's `CMakeLists.txt` is copied.
-- The pin is a commit, not a tag (D13): `v0.10.3` predates
-  `DAQP_EXIT_FEASIBLE` and the equality-elimination fixes of the five
-  commits that follow it. The vendoring stage pins the first tag that
-  includes `361ce54` if one exists by then, otherwise `361ce54` or a
-  later `master` commit that it has built (open question 5);
-  `src/daqp/VERSION` records the commit (and the tag when there is
-  one) and the SHA-256 per file.
+- The pin is the release v0.12.1 (`08b456a`), under `src/vendor/daqp/`
+  as the shared native-code rule asks (D19, superseding D13's commit
+  pin). Only v0.12.1 redoes a failed `daqp_update_ldp()` before the next
+  solve, and it reports inconsistent duplicate equalities as infeasible
+  instead of −6.
+- `src/vendor/daqp/`: 11 `src/*.c` files (`presolve.c` is new since
+  `361ce54`) and 13 `include/*.h`, with upstream's `LICENSE`, carried
+  into `inst/COPYRIGHTS`. `multistage.{c,h}` is left out (it needs
+  BLASFEO), and neither directory's `CMakeLists.txt` is copied.
+- `src/vendor/PROVENANCE` records the tag, the commit, the archive, the
+  SHA-256 per file and the patches.
 - Built with `DAQP_SINGLE_PRECISION` undefined (double) and
   `-DPROFILING` defined (D10); `DAQP_SOFT_WEIGHTS` is left at DAQP's
   default (it only adds workspace fields that are allocated on demand).
   The `codegen/` and `interfaces/` directories are not vendored.
-- `tools/vendor-daqp` fetches a commit, copies the files, and writes
-  `src/daqp/VERSION`.
-- Patches: none expected. DAQP has no stdio calls and no `exit`; the
-  vendoring stage confirms with CRAN's compiled-code check and records
-  any warning.
+- `tools/vendor-daqp` fetches the release, copies the files, and writes
+  `src/vendor/PROVENANCE`.
+- Patches: none. The only stdio is an unused `<stdio.h>` include, and
+  the sources are clean under clang 21 and gcc 16 with `-std=c99 -Wall
+  -Wextra -pedantic` (§4). The vendoring stage confirms with CRAN's
+  compiled-code check, records any warning, and measures what the
+  expert review could not: the Windows build, where `utils.h` includes
+  `<windows.h>` under `PROFILING`, and glibc's `clock_gettime` under
+  `-std=c99`.
+- Re-vendor at release boundaries, or out of cycle for a DAQP fix that
+  changes a result.
 - All DAQP calls go through `src/zqp_daqp.h`, which includes `api.h` and
   `utils.h` (for `daqp_update_ldp()`), so a re-vendor that renames a
   function touches one file.
 
 ## 10. Errors
 
-Every condition inherits `zuqp_error`: `zuqp_invalid_argument`
-(shapes, non-finite data, asymmetric `H`, `bl > bu`, a finite bound
-beyond `1e30`, more than `n` binary constraints, `H = NULL` without `f`,
-an equality row whose status an update would change, binary
-constraints with `H = NULL`), `zuqp_infeasible` (only from
-`qp_solve_quadprog()`, to match `quadprog`), `zuqp_setup_error` (DAQP's
-setup returned a negative flag: `OVERDETERMINED_INITIAL` from
+Every error inherits `zuqp_error`: `zuqp_invalid_argument` (shapes,
+non-finite data, `NA` or `NaN` anywhere, logical matrices, data frames
+and a plain vector for `A`, asymmetric `H`, `bl > bu`, a finite bound
+beyond `1e30`, `length(binary) + length(binary_rows) > n`, an infinite
+side on a binary bound or row, `H = NULL` without `f`, an equality row
+whose status an update would change, `qp_update(H =)` on an LP model),
+`zuqp_invalid_model` (a `zuqp_invalid_argument`: a model whose external
+pointer is null, as after `readRDS()`, checked in C before any
+dereference; D22), `zuqp_infeasible` (only from `qp_solve_quadprog()`,
+to match `quadprog`), `zuqp_setup_error` (DAQP's setup or update
+returned a negative flag other than −1: `OVERDETERMINED_INITIAL` from
 `setup_daqp_bnb()` or `daqp_update_ldp()`, `NONCONVEX` from the
 factorisation with `eps_prox = 0`; the message carries the status
-name), and `zuqp_internal_error`. Solve outcomes are statuses, not
-conditions (§5).
+name), and `zuqp_internal_error`. At v0.12.1 setup and update return −1
+for `0·x = 1` and inconsistent equalities; that is the `infeasible`
+status, not a `zuqp_setup_error` (D19). Solve outcomes are statuses,
+not conditions (§5).
+
+Warnings inherit `zuqp_warning`, as zuprima's do, so `zuqp_error` is the
+root of errors only (D22); `zuqp_large_problem` (§11) is one.
 
 ## 11. Limits
 
@@ -415,17 +521,20 @@ conditions (§5).
   In practice the solver is meant for `n` in the tens to low thousands;
   `qp_solve()` warns (`zuqp_large_problem`) above `n = 5000`, pointing to
   `osqp`.
-- Iterations: `iter_limit` defaults to DAQP's 10,000.
+- Iterations: `iter_limit` defaults to DAQP's 10,000. In a branch and
+  bound it bounds each relaxation, not the tree (D19).
 - Time: `time_limit` passes through and depends on `PROFILING` (§4);
   the CI matrix tests that it terminates a solve on every platform.
   Interrupts are checked between solves in batch code, never inside
   DAQP, which has no interrupt hook; a long branch and bound is stopped
   with `time_limit`, not `Ctrl-C`.
-- Branch and bound: bounded by `iter_limit` and `time_limit`; DAQP has no
-  separate node limit at `361ce54`. `rel_subopt`, `abs_subopt` and
-  `fval_bound` prune the tree and are the documented way to trade
-  optimality for time; a limit reached with an incumbent returns
-  `feasible`, not an error.
+- Branch and bound: only `time_limit` and the pruning tolerances stop
+  it, since `iter_limit` applies per relaxation and DAQP has no node
+  limit (D19). `rel_subopt`, `abs_subopt` and `fval_bound` prune the
+  tree and are the documented way to trade optimality for time; a limit
+  reached with an incumbent returns `feasible`, not an error.
+- Binary constraints: `length(binary) + length(binary_rows)` at most
+  `n` (D17).
 - Memory: DAQP allocates with `malloc` and does not check for failure.
   zuqp validates sizes before setup; an allocation failure inside DAQP
   is out of scope, as it is for every vendored C library in the family.
@@ -433,12 +542,14 @@ conditions (§5).
 ## 12. Memory model
 
 One external pointer per model owns the workspace and every array DAQP
-reads; the finaliser calls `free_daqp_ldp()` and then
-`free_daqp_workspace()`, which itself frees the branch-and-bound tree
-(`free_daqp_bnb()`) and, when `work->settings` is not `NULL`, the
-settings struct. zuqp owns its settings struct, so it sets
-`work->settings = NULL` before that call, exactly as `daqp_quadprog()`
-does; forgetting this is a double free. One-shot `qp_solve()` builds
+reads. The workspace is zeroed before setup, and the finaliser calls
+`free_daqp_workspace()` and then `free_daqp_ldp()` (D19; this section
+had them the other way round before). `free_daqp_workspace()`
+itself frees the branch-and-bound tree (`free_daqp_bnb()`) and, when
+`work->settings` is not `NULL`, the settings struct. zuqp owns its
+settings struct, so it sets `work->settings = NULL` before that call,
+exactly as `daqp_quadprog()` does; forgetting this is a double free.
+One-shot `qp_solve()` builds
 the same structure on the C stack and heap and frees it before
 returning, with R allocation of the result done after DAQP returns, so
 an R error cannot leave DAQP memory behind.
@@ -448,9 +559,10 @@ an R error cannot leave DAQP memory behind.
 - C99 under the family's lint flags; DAQP's sources compile under the
   same flags or get a recorded, narrow exception.
 - `DESCRIPTION`: no `Imports`, no `LinkingTo`; `Suggests: quadprog,
-  testthat, withr` (`quadprog` as the oracle).
+  testthat, withr` (`quadprog` as the oracle), and `Matrix` from the
+  one-shot stage, which tests `Matrix` input (D22).
 - `src/Makevars`: `PKG_CFLAGS = $(C_VISIBILITY)`, `PKG_CPPFLAGS =
-  -DPROFILING -I daqp/include`; `R_init_zuqp` the only export; no BLAS
+  -DPROFILING -I vendor/daqp/include`; `R_init_zuqp` the only export; no BLAS
   or LAPACK needed. On Windows `include/utils.h` pulls in `<windows.h>`
   for the timer; the vendoring stage confirms it builds under Rtools and that
   `clock_gettime` needs no extra library on the Linux and macOS legs.
@@ -462,26 +574,50 @@ an R error cannot leave DAQP memory behind.
 - **The oracle is `quadprog`**: for every random strictly convex problem
   with a known feasible point, `qp_solve()` and `solve.QP()` agree on `x`
   and the objective to `1e-8` relative, and `qp_solve_quadprog()`
-  returns the same list.
-- **Maros–Mészáros** small dense problems (the standard QP test set)
-  against published optimal objectives, for the subset DAQP's
-  documentation targets.
+  returns the same list. quadprog's own equality multipliers can come
+  out negative, so the oracle compares those up to sign (D16).
+- **Known solutions**: a port of DAQP's MIT-licensed Julia test
+  generator, which builds QPs with a known solution and a chosen
+  condition number, is a better extra oracle than more of the
+  Maros–Mészáros set (D21).
+- **Maros–Mészáros** (D21), in two tiers and with no QPS reader, so zuqp
+  parses no files and is not `untrusted-input`:
+  - CRAN tier: a generated fixture of 26 small problems (about 36 KB),
+    only those of CUTE origin, whose SIF versions are BSD-3-Clause
+    (`ralna/SIF`, the notice in `inst/COPYRIGHTS`), plus the paper's
+    QPTEST.
+  - CI tier: the 72 dense problems (`n ≤ 1000`) of
+    `qpsolvers/maros_meszaros_qpbenchmark` at a pinned commit, converted
+    inside the job, never redistributed. It starts with an
+    expected-failure list: DAQP at `361ce54` called QCAPRI and QFORPLAN
+    infeasible, wrongly (Clarabel solves both).
+  - Reference objectives come from the OPT column of Maros's
+    `00README.QP` (8 digits; HS268 and S268 are listed at 5.7e-7 where
+    the optimum is 0), with scaled KKT residuals beside them. The set as
+    a whole has no licence, so nothing else is redistributed.
 - **Warm starts**: a model updated `k` times gives the same `x` as `k`
   cold solves, with fewer iterations (recorded, not asserted); an
   update of `H` keeps the active set (the sense-aliasing contract of
   §7) and an update that changes a row's equality status is refused.
+  Warm solves after `infeasible`, after an iteration limit and after an
+  update DAQP refused match cold solves (D19, D22).
 - **Edge cases**, each a permanent regression: infeasible bounds,
   unbounded LP, `H = NULL` with bounds, singular `H` (`regularised`
-  reads `TRUE`), duplicate constraint rows, all-equality problems,
-  `n = 1`, `±Inf` bounds, a bound on one side only, binary constraints
-  on a knapsack instance with a known optimum, binary constraints with
-  a singular `H` (`nonconvex`).
+  reads `TRUE`), duplicate constraint rows, inconsistent duplicate
+  equalities (`infeasible`, D19), all-equality problems, `n = 1`,
+  `±Inf` bounds, a bound on one side only, binary constraints on a
+  knapsack instance with a known optimum, binary constraints with a
+  singular `H` and with `H = NULL`, against brute-force enumeration
+  (D19).
 - **Limits**: `time_limit` stops a branch and bound and returns
   `feasible` with an incumbent or `time_limit` without; `iter_limit`
-  returns `iteration_limit`.
-- **Mapping tests**: duals' signs and order, active set, statuses for
-  every DAQP exit flag DAQP can return on purpose, and the `unknown`
-  fallback.
+  returns `iteration_limit` on a problem without binaries.
+- **Mapping tests**: duals' signs and order against the stationarity
+  identity of §5, `active` as the final working set, `NA` duals and
+  `active` when `success` is `FALSE` and after branch and bound (D16),
+  `success` for every status (D18), `x` exactly on every active bound
+  (D20), statuses for every DAQP exit flag DAQP can return on purpose,
+  and the `unknown` fallback.
 - Tests self-sufficient, under `shuffle = TRUE`, CRAN suite under 15 s.
 
 ## 15. Performance targets
@@ -495,6 +631,11 @@ it (not with CMake's `-O3`), recorded in the design:
 - A rolling sequence of 1,000 problems differing only in `f`: at least
   5× faster through `qp_model()` than 1,000 calls of `solve.QP()`.
 - Overhead of the R wrapper below 20 µs per solve for `n = 10`.
+
+`presolve` reruns on every update of a binary model (D19), so a warm
+sequence of binary models pays for it on each update; the targets above
+are for continuous problems, and a binary model's warm sequence is
+recorded, not targeted.
 
 ## 16. Decisions
 
@@ -512,9 +653,22 @@ it (not with CMake's `-O3`), recorded in the design:
 | D10 | Timer | compile DAQP with `-DPROFILING`, so `time_limit` and the time fields work |
 | D11 | Bounds | `ms = n` always; `±DAQP_INF` for unbounded variables |
 | D12 | Model sense | `qp.sense` aliases `work.sense`; equality status fixed per model |
-| D13 | Vendoring pin | a commit that includes `361ce54`, recorded in `VERSION`; a tag when one covers it |
-| D14 | One-shot path | `setup_daqp_main()` + `daqp_solve()` inline, not `daqp_quadprog()`, to read `n_prox` |
+| D13 | Vendoring pin | superseded by D19 (was: a commit that includes `361ce54`, recorded in `VERSION`; a tag when one covers it) |
+| D14 | One-shot path | `setup_daqp_main()` + `daqp_solve()` inline, not `daqp_quadprog()`, to read `n_prox` (from the eliminated problem when elimination ran, D19) |
 | D15 | Name | `zuqp`; "DAQP" in the title and description |
+| D16 | Duals and `active` (question 2) | DAQP's signed multipliers, bounds then rows; `active` is DAQP's final working set; both `NA` when `success` is `FALSE` and after branch and bound; `qp_solve_quadprog()` converts with `abs()` and `which()` (§5) |
+| D17 | Binary constraints (question 3) | the general form as two arguments, `binary =` (variables) and `binary_rows =` (rows of `A`); finite sides and the count `<= n` checked by zuqp; the binary set fixed for a model's life (§6, §7) |
+| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5) |
+| D19 | DAQP release (question 5) | v0.12.1 (`08b456a`) under `src/vendor/daqp/` with `src/vendor/PROVENANCE`, no patches, and the amendments it brings (§2, §4, §5, §6, §8 to §12, §14) |
+| D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
+| D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
+| D22 | Inputs and the model object (question 8) | the input rules of §6, the model-object rules of §7, `zuqp_invalid_model`, `zuqp_warning`, the shared fields' types (§5, §10) |
+
+D16 to D22 were decided on 2026-12-26 by the maintainer, from the
+expert recommendation: each takes the recommendation recorded under its
+question in §17 exactly as written. The evidence (the DAQP source read
+and built at v0.12.1, and the probes and counts each recommendation
+cites) is in that question's entry.
 
 Reasons where they are not in the section cited:
 
@@ -533,13 +687,53 @@ Reasons where they are not in the section cited:
 - D15: `daqp` was free on CRAN too, but the family prefix is what
   `zu-family.md` asks for, and the library's name belongs in the title
   where search finds it.
+- D16 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 2): DAQP's sign is OSQP's `y`, and R's `osqp` returned the
+  same numbers on a shared problem. "Nonzero multiplier" would misreport
+  `active`, because DAQP zeroes a wrong-signed multiplier and keeps an
+  already-met equality in the working set with dual 0. DAQP leaves the
+  previous solve's `lam` in place on failure, and `bnb.c` leaves the
+  last node's multipliers, not the incumbent's, hence `NA`.
+- D17 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 3): one index into "bounds then rows" lets an off-by-`n`
+  index hit the wrong constraint silently. DAQP relaxes an infinite
+  binary side and reports `optimal`, and changing the binary set of a
+  model by a sense update returned the relaxation as `optimal`. 1,800
+  one-shot and 651 model solves matched brute-force enumeration.
+- D18 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 4): flag 4 has two meanings at v0.12.1
+  (`constants.h:114-119`). With binaries and a singular `H` it is
+  routine (270 of 300 probe MIQPs, all within 1.6e-8 of the enumerated
+  optimum); without them nothing bounds the violation (46% of `x` off by
+  more than 1e-3 on pathological scaling). qpsolvers, ROI, JuMP and
+  zuprima do not count an inexact result as success.
+- D19 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 5): only v0.12.1 redoes a failed `daqp_update_ldp()`
+  before the next solve, and the shared native-code rule asks for a
+  stable release under `src/vendor/`. It supersedes D13. The Windows
+  build and glibc's `clock_gettime` under `-std=c99` are measured by the
+  vendoring stage (§9).
+- D20 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 6): zuactglm needs coefficients to 1e-9 and the zero and
+  bound pattern exactly from a singular-`H` QP; snapping and polish give
+  both, as §8 records.
+- D21 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 7): only the CUTE-origin problems have a licence that
+  allows redistribution, and a QPS reader would make zuqp a parser of
+  untrusted files.
+- D22 (2026-12-26; maintainer, from the expert recommendation; evidence
+  §17 question 8): `solve.QP()` accepts `nearPD()`'s `Matrix` result, so
+  a drop-in must too; DAQP crashes on an `H` update of an LP model, and a
+  restored external pointer is null.
 
 ## 17. Open questions
 
-Questions 2 to 8 carry an expert's recommendation of 2026-12-26 (DAQP
-read and built at v0.12.1, `08b456a`). Each stays open until the
-maintainer decides it; the decision then goes into the sections it
-names, and the roadmap's blocking list loses its line.
+None is open. Question 1 was settled by §2. Questions 2 to 8 carry an
+expert's recommendation of 2026-12-26 (DAQP read and built at v0.12.1,
+`08b456a`); on 2026-12-26 the maintainer accepted all seven exactly as
+written, as D16 to D22 (§16), and their amendments are in the sections
+each names. The entries below are kept as the record of the question
+and the evidence.
 
 1. **ROI plugin in 0.1.0?** ROI users would reach zuqp with no code
    change. Recommended: after 0.1.0, as a separate small package.
@@ -548,6 +742,8 @@ names, and the roadmap's blocking list loses its line.
    `quadprog` returns non-negative `Lagrangian`. Keep DAQP's in
    `qp_solve()` and convert only in `qp_solve_quadprog()`? Recommended:
    yes; the `qp_solve()` stage records the sign DAQP uses for each side.
+   **Decided 2026-12-26 as D16** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** keep DAQP's signed multipliers, bounds
    then rows, so that `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]`
    is zero: negative when the lower side is active, positive for the
@@ -568,6 +764,8 @@ names, and the roadmap's blocking list loses its line.
 3. **Binary constraints' scope.** Expose only `x_i ∈ {0, 1}` (bounds),
    or general `A x ∈ {bl, bu}`? Recommended: general, as DAQP has it,
    with the bound case as the documented example.
+   **Decided 2026-12-26 as D17** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** the general form, as two arguments:
    `binary =` takes variable indices or a logical vector of length `n`
    (`x_i ∈ {lower_i, upper_i}`, `{0, 1}` when neither side is given),
@@ -588,6 +786,8 @@ names, and the roadmap's blocking list loses its line.
    matches "exactly as quadprog users expect". Recommended: success,
    with the status visible, until the Maros–Mészáros runs
    show how often it occurs.
+   **Decided 2026-12-26 as D18** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** `success` is `TRUE` for `optimal`,
    `soft_optimal`, and `optimal_inexact` only on a problem with binary
    constraints; `FALSE` for `optimal_inexact` without them, for
@@ -604,6 +804,8 @@ names, and the roadmap's blocking list loses its line.
 5. **Which DAQP to vendor, and where.** D13 and §9 were written against
    `361ce54`; DAQP has since tagged v0.11.0 to v0.12.1, and the shared
    native-code rule asks for a stable release under `src/vendor/`.
+   **Decided 2026-12-26 as D19** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** vendor the latest release, v0.12.1
    (`08b456a`), under `src/vendor/daqp/` with `src/vendor/PROVENANCE`:
    11 `.c` and 13 `.h` files (`presolve.c` is new; `multistage.{c,h}`
@@ -637,6 +839,8 @@ names, and the roadmap's blocking list loses its line.
    coefficients to 1e-9, the zero and bound pattern exactly), which as a
    QP has a singular `H`. §8 is silent on accuracy on the proximal path
    and on whether `x` lands exactly on an active bound.
+   **Decided 2026-12-26 as D20** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** set `x` exactly to the bound for every
    bound in DAQP's final working set ("snap"), read `active` from that
    working set, and add an opt-in `polish` setting that re-solves the
@@ -654,6 +858,8 @@ names, and the roadmap's blocking list loses its line.
 7. **How Maros–Mészáros comes in.** §14 names the set; its licence and
    form are open, and DAQP's documentation names no subset (its CI uses
    qpbenchmark's dense subset).
+   **Decided 2026-12-26 as D21** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** two tiers and no QPS reader, so zuqp
    parses no files and is not `untrusted-input`. The CRAN tier ships a
    generated fixture of 26 small problems (about 36 KB), only those of
@@ -672,6 +878,8 @@ names, and the roadmap's blocking list loses its line.
    is a better extra oracle than more of the set. Confidence: high on
    the facts, medium on the licence reading.
 8. **Input and object details §5 leaves open.**
+   **Decided 2026-12-26 as D22** (maintainer, from the expert
+   recommendation).
    **Expert recommendation:** accept double and integer matrices and
    vectors and any `Matrix` object (dimensions checked before
    `as.matrix()`; `solve.QP()` takes `nearPD()`'s result); refuse
@@ -707,12 +915,12 @@ The stages, their exit criteria and their issues live in
    --as-cran` clean on every CI leg; `R_init_zuqp` the only export.
 2. Agrees with `quadprog` on the random-problem oracle and returns its
    exact list shape from `qp_solve_quadprog()`.
-3. Every DAQP exit flag at the pinned commit maps to a documented
+3. Every DAQP exit flag at the pinned release maps to a documented
    status; no solve outcome raises an error.
 4. `time_limit` terminates a solve on every CI platform.
 5. The warm-start target of §15 is met and recorded.
 6. Every mapping row of §6 has a test.
-7. `src/daqp/VERSION` matches the vendored files' hashes.
+7. `src/vendor/PROVENANCE` matches the vendored files' hashes.
 
 ## 20. What this RFC does not decide
 
@@ -759,5 +967,33 @@ Corrections after re-reading the DAQP source at `361ce54`:
 - **Name.** Resolved to `zuqp` (D15); both names were free on CRAN.
 - **Open questions** renumbered; whether `optimal_inexact` counts as
   success is now question 4.
+
+## 22. Changes in the 2026-12-26 revision
+
+The maintainer accepted the expert recommendations on open questions 2
+to 8 exactly as written, recorded as D16 to D22 (§16, §17):
+
+- **Duals and `active`** (D16): DAQP's signs kept, `active` the final
+  working set, both `NA` without success or after branch and bound;
+  quadprog's `Lagrangian` and `iact` derived from them (§5).
+- **Binary constraints** (D17): `binary =` for variables and a new
+  `binary_rows =` for rows; finite sides, a count of at most `n`, and a
+  binary set fixed per model (§5, §6, §7, §10, §11).
+- **`success`** (D18): `optimal_inexact` counts only with binary
+  constraints (§5).
+- **DAQP v0.12.1** (D19, superseding D13): `src/vendor/daqp/` and
+  `PROVENANCE`; branch and bound with a singular `H` and with
+  `H = NULL`, so the `nonconvex` refusal and its test are gone; exit
+  flag 3; −1 from setup and update is a status; `presolve`, 19 settings
+  in all; `iter_limit` per relaxation; `nodes` without binaries;
+  `regularised` from the eliminated problem; the free order and a
+  zeroed workspace (§2, §4, §5, §6, §9 to §12, §14, §15, §19).
+- **Exactness** (D20): `x` snapped to active bounds and an opt-in
+  `polish` setting (§5, §8).
+- **Maros–Mészáros** (D21): a CRAN tier and a CI tier, no QPS reader
+  (§14).
+- **Inputs and the model object** (D22): accepted types, `NA`, `NULL`
+  and naming rules, the model object's behaviour, `zuqp_invalid_model`,
+  `zuqp_warning`, and the shared fields' types (§5, §6, §7, §10).
 
 Review prepared with assistance from generative AI.

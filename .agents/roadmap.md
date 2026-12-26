@@ -1,6 +1,7 @@
 # zuqp: roadmap
 
-Status: draft 2026-12-26. Implements [design.md](design.md).
+Status: draft 2026-12-26; the design's open questions 2 to 8 decided the
+same day (D16 to D22). Implements [design.md](design.md).
 Target: v0.1.0, first on r-universe; CRAN submission is decided later.
 Tracking: [v0.1.0 (#4)](https://github.com/pedrobtz/zuqp/issues/4), with one
 sub-issue per stage.
@@ -95,11 +96,13 @@ without R.
 
 **Work.**
 
-- `tools/vendor-daqp` fetches the pinned release (open question 5) into
-  `src/vendor/daqp/{src,include}/` with upstream's `LICENSE` there;
+- `tools/vendor-daqp` fetches DAQP v0.12.1 (`08b456a`, D19) into
+  `src/vendor/daqp/{src,include}/` (11 `.c` and 13 `.h` files;
+  `multistage.{c,h}` left out) with upstream's `LICENSE` there;
   `src/vendor/PROVENANCE` records tag, commit, archive and per-file
-  SHA-256, and the patches; `tools/verify-vendor` checks "upstream plus
-  exactly these patches"; patches, if any, in `tools/patches/`.
+  SHA-256, and the patches (none expected); `tools/verify-vendor` checks
+  "upstream plus exactly these patches"; patches, if any, in
+  `tools/patches/`.
 - `src/Makevars(.win)`: `-DPROFILING`, the vendor include path, the
   object list; `src/zqp_daqp.h` as the one file that includes DAQP's
   headers, with `utils.h` (which pulls in `<windows.h>` under
@@ -113,8 +116,9 @@ without R.
 - `vendor.yml` and `vendor-upstream.yml` callers; `inst/COPYRIGHTS` and
   `Authors@R` entries for DAQP's authors.
 - Record in the design what the stage measured: warnings under CRAN's gcc
-  and clang flags, the Rtools build, `clock_gettime` under `-std=c99` on
-  glibc, and open question 5's amendments as decided.
+  and clang flags, the Rtools build (`utils.h` includes `<windows.h>`
+  under `PROFILING`), and `clock_gettime` under `-std=c99` on glibc (§9).
+  D19's amendments are already in the design.
 
 **Tests.**
 
@@ -140,7 +144,7 @@ without R.
 
 **Design.** [§4](design.md#4-architecture),
 [§9](design.md#9-the-vendored-library-as-zuqp-uses-it) and
-[§13](design.md#13-build-portability-and-cran).
+[§13](design.md#13-build-portability-and-cran), D19.
 
 ## Stage 2 — One-shot solves
 
@@ -158,15 +162,20 @@ and refusal.
 **Work.**
 
 - `R/conditions.R`: `zuqp_error` and `zuqp_warning` roots and the
-  classes of §10.
-- `qp_settings()`: every `DAQPSettings` field at the pin, under DAQP's
-  name and default; `time_limit = Inf` mapped to 0.
-- `qp_solve()` without `binary`: validation (§6, §8, §10, open question
-  8), packing in `src/zqp_pack.c` (row-major `A`, `ms = n`, `±DAQP_INF`,
-  sense flags), the one-shot path of D14 with §12's ownership, and
-  `src/zqp_result.c`: statuses for every flag and the `unknown` fallback,
-  `success` (open question 4), `duals` and `active` (open question 2),
-  `x` at active bounds (open question 6), `regularised`.
+  classes of §10, `zuqp_invalid_model` among them (D22).
+- `qp_settings()`: the 19 `DAQPSettings` fields at v0.12.1, `presolve`
+  included, under DAQP's name and default; `time_limit = Inf` mapped
+  to 0.
+- `qp_solve()` without binary constraints: validation and the input
+  rules of §6 (D22), packing in `src/zqp_pack.c` (row-major `A`,
+  `ms = n`, `±DAQP_INF`, sense flags, `f = NULL` as a zero vector), the
+  one-shot path of D14 with §12's ownership and free order, and
+  `src/zqp_result.c`: statuses for every flag, `constrained_point` and
+  −1 from setup included, and the `unknown` fallback; `success` (D18);
+  `duals` and `active` from the final working set, `NA` without success
+  (D16); `x` snapped to the active bounds (D20); `regularised` from the
+  eliminated problem when elimination ran (D19); `x` named (D22).
+- `Matrix` in `Suggests`, for the `Matrix`-input tests (D22).
 - `format()` and `print()` for `zuqp_result`.
 - `zuqp_large_problem` above `n = 5000`.
 - Test helpers: `helper-kkt.R` (scaled KKT residuals), `helper-generate.R`
@@ -183,19 +192,33 @@ and refusal.
 - Optimality: scaled KKT residuals of every solution a test makes, in
   `helper-kkt.R`.
 - Duals and `active`: analytic KKT points for a lower and an upper bound,
-  a row on each side, an equality and an eliminated equality, in
+  a row on each side, an equality and an eliminated equality; the
+  stationarity identity `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]`
+  at zero; an equality the unconstrained solution already meets (active,
+  dual 0); `NA` when `success` is `FALSE` (D16), in `test-duals.R`.
+- Snap: `x` exactly equal to the bound for every bound in the final
+  working set, and within `primal_tol` of the unsnapped point (D20), in
   `test-duals.R`.
+- `regularised`: `TRUE` on a singular `H` with equalities that elimination
+  removes (D19), in `test-status.R`.
 - Statuses: each flag DAQP can be made to return (optimal, infeasible
-  from setup and from the solve, iteration limit, time limit), and an
-  unknown code through a test-only C entry point, in `test-status.R`.
+  from setup for `0·x = 1` and inconsistent duplicate equalities and
+  from the solve, iteration limit, time limit), `success` for every
+  status (D18), and an unknown code through a test-only C entry point,
+  in `test-status.R`.
 - §6 mapping rows: `±Inf`, a bound on one side only, `bl == bu`, in
   `test-mapping.R`.
 - Refusals: wrong shapes, `NA` and `NaN`, `H` asymmetric past 1e-10
   relative, `bl > bu`, a finite bound at `1e30`, each with its class, in
   `test-validate.R`.
-- Inputs and names (open question 8), in `test-input.R`.
+- Inputs and names (D22): double, integer and `Matrix` input, `nearPD()`'s
+  result; logical matrices, data frames and a vector `A` refused;
+  `A = NULL` and a zero-row `A`; length-1 bounds recycled; `NA` and
+  `NaN` refused; `f = NULL`; `x` named from `colnames(H)`, else
+  `names(f)`; the four shared fields' types and lengths, in
+  `test-input.R`.
 - Settings: `qp_settings()` against `daqp_default_settings()` read
-  through C at the pin, every field, in `test-settings.R`.
+  through C at the pin, all 19 fields, in `test-settings.R`.
 - Limits: symmetry at 1e-10 relative, the finite-bound cap at `1e30`, the
   warning at `n` 4999, 5000 and 5001, `iter_limit` at a solve's own count
   minus one, the count and plus one, in `test-limits.R`.
@@ -208,12 +231,11 @@ and refusal.
   to fail.
 - `.agents/assurance.md` rows for solutions, duals, statuses, settings
   and these limits filled.
-- Open questions 2, 4, 6 and 8 decided, and the design says so.
 
 **Design.** [§5](design.md#5-public-r-api-complete-v010-surface),
 [§6](design.md#6-problem-mapping), [§8](design.md#8-numerical-policy),
 [§10](design.md#10-errors), [§11](design.md#11-limits) and
-[§12](design.md#12-memory-model).
+[§12](design.md#12-memory-model), D16, D18, D19, D20 and D22.
 
 ## Stage 3 — The quadprog front end
 
@@ -229,9 +251,11 @@ its exact list shape, so migration is a rename.
 
 - `qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)`: columns as
   constraints, the first `meq` equalities, `bvec` the lower side; the
-  result's `solution`, `value`, `unconstrained.solution`, `iterations`
-  (`c(iterations, NA_integer_)`), `Lagrangian` and `iact` as open
-  question 2 decides; `zuqp_infeasible` where `solve.QP()` stops.
+  result's `solution` (unnamed), `value`, `unconstrained.solution`,
+  `iterations` (`c(iterations, NA_integer_)`),
+  `Lagrangian = abs(duals[n + seq_len(q)])` and
+  `iact = which(active[n + seq_len(q)])`, `0L` when empty (D16);
+  `zuqp_infeasible` where `solve.QP()` stops.
 - The Get started article's quadprog section evaluated.
 
 **Tests.**
@@ -239,12 +263,13 @@ its exact list shape, so migration is a rename.
 - Shape: names, types and lengths identical to `solve.QP()`'s on the same
   inputs, in `test-quadprog.R`.
 - Values: `solution`, `value` and `unconstrained.solution` to 1e-8,
-  `Lagrangian` (equalities up to sign), `iact` as a set, on random
-  problems and on `?solve.QP`'s example, in `test-quadprog.R`.
+  `Lagrangian` (equalities up to sign), `iact` as a set and `0L` when no
+  constraint is active, on random problems and on `?solve.QP`'s example,
+  in `test-quadprog.R`.
 - Infeasible: `zuqp_infeasible` exactly where `solve.QP()` reports
   inconsistent constraints, in `test-quadprog.R`.
 - `meq`: 0, `q` and `q + 1` (refused), and inputs `solve.QP()` accepts,
-  in `test-quadprog.R`.
+  `nearPD()`'s `Matrix` result among them (D22), in `test-quadprog.R`.
 
 **Exit criteria.**
 
@@ -252,7 +277,8 @@ its exact list shape, so migration is a rename.
 - Every `**Tests.**` line exists, compares with `solve.QP()`, and was seen
   to fail.
 
-**Design.** [§5](design.md#5-public-r-api-complete-v010-surface), D5.
+**Design.** [§5](design.md#5-public-r-api-complete-v010-surface), D5
+and D16.
 
 ## Stage 4 — Models and warm starts
 
@@ -271,9 +297,15 @@ every sequence of calls.
 - `src/zqp_model.c`: a workspace behind an external pointer with a
   finalizer, R vectors copied in, `qp.sense` aliasing `work.sense` (D12),
   `daqp_update_ldp()` with the mask of what changed (§7).
-- The model object, `qp_update()`'s return, copies and restored models
-  (open question 8); refusals checked before the workspace is touched:
-  a changed equality status, changed dimensions, `H` on an LP model.
+- The model object (D22): a classed list around a bare external
+  pointer; `qp_update()` returns `invisible(m)`, with `NULL` meaning
+  unchanged; copies share the workspace, with no copy function; a
+  restored model raises `zuqp_invalid_model`, checked in C before any
+  dereference; a model created with `f = NULL` takes later `f` updates.
+  Refusals checked before the workspace is touched: a changed equality
+  status, changed dimensions, `H` on an LP model.
+- The active set kept after every status (D22); an update DAQP refuses
+  redone before the next solve (D19).
 - `format()` and `print()` for the model.
 - The Get started article's model section evaluated.
 
@@ -283,9 +315,12 @@ every sequence of calls.
   `qp_solve()`'s `x` and status, for updates of `f`, bounds, `H` and `A`;
   iterations recorded, not asserted, in `test-model.R`.
 - Sequences: solve after `infeasible`, after an iteration limit, after a
-  refused update; update after a refused update; a refused equality
-  change; a model restored by `readRDS()`; a copy sharing the workspace;
-  each against its documented terminal state, in `test-model-state.R`.
+  refused update (it reports on the updated problem, not the previous
+  one, D19); update after a refused update; a refused equality change;
+  `qp_update(H =)` on an LP model; an `f` update on a model created with
+  `f = NULL`; `qp_update()`'s invisible return; a model restored by
+  `readRDS()` (`zuqp_invalid_model`); a copy sharing the workspace; each
+  against its documented terminal state, in `test-model-state.R`.
 - Guards: an R error inside `qp_update()` leaves the model as it was
   (unwind); a forked child's solve leaves the parent's model unchanged
   (fork); the finalizer frees once (owner, under the full profile's
@@ -300,7 +335,7 @@ every sequence of calls.
 - Every `**Tests.**` line exists and was seen to fail.
 
 **Design.** [§7](design.md#7-warm-starts-and-models) and
-[§12](design.md#12-memory-model), D7 and D12.
+[§12](design.md#12-memory-model), D7, D12, D19 and D22.
 
 ## Stage 5 — Semidefinite problems and binary constraints
 
@@ -311,43 +346,54 @@ every sequence of calls.
 full set sees them in Stage 8.
 
 **Goal.** Semidefinite `H`, LPs (`H = NULL`) and binary constraints solve
-as the design and open questions 3 and 6 decide, in one-shot solves and
-in models.
+as the design and D17, D19 and D20 decide, in one-shot solves and in
+models.
 
 **Work.**
 
 - The LP and semidefinite paths, `regularised`, and `eps_prox`'s three
-  meanings (§5, §8); the `polish` setting if open question 6 adopts it.
-- `binary` (and `binary_rows`, if open question 3 adopts it) for
-  `qp_solve()` and `qp_model()`, with zuqp's own checks (finite sides,
-  the count limit) and the binary set fixed for a model's life.
+  meanings (§5, §8); the opt-in `polish` setting, zuqp's own, re-solving
+  the free block of the final working set with the original `H` (D20).
+- `binary` and `binary_rows` for `qp_solve()` and `qp_model()` (D17),
+  with a positive definite or singular `H` and with `H = NULL` (D19),
+  zuqp's own checks (finite sides, the combined count at most `n`), and
+  the binary set fixed for a model's life, with only the sides
+  updatable.
+- `duals` and `active` `NA` after branch and bound (D16), and `success`
+  for `optimal_inexact` with binary constraints (D18).
 - Branch-and-bound limits: `time_limit`, the pruning tolerances, and the
-  `feasible` status.
+  `feasible` status; `iter_limit` bounding each relaxation, not the tree
+  (D19).
 
 **Tests.**
 
 - Semidefinite accuracy: zuactglm's inner-problem cases in the split form
-  against a port of its brute-force oracle (MIT, same author),
-  coefficients to 1e-9 and the zero and bound pattern exactly, in
-  `test-semidefinite.R`.
+  with `qp_settings(primal_tol = 1e-12, polish = TRUE)`, against a port
+  of its brute-force oracle (MIT, same author), coefficients to 1e-9 and
+  the zero and bound pattern exactly; and without `polish`, `x` exactly
+  on its active bounds (D20), in `test-semidefinite.R`.
 - LPs: small LPs with published optima, an unbounded LP, `regularised`
   `TRUE`, in `test-semidefinite.R`.
 - Binary constraints: brute-force enumeration of the binaries on random
-  MIQPs, a knapsack with a known optimum, binary rows, an MILP, and the
-  same through a model after updates of the sides, in `test-binary.R`.
-- Limits: the binary count at `n - 1`, `n` and `n + 1`; `time_limit`
-  stopping a branch and bound with an incumbent (`feasible`) and without
-  (`time_limit`), in `test-limits.R`.
+  MIQPs with a positive definite and with a singular `H`, a knapsack with
+  a known optimum, binary rows, an MILP, and the same through a model
+  after updates of the sides (with `presolve` on); an infinite binary
+  side refused; `duals` and `active` `NA` and `success` per D18, in
+  `test-binary.R`.
+- Limits: `length(binary) + length(binary_rows)` at `n - 1`, `n` and
+  `n + 1`; `time_limit` stopping a branch and bound with an incumbent
+  (`feasible`) and without (`time_limit`); `iter_limit` bounding each
+  relaxation, not the tree (D19), in `test-limits.R`.
 
 **Exit criteria.**
 
 - `R CMD check` passes on the quick profile.
 - Every `**Tests.**` line exists, compares with its oracle, and was seen
   to fail.
-- Open questions 3 and 6 decided, and the design says so.
 
 **Design.** [§2](design.md#2-scope), [§6](design.md#6-problem-mapping),
-[§8](design.md#8-numerical-policy) and [§11](design.md#11-limits).
+[§8](design.md#8-numerical-policy) and [§11](design.md#11-limits),
+D17, D19 and D20.
 
 ## Stage 6 — Test sets, edge cases and benchmarks
 
@@ -363,11 +409,15 @@ recorded.
 
 **Work.**
 
-- Maros–Mészáros in the form open question 7 decides: a script under
-  `tools/` that builds the fixture from a pinned upstream, the CRAN-sized
-  fixture under `tests/testthat/fixtures/` with its provenance and
-  notice, and the larger CI-only set in a gated workflow of zuqp's own,
-  with an expected-failure list.
+- Maros–Mészáros as D21 decides, with no QPS reader in the package: a
+  script under `tools/` that generates the CRAN-tier fixture (the 26
+  CUTE-origin problems from `ralna/SIF` at a pinned commit, plus
+  QPTEST, about 36 KB) under `tests/testthat/fixtures/` with its
+  provenance and the BSD-3-Clause notice in `inst/COPYRIGHTS`; the CI
+  tier, the 72 dense problems of `qpsolvers/maros_meszaros_qpbenchmark`
+  at a pinned commit converted inside the job, in a gated workflow of
+  zuqp's own, with an expected-failure list starting at QCAPRI and
+  QFORPLAN; reference objectives from `00README.QP`'s OPT column.
 - Each §14 edge case as a permanent regression test.
 - `tools/run-benchmarks` against `quadprog`, `osqp` and
   `ROI.plugin.qpoases`, with results recorded in the design (§15).
@@ -375,10 +425,10 @@ recorded.
 **Tests.**
 
 - Maros–Mészáros, CRAN tier: objectives against `00README.QP`'s OPT
-  column to 1e-6 × max(1, |f*|), and scaled KKT residuals, in
-  `test-maros-meszaros.R`.
-- Maros–Mészáros, CI tier: the same on the larger set, in its own
-  workflow.
+  column to 1e-6 × max(1, |f*|) (HS268 and S268 against 0, not the
+  listed 5.7e-7), and scaled KKT residuals, in `test-maros-meszaros.R`.
+- Maros–Mészáros, CI tier: the same on the 72 problems, in its own
+  workflow, against its expected-failure list.
 - Edge cases: each against an analytic answer or `solve.QP()`, in
   `test-edge.R`.
 - Benchmarks: the §15 targets, measured and recorded (not asserted).
@@ -389,10 +439,9 @@ recorded.
   under 15 seconds.
 - The CI-tier workflow is green and gated as the shared `ci.md` rules
   require (`assurance.yml` reports no ungated job).
-- Open question 7 decided, and the design says so.
 
 **Design.** [§14](design.md#14-testing) and
-[§15](design.md#15-performance-targets).
+[§15](design.md#15-performance-targets), D21.
 
 ## Stage 7 — Assurance
 
@@ -521,13 +570,8 @@ of [v0.1.0](https://github.com/pedrobtz/zuqp/issues/4).
 
 ## Blocking open questions
 
-Each question and its expert recommendation are in
-[§17](design.md#17-open-questions).
-
-- Question 5 (which DAQP to vendor, and the design amendments it brings)
-  blocks Stage 1.
-- Questions 2 (duals and `active`), 4 (`success`), 6 (exactness at the
-  solution) and 8 (inputs and the model object) block Stage 2; 2 also
-  blocks Stage 3, and 8 Stage 4.
-- Questions 3 (binary constraints) and 6 block Stage 5.
-- Question 7 (Maros–Mészáros) blocks Stage 6.
+None. On 2026-12-26 the maintainer accepted the expert recommendations
+on questions 2 to 8 exactly as written; they are D16 to D22 in
+[§16](design.md#16-decisions), with the evidence in
+[§17](design.md#17-open-questions), and the stages above carry their
+consequences.
