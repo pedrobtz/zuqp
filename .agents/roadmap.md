@@ -14,7 +14,7 @@ adds the closing stages every package in the portfolio has.
 
 | Stage | Title | Size | CI | Issue | Pull request | Done |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | | |
+| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | | 2026-12-26 |
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | | |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | | |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
@@ -80,6 +80,10 @@ in under five minutes.
 
 **Design.** [§3](design.md#3-position-in-the-zu-family) and
 [§13](design.md#13-build-portability-and-cran).
+
+**Done.** 2026-12-26. The callers keep the scaffold's `.yaml` names
+(`R-CMD-check.yaml` and so on), which the README's badges and the sibling
+packages use. The weekly slot is Saturday 17:00–18:00 UTC.
 
 ## Stage 1 — Vendored DAQP
 
