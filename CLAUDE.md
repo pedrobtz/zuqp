@@ -143,7 +143,7 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 | Caller | Runs |
 | --- | --- |
 | `R-CMD-check.yaml` | `r-cmd-check.yml`, quick on pull requests; full weekly, on dispatch and under `full-ci`, with a Windows R-devel leg; R-devel Linux legs take the Suggests as binaries (`.github/ci-binaries.R`, r-actions#157) |
-| `native-checks.yaml` | `sanitizers` (UBSan legs and ASan containers, Suggests as binaries), `valgrind`, `lto`, `rchk` (blocking), `analyzers` (`src/vendor` reported, not gated), `cran-special` |
+| `native-checks.yaml` | `sanitizers` (UBSan legs and ASan containers, Suggests as binaries; `asan-run` adds `--ignore-vignettes`, r-actions#170), `valgrind`, `lto`, `rchk` (blocking), `analyzers` (`src/vendor` reported, not gated), `cran-special` |
 | `vendor.yaml` | `tools/verify-vendor` with every step: the tree against `PROVENANCE`, a fresh re-vendor compared byte for byte, `nm -u` of each DAQP object, and its canaries; a pull request touching `src/vendor/` must change `PROVENANCE` |
 | `vendor-upstream.yaml` | an issue when DAQP releases a version newer than `PROVENANCE`'s |
 | `platforms.yaml` | `tools/ci/platform.sh` on Ubuntu (gcc and clang), macOS and Windows (Rtools): `ctest/`, its canaries, and ASan and UBSan off Windows; skipped for R-only changes |
