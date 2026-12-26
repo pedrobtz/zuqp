@@ -80,3 +80,98 @@ test_that("only the linker's and an instrumented build's runtime symbols are ign
     c("mangle_path", "writeout_fn_list", "__gcov_init", "_init")
   )
 })
+
+test_that("zuqp's and DAQP's objects reference no exit, abort, stdio or system RNG", {
+  # The shared native-code rule and R's compiled-code check: nothing linked
+  # may end the process, write to its streams or draw from the C library's
+  # random number generator (design section 4).
+  symbols <- object_symbols()
+  # The listing is not empty: DAQP's eleven objects and zuqp's own.
+  daqp <- names(symbols)[startsWith(names(symbols), "vendor/daqp/src/")]
+  expect_length(daqp, 11L)
+  expect_true("zuqp.o" %in% names(symbols))
+  expect_true(all(lengths(symbols[daqp]) > 0))
+  # "object: symbol" for each forbidden reference, so a failure names both.
+  bad <- unlist(lapply(names(symbols), function(object) {
+    s <- symbols[[object]]
+    s <- s[forbidden_symbol(s)]
+    if (length(s) > 0) paste0(object, ": ", s)
+  }))
+  expect_null(bad)
+})
+
+test_that("forbidden_symbol() catches every C name R's compiled-code check reports", {
+  # forbidden_symbol() is the check's whole judgement: a name it misses is a
+  # reference that passes. R's own table, as this platform spells it, is
+  # the oracle.
+  table <- get("so_symbol_names_table", envir = asNamespace("tools"))
+  c_names <- table[table[, "language"] == "C", , drop = FALSE]
+  expect_gt(nrow(c_names), 10L)
+  missed <- c_names[!forbidden_symbol(c_names[, "osname"]), "osname"]
+  expect_identical(missed, character())
+  expect_true(all(forbidden_symbol(c_names[, "ssname"])))
+})
+
+test_that("forbidden_symbol() catches the relatives and lets the allocators through", {
+  forbidden <- c(
+    "fprintf",
+    "__fprintf_chk",
+    "__printf_chk",
+    "vfprintf",
+    "fputs",
+    "fwrite",
+    "putc",
+    "perror",
+    "stdin",
+    "___stderrp",
+    "__acrt_iob_func",
+    "__imp___acrt_iob_func",
+    "__imp_printf",
+    "__mingw_printf",
+    "_wassert",
+    "__assert_fail",
+    "drand48",
+    "lrand48",
+    "exit@GLIBC_2.2.5",
+    "_Exit"
+  )
+  allowed <- c(
+    "malloc",
+    "calloc",
+    "free",
+    "memcpy",
+    "__memcpy_chk",
+    "memmove",
+    "memset",
+    "bzero",
+    "sqrt",
+    "fabs",
+    "clock_gettime",
+    "QueryPerformanceCounter",
+    "__imp_QueryPerformanceFrequency",
+    "snprintf",
+    "atexit",
+    "__cxa_atexit",
+    "__stack_chk_fail",
+    "__ubsan_handle_add_overflow",
+    "__gcov_merge_add",
+    "R_init_zuqp",
+    "R_registerRoutines",
+    "daqp_quadprog"
+  )
+  expect_identical(forbidden[!forbidden_symbol(forbidden)], character())
+  expect_identical(allowed[forbidden_symbol(allowed)], character())
+})
+
+test_that("tools/verify-vendor applies the same pattern to nm -u", {
+  # The check with no R, in vendor.yaml, and this one must not drift apart.
+  dir <- zuqp_source_dir()
+  script <- if (!is.null(dir)) file.path(dir, "tools", "verify-vendor")
+  skip_if(
+    is.null(script) || !file.exists(script),
+    "tools/verify-vendor is not beside the tests (it is not in the tarball)"
+  )
+  line <- grep("^forbidden='", readLines(script), value = TRUE)
+  expect_length(line, 1L)
+  expect_identical(sub("^forbidden='(.*)'$", "\\1", line), forbidden_pattern())
+})

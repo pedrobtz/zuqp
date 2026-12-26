@@ -109,3 +109,73 @@ readobj_exports <- function(out) {
   rows <- rows[startsWith(rows, "Name:")]
   trimws(sub("^Name:", "", rows))
 }
+
+# The undefined symbols of each of zuqp's object files, DAQP's included: a
+# named list, one character vector per object, named by its path under
+# src/ ("vendor/daqp/src/api.o"). Prefers libs/symbols.rds, the table
+# R CMD INSTALL writes under R CMD check; otherwise runs `nm -u` on the
+# objects devtools::test(), covr or `R CMD INSTALL .` built in the source
+# tree. Skips only when neither exists. Ported from zuprima's helper.
+object_symbols <- function() {
+  if (is.null(object_symbols_cache$symbols)) {
+    object_symbols_cache$symbols <- read_object_symbols()
+  }
+  object_symbols_cache$symbols
+}
+
+object_symbols_cache <- new.env()
+
+read_object_symbols <- function() {
+  rds <- system.file("libs", .Platform$r_arch, "symbols.rds", package = "zuqp")
+  if (nzchar(rds)) {
+    tables <- readRDS(rds)
+    symbols <- lapply(tables, function(tab) {
+      unname(tab[tab[, "type"] == "U", "name"])
+    })
+  } else {
+    dir <- zuqp_source_dir()
+    objects <- if (is.null(dir)) {
+      character()
+    } else {
+      list.files(file.path(dir, "src"), pattern = "\\.o$", recursive = TRUE)
+    }
+    if (length(objects) == 0) {
+      skip("neither libs/symbols.rds nor built objects in src/ to read")
+    }
+    symbols <- lapply(objects, function(o) {
+      out <- symbol_tool("nm", c("-u", shQuote(file.path(dir, "src", o))))
+      out <- trimws(out[nzchar(trimws(out))])
+      vapply(strsplit(out, "[[:space:]]+"), function(x) x[[length(x)]], "")
+    })
+    names(symbols) <- objects
+  }
+  if (Sys.info()[["sysname"]] == "Darwin") {
+    # Mach-O prefixes every C name with an underscore.
+    symbols <- lapply(symbols, function(s) sub("^_", "", s))
+  }
+  symbols
+}
+
+# TRUE for the names R's compiled-code check reports
+# (tools:::so_symbol_names_table) and their relatives: the C library's
+# exit, abort, assert, stdio and system random number generator, under
+# every platform's spelling. Leading underscores cover Mach-O's prefix and
+# glibc's fortified (__printf_chk) and internal (__assert_fail) names,
+# `__imp_` a Windows import, `@...` a glibc symbol version. It is the
+# pattern tools/verify-vendor applies to `nm -u` in vendor.yaml.
+forbidden_symbol <- function(names) {
+  grepl(forbidden_pattern(), names)
+}
+
+forbidden_pattern <- function() {
+  paste0(
+    "^(__imp_)?_*(",
+    "abort|exit|Exit|",
+    "(mingw_)?v?f?d?s?printf|v?f?s?printf_chk|",
+    "puts|putchar|putc|fputs|fputc|fwrite|fflush|perror|",
+    "std(in|out|err)p?|acrt_iob_func|iob_func|",
+    "rand|rand_r|random|srand|srandom|[delmnjs]rand48|",
+    "assert|assert_fail(_base)?|assert_rtn|wassert",
+    ")(@.*)?$"
+  )
+}
