@@ -113,8 +113,8 @@ pinned by commit (v1.57.0). The package has no workflow of its own yet.
 <!-- markdownlint-disable MD013 -->
 | Caller | Runs |
 | --- | --- |
-| `R-CMD-check.yaml` | `r-cmd-check.yml`, quick on pull requests; full weekly, on dispatch and under `full-ci`, with a Windows R-devel leg |
-| `native-checks.yaml` | `sanitizers`, `valgrind`, `lto`, `rchk` (blocking), `analyzers`, `cran-special` |
+| `R-CMD-check.yaml` | `r-cmd-check.yml`, quick on pull requests; full weekly, on dispatch and under `full-ci`, with a Windows R-devel leg; R-devel Linux legs take the Suggests as binaries (`.github/ci-binaries.R`, r-actions#157) |
+| `native-checks.yaml` | `valgrind`, `lto`, `rchk` (blocking), `analyzers`, `cran-special`; `sanitizers` from Stage 1 (r-actions#68) |
 | `gctorture.yaml` | the wide step on pull requests under a 10-minute budget; step 100 daily and on dispatch, filing a `gctorture` issue when it fails |
 | `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
 | `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |

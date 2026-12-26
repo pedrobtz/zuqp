@@ -84,6 +84,11 @@ in under five minutes.
 **Done.** 2026-12-26. The callers keep the scaffold's `.yaml` names
 (`R-CMD-check.yaml` and so on), which the README's badges and the sibling
 packages use. The weekly slot is Saturday 17:00–18:00 UTC.
+`native-checks.yaml` has no `sanitizers` job yet: r-actions' verifier
+requires a `__ubsan` symbol, which `R_init_zuqp` alone does not produce
+(r-actions#68), so Stage 1 adds it with DAQP's C. The R-devel Linux legs
+take the Suggests as binaries (`.github/ci-binaries.R`), because clang23's
+flang cannot build quadprog (r-actions#157).
 
 ## Stage 1 — Vendored DAQP
 
@@ -114,6 +119,8 @@ without R.
   and solves DAQP's documented example and generated problems with a
   known solution; run per OS through `platforms.yml` and
   `tools/ci/platform.sh`. Later stages and the `mutation` check reuse it.
+- The `sanitizers` job in `native-checks.yaml`, deferred from Stage 0
+  (r-actions#68), copied from r-actions' `examples/native-checks.yml`.
 - `vendor.yml` and `vendor-upstream.yml` callers; `inst/COPYRIGHTS` and
   `Authors@R` entries for DAQP's authors.
 - Record in the design what the stage measured: warnings under CRAN's gcc

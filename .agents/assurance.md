@@ -14,7 +14,8 @@ columns as they are.
   line changes if one is adopted. Not `emits`.
 - **Gaps:** written 2026-12-26, before any code. Each points at the
   roadmap stage issue that fills it. Stage 0 (#5) added the native-check
-  and gctorture callers on 2026-12-26.
+  and gctorture callers on 2026-12-26. `sanitizers` waits for Stage 1
+  (#6): its verifier fails on C with nothing to instrument (r-actions#68).
 
 ## Kinds
 
@@ -28,7 +29,7 @@ call to r-actions.
 
 | Check         | Status  | Where              |
 | ------------- | ------- | ------------------ |
-| sanitizers    | done    | native-checks.yaml |
+| sanitizers    | gap #6  |                    |
 | valgrind      | done    | native-checks.yaml |
 | rchk          | done    | native-checks.yaml |
 | gctorture     | done    | gctorture.yaml     |
