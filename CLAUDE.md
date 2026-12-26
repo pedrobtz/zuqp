@@ -77,10 +77,11 @@ To be written as stages land; see design §4. So far:
 
 - `src/zuqp.c` holds `R_init_zuqp` and an empty `.Call` table (each stage
   that adds a routine lists it there).
-- `src/Makevars` and `Makevars.win` (identical) set `-DPROFILING`, DAQP's
-  include path and `PKG_CFLAGS = $(C_VISIBILITY)`, and list DAQP's objects
-  between `BEGIN`/`END DAQP_OBJECTS` markers that `tools/vendor-daqp`
-  writes.
+- `src/Makevars` and `Makevars.win` (alike but for a comment) set
+  `-DPROFILING`, DAQP's include path and `PKG_CFLAGS = $(C_VISIBILITY)`,
+  and list DAQP's objects between `BEGIN`/`END DAQP_OBJECTS` markers that
+  `tools/vendor-daqp` writes. `.gitattributes` keeps `src/vendor/` out of
+  line-ending conversion, so its bytes match `PROVENANCE` on Windows.
 - `src/zqp_daqp.h` is the one file that includes DAQP's headers: `api.h`
   always, `utils.h` (`daqp_update_ldp()`, and `<windows.h>` under
   `PROFILING`) only where `ZQP_DAQP_UTILS` is defined first, which a file
@@ -100,7 +101,8 @@ These are fixed by the design before any code exists.
 - **No `Imports` and no `LinkingTo`** (design §13). `quadprog`, `testthat`
   and `withr` are `Suggests` only.
 - **`R_init_zuqp` is the only exported symbol** (design §3, R3). DAQP's
-  symbols stay hidden through `$(C_VISIBILITY)`.
+  symbols stay hidden through `$(C_VISIBILITY)`, and on Windows through
+  `src/zuqp-win.def`, without which R exports every global symbol.
 - **R vectors are copied into C, never aliased** by a DAQP workspace
   (design §4). R's copy-on-modify cannot see DAQP's pointers.
 - **zuqp owns its settings struct**, so it sets `work->settings = NULL`
@@ -115,9 +117,11 @@ These are fixed by the design before any code exists.
 
 `test-symbols.R` holds the shared object's invariants: it exports
 `R_init_zuqp` and nothing else, routines are reached through registration
-only, and no object references a symbol CRAN refuses (stdio, `abort`,
-`exit`, the system RNG). The forbidden pattern is checked against R's own
-`tools:::so_symbol_names_table` and must equal the one in
+only, and neither the objects nor the linked shared object reference a
+symbol CRAN refuses (stdio, `abort`, `exit`, the system RNG). The
+forbidden pattern is checked against R's own
+`tools:::so_symbol_names_table`, whose rows differ by platform (only
+Linux's names `srandom_r`), and must equal the one in
 `tools/verify-vendor`. `test-vendor.R` checks the vendored files against
 `src/vendor/PROVENANCE`, and `test-info.R` checks `zuqp_info()` against it.
 The helpers (`helper-symbols.R`, from zuprima, and `helper-vendor.R`) have

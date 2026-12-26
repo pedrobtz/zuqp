@@ -481,11 +481,38 @@ for (t in seq_len(T)) {
   `src/vendor/PROVENANCE`.
 - Patches: none. The only stdio is an unused `<stdio.h>` include, and
   the sources are clean under clang 21 and gcc 16 with `-std=c99 -Wall
-  -Wextra -pedantic` (§4). The vendoring stage confirms with CRAN's
-  compiled-code check, records any warning, and measures what the
-  expert review could not: the Windows build, where `utils.h` includes
-  `<windows.h>` under `PROFILING`, and glibc's `clock_gettime` under
-  `-std=c99`.
+  -Wextra -pedantic` (§4). Measured in Stage 1 (2026-12-26, #6):
+  - Warnings: none. `ctest/` builds every DAQP file with `-std=c99 -Wall
+    -Wextra -pedantic -Wstrict-prototypes -Wmissing-prototypes -Wshadow`
+    and fails on any compiler message: clean under gcc 15.2 and clang
+    21.1 (Ubuntu), Apple clang 21, and Rtools' gcc 14.3 (Windows). Also
+    clean locally under clang 21 and gcc 16 with CRAN's `-std=gnu23
+    -O2`/`-O3 -Wall -pedantic` (and `-Wextra`, `-Wconversion
+    -Wno-sign-conversion`), and gcc 16's `-flto -Wlto-type-mismatch
+    -Wodr`. `R CMD check` reports nothing from DAQP's files on any leg,
+    and its compiled-code check is clean.
+  - Symbols: `nm -u` of the 11 objects lists `calloc`, `malloc`, `free`,
+    `memcpy`, `memmove`, `memset`, `sqrt` and `clock_gettime` (and
+    `bzero` on macOS). `tools/verify-vendor` and `test-symbols.R` fail on
+    anything R's compiled-code check refuses, and `test-symbols.R` reads
+    the linked shared object too, since an object built for link-time
+    optimisation (the gcc-asan container's `-flto`) is IR whose listing
+    leaves out what the link resolves.
+  - Windows: Rtools' gcc builds `utils.h` with `<windows.h>` under
+    `PROFILING` without a message, and the timer
+    (`QueryPerformanceCounter`) stops a solve at a `1e-9` s
+    `time_limit` with `TIMELIMIT`. The DLL's exports come from
+    `src/zuqp-win.def` (`R_init_zuqp` only): without it R's Windows link
+    exports every global symbol, DAQP's included, which the Stage 0
+    symbol test caught.
+  - glibc: under a strict `-std=c99` (no GNU or POSIX feature macro)
+    `utils.c` does not compile: `<time.h>` then hides `struct
+    timespec`, `clock_gettime()` and `CLOCK_MONOTONIC`. R compiles C in
+    a GNU mode (`-std=gnu99` and later), which shows them, so the
+    package needs nothing; `ctest/`'s strict build on Linux defines
+    `_POSIX_C_SOURCE=199309L`, the narrow exception §13 allows.
+    `clock_gettime` needs no `-lrt` on any leg (glibc 2.17 and later
+    have it in libc).
 - Re-vendor at release boundaries, or out of cycle for a DAQP fix that
   changes a result.
 - All DAQP calls go through `src/zqp_daqp.h`, which includes `api.h`
@@ -570,10 +597,12 @@ an R error cannot leave DAQP memory behind.
 - `src/Makevars`: `PKG_CFLAGS = $(C_VISIBILITY)`, `PKG_CPPFLAGS =
   -DPROFILING -I vendor/daqp/include`; `R_init_zuqp` the only export; no BLAS
   or LAPACK needed. On Windows `include/utils.h` pulls in `<windows.h>`
-  for the timer; the vendoring stage confirms it builds under Rtools and that
-  `clock_gettime` needs no extra library on the Linux and macOS legs.
-- The vendoring stage measures warnings under CRAN's gcc and clang flags and the
-  compiled-code NOTE before anything else.
+  for the timer; it builds under Rtools, and `clock_gettime` needs no
+  extra library on the Linux and macOS legs (§9, measured 2026-12-26).
+  `src/zuqp-win.def` makes `R_init_zuqp` the DLL's only export.
+- Warnings under CRAN's gcc and clang flags and the compiled-code check:
+  none (§9, measured 2026-12-26). The one exception to the lint flags is
+  `ctest/`'s `-D_POSIX_C_SOURCE=199309L` on glibc under `-std=c99`.
 
 ## 14. Testing
 
