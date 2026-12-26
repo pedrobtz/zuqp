@@ -1,0 +1,3 @@
+# The vendored DAQP is byte for byte what src/vendor/PROVENANCE hashes: no
+# line-ending conversion on checkout (Windows runners convert by default).
+src/vendor/** -text

@@ -2,9 +2,10 @@
 # by tools/vendor-daqp and compiled with its timer (-DPROFILING), without
 # which time_limit is never checked and the time fields read zero.
 PKG_CPPFLAGS = -DPROFILING -Ivendor/daqp/include
-# Hidden visibility: R_init_zuqp, marked attribute_visible, is the only
-# symbol the shared object exports (design section 3, R3). DAQP's symbols
-# are hidden with zuqp's.
+# R_init_zuqp is the only symbol the DLL exports (design section 3, R3):
+# on Windows that is zuqp-win.def, which R's link uses instead of exporting
+# every global symbol, DAQP's included. $(C_VISIBILITY) is kept so the two
+# Makevars stay alike.
 PKG_CFLAGS = $(C_VISIBILITY)
 
 # BEGIN DAQP_OBJECTS: written by tools/vendor-daqp, one per vendored .c file

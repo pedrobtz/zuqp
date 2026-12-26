@@ -1,0 +1,3 @@
+LIBRARY zuqp.dll
+EXPORTS
+ R_init_zuqp

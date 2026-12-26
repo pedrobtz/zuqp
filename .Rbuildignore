@@ -20,3 +20,4 @@
 ^tools/patches$
 ^tools/ci$
 ^src/symbols\.rds$
+^\.gitattributes$
