@@ -14,7 +14,7 @@ adds the closing stages every package in the portfolio has.
 
 | Stage | Title | Size | CI | Issue | Pull request | Done |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | | 2026-12-26 |
+| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | [#23](https://github.com/pedrobtz/zuqp/pull/23) | 2026-12-26 |
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | | |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | | |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
