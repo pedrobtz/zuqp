@@ -194,7 +194,7 @@ fi
 # 3. Symbols. Leading underscores cover Mach-O's prefix and glibc's
 # fortified (__printf_chk) and internal (__assert_fail) spellings, __imp_
 # a Windows import; the list is test-symbols.R's forbidden_symbol().
-forbidden='^(__imp_)?_*(abort|exit|Exit|(mingw_)?v?f?d?s?printf|v?f?s?printf_chk|puts|putchar|putc|fputs|fputc|fwrite|fflush|perror|std(in|out|err)p?|acrt_iob_func|iob_func|rand|rand_r|random|srand|srandom|[delmnjs]rand48|assert|assert_fail(_base)?|assert_rtn|wassert)(@.*)?$'
+forbidden='^(__imp_)?_*(abort|exit|Exit|(mingw_)?v?f?d?s?printf|v?f?s?printf_chk|puts|putchar|putc|fputs|fputc|fwrite|fflush|perror|std(in|out|err)p?|acrt_iob_func|iob_func|s?rand(_r)?|s?random(_r)?|[delmnjs]rand48|assert|assert_c99|assert_fail(_base)?|assert_rtn|wassert)(@.*)?$'
 cc=${CC:-cc}
 cppflags=$(sed -n 's/^PKG_CPPFLAGS *= *//p' "$root/src/Makevars" | sed "s|-Ivendor/|-I$root/src/vendor/|g")
 # Prints "<file>: <symbol>" for each forbidden symbol the objects of the

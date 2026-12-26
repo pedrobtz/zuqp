@@ -86,11 +86,15 @@ test_that("zuqp's and DAQP's objects reference no exit, abort, stdio or system R
   # may end the process, write to its streams or draw from the C library's
   # random number generator (design section 4).
   symbols <- object_symbols()
-  # The listing is not empty: DAQP's eleven objects and zuqp's own.
+  # The listing is not empty: DAQP's eleven objects and zuqp's own. Not
+  # every object need list a reference: built for link-time optimisation
+  # (as in the gcc-asan container), an object is the compiler's IR, whose
+  # listing leaves out what the link resolves, so the shared object is
+  # checked below too.
   daqp <- names(symbols)[startsWith(names(symbols), "vendor/daqp/src/")]
   expect_length(daqp, 11L)
   expect_true("zuqp.o" %in% names(symbols))
-  expect_true(all(lengths(symbols[daqp]) > 0))
+  expect_gt(sum(lengths(symbols[daqp])), 0L)
   # "object: symbol" for each forbidden reference, so a failure names both.
   bad <- unlist(lapply(names(symbols), function(object) {
     s <- symbols[[object]]
@@ -98,6 +102,21 @@ test_that("zuqp's and DAQP's objects reference no exit, abort, stdio or system R
     if (length(s) > 0) paste0(object, ": ", s)
   }))
   expect_null(bad)
+})
+
+test_that("the shared object references no exit, abort, stdio or system RNG", {
+  # What R's compiled-code check reads: the linked code, whatever the
+  # objects were built as.
+  skip_on_os("windows") # the import table; the objects above cover it
+  path <- zuqp_shared_object()
+  skip_if(
+    coverage_instrumented(path),
+    "a coverage build links gcov's runtime, which writes its files with stdio"
+  )
+  undefined <- undefined_symbols(path)
+  # DAQP allocates its workspace, so a real listing names malloc.
+  expect_true("malloc" %in% undefined)
+  expect_identical(undefined[forbidden_symbol(undefined)], character())
 })
 
 test_that("forbidden_symbol() catches every C name R's compiled-code check reports", {
@@ -132,6 +151,11 @@ test_that("forbidden_symbol() catches the relatives and lets the allocators thro
     "__assert_fail",
     "drand48",
     "lrand48",
+    # In R's table for Linux (srandom_r) and Solaris (__assert_c99), which
+    # the macOS and Windows legs do not see; random_r is srandom_r's pair.
+    "srandom_r",
+    "random_r",
+    "__assert_c99",
     "exit@GLIBC_2.2.5",
     "_Exit"
   )

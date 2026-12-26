@@ -110,6 +110,23 @@ readobj_exports <- function(out) {
   trimws(sub("^Name:", "", rows))
 }
 
+# The undefined symbols of the shared object at `path`, as R's
+# compiled-code check reads them: ELF's dynamic symbol table, or Mach-O's
+# symbol table without its underscore. Not on Windows, where a DLL's
+# references are its import table.
+undefined_symbols <- function(path) {
+  darwin <- Sys.info()[["sysname"]] == "Darwin"
+  args <- if (darwin) "-u" else c("-D", "--undefined-only")
+  out <- symbol_tool("nm", c(args, shQuote(path)))
+  fields <- strsplit(trimws(out[nzchar(trimws(out))]), "[[:space:]]+")
+  names <- vapply(fields, function(x) x[[length(x)]], "")
+  names <- sub("@.*$", "", names)
+  if (darwin) {
+    names <- sub("^_", "", names)
+  }
+  sort(unique(names))
+}
+
 # The undefined symbols of each of zuqp's object files, DAQP's included: a
 # named list, one character vector per object, named by its path under
 # src/ ("vendor/daqp/src/api.o"). Prefers libs/symbols.rds, the table
@@ -174,8 +191,8 @@ forbidden_pattern <- function() {
     "(mingw_)?v?f?d?s?printf|v?f?s?printf_chk|",
     "puts|putchar|putc|fputs|fputc|fwrite|fflush|perror|",
     "std(in|out|err)p?|acrt_iob_func|iob_func|",
-    "rand|rand_r|random|srand|srandom|[delmnjs]rand48|",
-    "assert|assert_fail(_base)?|assert_rtn|wassert",
+    "s?rand(_r)?|s?random(_r)?|[delmnjs]rand48|",
+    "assert|assert_c99|assert_fail(_base)?|assert_rtn|wassert",
     ")(@.*)?$"
   )
 }
