@@ -22,16 +22,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-# `profile` goes to the workflows it changes: quick skips valgrind and
-# cran-special (and the asan containers, once sanitizers is added). lto,
-# rchk and analyzers take minutes either way and run on every pull request. gctorture has its own caller,
-# gctorture.yaml, with step 100 on a schedule.
+# `profile` goes to the workflows it changes: quick skips valgrind,
+# cran-special and the asan containers. lto, rchk and analyzers take
+# minutes either way and run on every pull request. gctorture has its own
+# caller, gctorture.yaml, with step 100 on a schedule.
 jobs:
-  # sanitizers (UBSan on runners, ASan containers) joins in Stage 1, with
-  # DAQP's C. Its verifier requires a __ubsan symbol in the installed shared
-  # object, and zuqp's only C so far, R_init_zuqp, gives UBSan nothing to
-  # instrument, so both legs fail before R CMD check (r-actions#68; seen on
-  # zuqp#23, as on zutempo#19).
+  # UBSan over R CMD check under R-devel, and ASan in the R-hub containers
+  # whose R is itself built for it. It joined in Stage 1, with DAQP's C:
+  # R_init_zuqp alone gave UBSan nothing to instrument, and the verifier
+  # requires a __ubsan symbol in the installed shared object (r-actions#68).
+  sanitizers:
+    # Decided without a runner (ci.md, Labels); the gate inside repeats it.
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:sanitizers'))
+    uses: pedrobtz/r-actions/.github/workflows/sanitizers.yml@v1
+    with:
+      asan: true
+      profile: auto
+      # Every leg is R-devel on Linux, so the Suggests come as binaries, as
+      # in R-CMD-check.yaml (.github/ci-binaries.R, r-actions#157).
+      pre-install: Rscript .github/ci-binaries.R
 
   valgrind:
     # Decided without a runner (ci.md, Labels); the gate inside repeats it.
@@ -77,6 +91,11 @@ jobs:
         || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
         || contains(github.event.pull_request.labels.*.name, 'skip-ci:analyzers'))
     uses: pedrobtz/r-actions/.github/workflows/analyzers.yml@v1
+    with:
+      # src/vendor is DAQP at a pinned release, verified by vendor.yaml; its
+      # findings are reported under their own heading, not gated on.
+      exclude: |
+        src/vendor
 
   cran-special:
     # Decided without a runner (ci.md, Labels); the gate inside repeats it.
