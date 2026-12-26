@@ -1,0 +1,3 @@
+# Hidden visibility: R_init_zuqp, marked attribute_visible, is the only
+# symbol the shared object exports (design section 3, R3).
+PKG_CFLAGS = $(C_VISIBILITY)
