@@ -488,9 +488,15 @@ for (t in seq_len(T)) {
   `-std=c99`.
 - Re-vendor at release boundaries, or out of cycle for a DAQP fix that
   changes a result.
-- All DAQP calls go through `src/zqp_daqp.h`, which includes `api.h` and
-  `utils.h` (for `daqp_update_ldp()`), so a re-vendor that renames a
-  function touches one file.
+- All DAQP calls go through `src/zqp_daqp.h`, which includes `api.h`
+  and `utils.h` (for `daqp_update_ldp()`), so a re-vendor that renames a
+  function touches one file. Decided 2026-12-26 (Stage 1): `utils.h`
+  only where `ZQP_DAQP_UTILS` is defined before the include, because
+  under `PROFILING` on Windows it includes `<windows.h>`, whose macros
+  R's headers do not expect; a file that includes R's headers never
+  defines it (an `#error` holds that when they come first). C that needs
+  `daqp_update_ldp()` and R's API wraps the call in a file without R's
+  headers.
 
 ## 10. Errors
 

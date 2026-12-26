@@ -14,8 +14,9 @@ columns as they are.
   line changes if one is adopted. Not `emits`.
 - **Gaps:** written 2026-12-26, before any code. Each points at the
   roadmap stage issue that fills it. Stage 0 (#5) added the native-check
-  and gctorture callers on 2026-12-26. `sanitizers` waits for Stage 1
-  (#6): its verifier fails on C with nothing to instrument (r-actions#68).
+  and gctorture callers on 2026-12-26. Stage 1 (#6) added `sanitizers`
+  with DAQP's C on 2026-12-26, once there was C for UBSan to instrument
+  (r-actions#68), and the vendored build's oracles.
 
 ## Kinds
 
@@ -29,7 +30,7 @@ call to r-actions.
 
 | Check         | Status  | Where              |
 | ------------- | ------- | ------------------ |
-| sanitizers    | gap #6  |                    |
+| sanitizers    | done    | native-checks.yaml |
 | valgrind      | done    | native-checks.yaml |
 | rchk          | done    | native-checks.yaml |
 | gctorture     | done    | gctorture.yaml     |
@@ -52,7 +53,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 <!-- markdownlint-disable MD013 -->
 | Boundary | Oracle | Carried by |
 | -------- | ------ | ---------- |
-| vendored DAQP build | the release archive plus exactly the listed patches; DAQP's documented example and generated problems with a known solution, solved from C without R | gap #6 |
+| vendored DAQP build | the release archive plus exactly the listed patches (none), byte for byte, and R's own table of the symbols CRAN refuses; DAQP's documented example (analytic solution) and generated problems with a known solution, multipliers and value, solved from C without R on Linux, macOS and Windows; the timer's `TIMELIMIT` | `tools/verify-vendor` (vendor.yaml); `ctest/daqp-test.c` (platforms.yaml); `test-vendor.R`, `test-symbols.R`, `test-info.R` |
 | one-shot solutions (`qp_solve()`) | `quadprog::solve.QP()` on random strictly convex problems; the known-solution generator ported from DAQP's Julia tests; scaled KKT residuals of every solution | gap #7 |
 | duals and active set | analytic KKT points, one per kind of active constraint | gap #7 |
 | exit flags to statuses | DAQP's `constants.h` at the pin, one test per flag DAQP can be made to return, and the `unknown` fallback | gap #7 |
