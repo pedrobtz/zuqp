@@ -35,11 +35,13 @@ package meets the assurance rules is
 
 ## Current state
 
-Scaffolded 2026-10-13 with `create-pkg.sh` (C via `use_c()`); no
-functionality yet. The roadmap, planned 2026-12-26, takes it to v0.1.0 in
-eleven stages. Design §17 holds seven open questions with expert
-recommendations; the roadmap's "Blocking open questions" says which stage
-each one blocks. The repository went public on 2026-12-26.
+Scaffolded 2026-10-13 with `create-pkg.sh` (C via `use_c()`). Stage 0
+(#5, 2026-12-26) gave it its identity, routine registration with hidden
+symbols, and the r-actions callers; no R functions yet. The roadmap,
+planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
+seven open questions with expert recommendations; the roadmap's "Blocking
+open questions" says which stage each one blocks. The repository went
+public on 2026-12-26.
 
 ## Versions and dependents
 
@@ -59,12 +61,20 @@ rely on it:
 
 ## Commands
 
-Only the shared commands so far.
+The shared commands, and the suite as CI's coverage job runs it, shuffled
+with its seed printed:
+
+```sh
+R CMD INSTALL . && Rscript tools/ci-run-tests.R
+ZUQP_TEST_SEED=<seed> Rscript tools/ci-run-tests.R  # replay
+```
 
 ## Architecture
 
-To be written as stages land; see design §4. The scaffold has a C stub,
-`src/zuqp.c`, and no R functions.
+To be written as stages land; see design §4. So far `src/zuqp.c` holds
+`R_init_zuqp` and an empty `.Call` table (each stage that adds a routine
+lists it there), and `src/Makevars` and `Makevars.win` set
+`PKG_CFLAGS = $(C_VISIBILITY)`. There are no R functions.
 
 ## Invariants that are easy to break
 
@@ -86,16 +96,37 @@ These are fixed by the design before any code exists.
 
 ## Testing
 
-None yet. The oracles each stage owes are in the roadmap's `**Tests.**`
+`test-symbols.R` holds the one invariant that exists so far: the shared
+object exports `R_init_zuqp` and nothing else, and routines are reached
+through registration only. Its helper, `helper-symbols.R`, is zuprima's,
+and has its own tests. The oracles each stage owes are in the roadmap's `**Tests.**`
 lists and in [`.agents/assurance.md`](.agents/assurance.md): `quadprog` on
 strictly convex problems, generated problems with a known solution, KKT
 residuals, and the Maros–Mészáros set.
 
 ## Continuous integration
 
-The scaffold calls r-actions from `R-CMD-check.yaml` and `coverage.yaml`,
-and deploys the site from `pkgdown.yaml`. Stage 0 replaces them with the
-callers from r-actions `examples/`. The roadmap marks Stages 1 (vendored
+Every workflow calls `pedrobtz/r-actions` at `@v1`, copied from its
+`examples/`, except `coverage.yaml`, which holds a write token and is
+pinned by commit (v1.57.0). The package has no workflow of its own yet.
+
+<!-- markdownlint-disable MD013 -->
+| Caller | Runs |
+| --- | --- |
+| `R-CMD-check.yaml` | `r-cmd-check.yml`, quick on pull requests; full weekly, on dispatch and under `full-ci`, with a Windows R-devel leg; R-devel Linux legs take the Suggests as binaries (`.github/ci-binaries.R`, r-actions#157) |
+| `native-checks.yaml` | `valgrind`, `lto`, `rchk` (blocking), `analyzers`, `cran-special`; `sanitizers` from Stage 1 (r-actions#68) |
+| `gctorture.yaml` | the wide step on pull requests under a 10-minute budget; step 100 daily and on dispatch, filing a `gctorture` issue when it fails |
+| `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
+| `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |
+| `pkgdown.yaml` | the site, with `CLAUDE.md` and `AGENTS.md` kept off it |
+<!-- markdownlint-enable MD013 -->
+
+zuqp's weekly slot is **Saturday 17:00–18:00 UTC** (R-CMD-check at :03,
+coverage :08, native-checks :13, assurance :38). gctorture runs daily at
+17:43 while the roadmap is implemented; it goes weekly, in the slot, once
+0.1.0 is released.
+
+The roadmap marks Stages 1 (vendored
 DAQP), 2 (the first C that builds R objects around DAQP's memory) and 4
 (the model's external pointer and finalizer) `full`, besides the three
 closing stages. Dispatch step-100 gctorture before merging Stages 2 and 4.

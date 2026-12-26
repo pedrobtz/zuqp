@@ -6,8 +6,11 @@
 ^pkgdown$
 ^\.claude$
 ^\.superpowers$
+^\.worktrees$
 ^CLAUDE\.md$
 ^AGENTS\.md$
 ^CRAN-SUBMISSION$
 ^cran-comments\.md$
 ^vignettes/articles$
+^tools/ci-run-tests\.R$
+^src/.*\.(o|so|dll|dylib)$

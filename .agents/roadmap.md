@@ -15,7 +15,7 @@ adds the closing stages every package in the portfolio has.
 
 | Stage | Title | Size | CI | Issue | Pull request | Done |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | | |
+| 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | [#23](https://github.com/pedrobtz/zuqp/pull/23) | 2026-12-26 |
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | | |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | | |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
@@ -82,6 +82,15 @@ in under five minutes.
 **Design.** [§3](design.md#3-position-in-the-zu-family) and
 [§13](design.md#13-build-portability-and-cran).
 
+**Done.** 2026-12-26. The callers keep the scaffold's `.yaml` names
+(`R-CMD-check.yaml` and so on), which the README's badges and the sibling
+packages use. The weekly slot is Saturday 17:00–18:00 UTC.
+`native-checks.yaml` has no `sanitizers` job yet: r-actions' verifier
+requires a `__ubsan` symbol, which `R_init_zuqp` alone does not produce
+(r-actions#68), so Stage 1 adds it with DAQP's C. The R-devel Linux legs
+take the Suggests as binaries (`.github/ci-binaries.R`), because clang23's
+flang cannot build quadprog (r-actions#157).
+
 ## Stage 1 — Vendored DAQP
 
 **Issue.** [#6](https://github.com/pedrobtz/zuqp/issues/6), sub-issue of
@@ -113,6 +122,8 @@ without R.
   and solves DAQP's documented example and generated problems with a
   known solution; run per OS through `platforms.yml` and
   `tools/ci/platform.sh`. Later stages and the `mutation` check reuse it.
+- The `sanitizers` job in `native-checks.yaml`, deferred from Stage 0
+  (r-actions#68), copied from r-actions' `examples/native-checks.yml`.
 - `vendor.yml` and `vendor-upstream.yml` callers; `inst/COPYRIGHTS` and
   `Authors@R` entries for DAQP's authors.
 - Record in the design what the stage measured: warnings under CRAN's gcc

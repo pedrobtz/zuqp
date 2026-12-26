@@ -1,17 +1,32 @@
 Package: zuqp
-Title: What the Package Does (One Line, Title Case)
+Title: Dense Quadratic Programming with the 'DAQP' Solver
 Version: 0.0.0.9000
-Authors@R: 
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
-Description: What the package does (one paragraph).
+Authors@R:
+    person("Pedro", "Baltazar", , "pedrobtz@gmail.com",
+           role = c("aut", "cre", "cph"))
+Description: Solves small dense convex quadratic programs, with bounds,
+    two-sided linear constraints, equalities, positive semidefinite
+    Hessians (and so linear programs) and binary constraints, through
+    'DAQP' <https://github.com/darnstrom/daqp>, Daniel Arnström's dual
+    active-set solver in plain C (Arnström, Bemporad and Axehill (2022)
+    <doi:10.1109/TAC.2022.3176430>). Models keep the solver's workspace between calls, so sequences of
+    nearby problems are solved warm. A front end takes the arguments of
+    solve.QP() from 'quadprog' and returns its result, so moving from
+    'quadprog' is a rename.
 License: MIT + file LICENSE
-Encoding: UTF-8
-Roxygen: list(markdown = TRUE)
-RoxygenNote: 8.1.0
+URL: https://pedrobtz.github.io/zuqp/, https://github.com/pedrobtz/zuqp
+BugReports: https://github.com/pedrobtz/zuqp/issues
+Depends:
+    R (>= 4.1)
 Suggests:
     knitr,
+    quadprog,
     rmarkdown,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 VignetteBuilder: knitr
 Config/testthat/edition: 3
-URL: https://pedrobtz.github.io/zuqp/
+Encoding: UTF-8
+Language: en-GB
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.1
