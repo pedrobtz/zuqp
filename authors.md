@@ -4,6 +4,12 @@
 
 - **Pedro Baltazar**. Author, maintainer, copyright holder.
 
+- **Daniel Arnström**. Contributor, copyright holder.  
+  Author of DAQP, the bundled C code in src/vendor/daqp
+
+- **DAQP contributors**. Contributor.  
+  See inst/COPYRIGHTS
+
 ## Citation
 
 Source:

@@ -28,3 +28,10 @@ Useful links:
 Authors:
 
 - Pedro Baltazar <pedrobtz@gmail.com> \[copyright holder\]
+
+Other contributors:
+
+- Daniel Arnström (Author of DAQP, the bundled C code in
+  src/vendor/daqp) \[contributor, copyright holder\]
+
+- DAQP contributors (See inst/COPYRIGHTS) \[contributor\]
