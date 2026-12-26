@@ -1,0 +1,217 @@
+#' Settings for DAQP
+#'
+#' Every field of DAQP's `DAQPSettings` at the bundled release, under DAQP's
+#' name and with the default `daqp_default_settings()` gives it (design
+#' section 5). The first ten are the ones most problems need; the rest tune
+#' DAQP's numerics.
+#'
+#' Three defaults differ from what a quadprog user might expect:
+#' `eps_prox = -1e-6` means *automatic* proximal regularisation of a singular
+#' `H` (a positive value forces it, `0` turns it off); `time_limit = 0` means
+#' no limit (`Inf` is taken as `0`); and `iter_limit` counts as DAQP counts:
+#' a solve that reports `k` iterations needs `iter_limit` of at least `k + 1`,
+#' and stops with status `"iteration_limit"` otherwise.
+#'
+#' The defaults are those of the code, `daqp_default_settings()` in DAQP's
+#' `src/api.c`, which the package's tests read from C. DAQP's settings page
+#' gives `progress_tol` as `1e-6`; the code uses `1e-14`
+#' ([zuqp#21](https://github.com/pedrobtz/zuqp/issues/21)).
+#'
+#' @param primal_tol Tolerance on constraint violation: a constraint is
+#'   satisfied when it is violated by at most this much. A number, at
+#'   least 0.
+#' @param dual_tol Tolerance on the sign of a multiplier. A number, at
+#'   least 0.
+#' @param iter_limit The iteration at which a solve stops with status
+#'   `"iteration_limit"`. A whole number from 1 to `.Machine$integer.max`.
+#' @param time_limit Seconds after which a solve stops with status
+#'   `"time_limit"`, checked every 32 iterations; `0` or `Inf` for no limit.
+#'   A number, at least 0.
+#' @param eps_prox Proximal regularisation of a singular `H`: negative for
+#'   automatic, with `abs(eps_prox)` as its size; `0` for none; positive to
+#'   regularise every solve. A finite number.
+#' @param eq_reduction Elimination of equality constraints before the
+#'   solve: `0` when DAQP judges it worthwhile, `1` always, `-1` never.
+#' @param rel_subopt,abs_subopt Relative and absolute suboptimality a
+#'   branch and bound may accept when it prunes. Numbers, at least 0.
+#' @param fval_bound An upper bound on the objective: a solve whose
+#'   objective passes it stops as `"infeasible"`. A number or `Inf`, which is
+#'   taken as DAQP's infinity, `1e30`.
+#' @param presolve Whether to presolve a problem with binary constraints: `1`
+#'   or `TRUE`, `0` or `FALSE`.
+#' @param zero_tol What DAQP treats as zero. A number, at least 0.
+#' @param pivot_tol,sing_tol,refactor_tol Pivot thresholds of DAQP's LDL
+#'   factorisation: below `pivot_tol` a constraint may be swapped out, below
+#'   `sing_tol` the working set is singular, below `refactor_tol` it is
+#'   factorised again. Numbers, at least 0.
+#' @param progress_tol The least decrease of the objective that counts as
+#'   progress, for DAQP's cycling guard. A number, at least 0.
+#' @param cycle_tol Iterations without progress before DAQP treats the solve
+#'   as cycling. A whole number from 0 to `.Machine$integer.max`.
+#' @param eta_prox Tolerance of the proximal-point iterations: negative for
+#'   automatic. A finite number.
+#' @param rho_soft,w_soft Quadratic and linear weights of soft constraints,
+#'   which zuqp does not yet expose: `rho_soft` a number above 0, `w_soft` at
+#'   least 0.
+#'
+#' @returns A list of class `zuqp_settings` with the 19 fields in
+#'   `DAQPSettings`'s order: integers for `cycle_tol`, `iter_limit`,
+#'   `eq_reduction` and `presolve`, doubles for the rest.
+#' @export
+#' @examples
+#' qp_settings()$primal_tol
+#' qp_settings(iter_limit = 50, time_limit = Inf)$time_limit
+qp_settings <- function(
+  primal_tol = 1e-6,
+  dual_tol = 1e-12,
+  iter_limit = 10000L,
+  time_limit = 0,
+  eps_prox = -1e-6,
+  eq_reduction = 0L,
+  rel_subopt = 0,
+  abs_subopt = 0,
+  fval_bound = 1e30,
+  presolve = 1L,
+  zero_tol = 1e-11,
+  pivot_tol = 1e-8,
+  progress_tol = 1e-14,
+  cycle_tol = 10L,
+  eta_prox = -1,
+  rho_soft = 1e-6,
+  sing_tol = 3.7e-11,
+  refactor_tol = 1e-9,
+  w_soft = 0
+) {
+  zqp_check_settings(
+    list(
+      primal_tol = primal_tol,
+      dual_tol = dual_tol,
+      zero_tol = zero_tol,
+      pivot_tol = pivot_tol,
+      progress_tol = progress_tol,
+      cycle_tol = cycle_tol,
+      iter_limit = iter_limit,
+      fval_bound = fval_bound,
+      eps_prox = eps_prox,
+      eta_prox = eta_prox,
+      rho_soft = rho_soft,
+      rel_subopt = rel_subopt,
+      abs_subopt = abs_subopt,
+      sing_tol = sing_tol,
+      refactor_tol = refactor_tol,
+      time_limit = time_limit,
+      w_soft = w_soft,
+      eq_reduction = eq_reduction,
+      presolve = presolve
+    ),
+    call = sys.call()
+  )
+}
+
+# The fields of DAQPSettings at v0.12.1 (types.h), in its order, with what
+# each may hold: "tol" a finite double at least 0, "positive" one above 0,
+# "real" any finite double, "bound" a finite double or Inf (then DAQP_INF),
+# "time" a double at least 0 or Inf (then 0), "count0" and "count1" a whole
+# number from 0 or 1 to .Machine$integer.max, "reduction" -1, 0 or 1, and
+# "flag" 0 or 1, TRUE or FALSE. src/zqp_pack.c reads them by name.
+zqp_setting_kinds <- c(
+  primal_tol = "tol",
+  dual_tol = "tol",
+  zero_tol = "tol",
+  pivot_tol = "tol",
+  progress_tol = "tol",
+  cycle_tol = "count0",
+  iter_limit = "count1",
+  fval_bound = "bound",
+  eps_prox = "real",
+  eta_prox = "real",
+  rho_soft = "positive",
+  rel_subopt = "tol",
+  abs_subopt = "tol",
+  sing_tol = "tol",
+  refactor_tol = "tol",
+  time_limit = "time",
+  w_soft = "tol",
+  eq_reduction = "reduction",
+  presolve = "flag"
+)
+
+# DAQP's infinity, DAQP_INF in constants.h.
+zqp_daqp_inf <- 1e30
+
+# `values`, a list named as zqp_setting_kinds, checked and given the types C
+# reads: an integer for the counts and choices, a double for the rest.
+zqp_check_settings <- function(values, call = NULL) {
+  out <- vector("list", length(zqp_setting_kinds))
+  names(out) <- names(zqp_setting_kinds)
+  for (name in names(zqp_setting_kinds)) {
+    out[[name]] <- zqp_check_setting(
+      values[[name]],
+      name,
+      zqp_setting_kinds[[name]],
+      call
+    )
+  }
+  class(out) <- "zuqp_settings"
+  out
+}
+
+zqp_check_setting <- function(v, name, kind, call) {
+  bad <- function(what) {
+    zqp_invalid(sprintf("`%s` must be %s.", name, what), call = call)
+  }
+  if (kind == "flag" && is.logical(v) && length(v) == 1 && !is.na(v)) {
+    return(as.integer(v))
+  }
+  if (!is.numeric(v) || is.object(v) || length(v) != 1 || is.na(v)) {
+    bad("a single number, not NA")
+  }
+  v <- as.double(v)
+  switch(
+    kind,
+    tol = if (!is.finite(v) || v < 0) bad("a finite number, at least 0"),
+    positive = if (!is.finite(v) || v <= 0) bad("a finite number above 0"),
+    real = if (!is.finite(v)) bad("a finite number"),
+    bound = {
+      if (v == -Inf) {
+        bad("a finite number or Inf")
+      }
+      if (v == Inf) v <- zqp_daqp_inf
+    },
+    time = {
+      if (v < 0) {
+        bad("a number, at least 0, or Inf for no limit")
+      }
+      if (v == Inf) v <- 0
+    },
+    count0 = ,
+    count1 = {
+      least <- if (kind == "count0") 0 else 1
+      if (
+        !is.finite(v) ||
+          v != trunc(v) ||
+          v < least ||
+          v > .Machine$integer.max
+      ) {
+        bad(sprintf(
+          "a whole number from %d to .Machine$integer.max",
+          as.integer(least)
+        ))
+      }
+      return(as.integer(v))
+    },
+    reduction = {
+      if (!(v %in% c(-1, 0, 1))) {
+        bad("-1, 0 or 1")
+      }
+      return(as.integer(v))
+    },
+    flag = {
+      if (!(v %in% c(0, 1))) {
+        bad("0, 1, TRUE or FALSE")
+      }
+      return(as.integer(v))
+    }
+  )
+  v
+}
