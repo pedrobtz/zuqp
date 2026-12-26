@@ -4,3 +4,10 @@
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
+^\.claude$
+^\.superpowers$
+^CLAUDE\.md$
+^AGENTS\.md$
+^CRAN-SUBMISSION$
+^cran-comments\.md$
+^vignettes/articles$
