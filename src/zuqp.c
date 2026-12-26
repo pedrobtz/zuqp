@@ -4,9 +4,17 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 
-/* The .Call routines. Each stage that adds one lists it here; until then
- * the table holds only its terminator. */
+#include "zqp_r.h"
+
+/* The .Call routines: each stage that adds one lists it here. The
+ * zqp_test_ ones exist for the tests, which reach them through
+ * zuqp:::zqp_test_*(); they solve nothing. */
 static const R_CallMethodDef call_methods[] = {
+  {"zqp_solve", (DL_FUNC)&zqp_solve_call, 9},
+  {"zqp_default_settings", (DL_FUNC)&zqp_default_settings_call, 0},
+  {"zqp_settings_roundtrip", (DL_FUNC)&zqp_settings_roundtrip_call, 1},
+  {"zqp_test_pack", (DL_FUNC)&zqp_test_pack_call, 8},
+  {"zqp_test_result", (DL_FUNC)&zqp_test_result_call, 2},
   {NULL, NULL, 0}
 };
 
