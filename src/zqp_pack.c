@@ -186,11 +186,13 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   check_double(s_upper, n, "upper");
 
   if (s_A != R_NilValue) {
+    /* The dimensions are read before internal() can allocate, so that
+     * nothing unprotected is live across it (rchk). */
     SEXP dim = Rf_getAttrib(s_A, R_DimSymbol);
-    if (TYPEOF(s_A) != REALSXP || TYPEOF(dim) != INTSXP ||
-        XLENGTH(dim) != 2 || INTEGER(dim)[1] != n)
-      internal("A is not a double matrix with n columns");
-    r = INTEGER(dim)[0];
+    const int ok = TYPEOF(s_A) == REALSXP && TYPEOF(dim) == INTSXP &&
+                   XLENGTH(dim) == 2 && INTEGER(dim)[1] == n;
+    r = ok ? INTEGER(dim)[0] : 0;
+    if (!ok) internal("A is not a double matrix with n columns");
   }
   /* r * n entries of A and n + r constraints, both indexed in int by
    * DAQP (design section 11). */

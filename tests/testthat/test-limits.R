@@ -152,8 +152,16 @@ test_that("A's entries and the constraints are at most .Machine$integer.max", {
   expect_error(zqp_check_dims(1, big, NULL), class = "zuqp_invalid_argument")
   # From qp_solve(), with sparse A that are never made dense.
   skip_if_not_installed("Matrix")
+  # Triplet form, one entry: sparseMatrix()'s compressed form would
+  # allocate an int per row.
   tall <- function(rows, cols) {
-    Matrix::sparseMatrix(i = 1, j = 1, x = 1, dims = c(rows, cols))
+    methods::new(
+      "dgTMatrix",
+      i = 0L,
+      j = 0L,
+      x = 1,
+      Dim = as.integer(c(rows, cols))
+    )
   }
   expect_error(
     qp_solve(diag(2), c(1, 1), A = tall((big + 1) / 2, 2)),
