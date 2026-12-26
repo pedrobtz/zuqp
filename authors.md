@@ -2,16 +2,20 @@
 
 ## Authors
 
-- **First Last**. Author, maintainer.
+- **Pedro Baltazar**. Author, maintainer, copyright holder.
 
 ## Citation
 
-Last F (2026). *zuqp: What the Package Does (One Line, Title Case)*. R
-package version 0.0.0.9000, <https://pedrobtz.github.io/zuqp/>.
+Source:
+[`DESCRIPTION`](https://github.com/pedrobtz/zuqp/blob/main/DESCRIPTION)
+
+Baltazar P (2026). *zuqp: Dense Quadratic Programming with the 'DAQP'
+Solver*. R package version 0.0.0.9000,
+<https://pedrobtz.github.io/zuqp/>.
 
     @Manual{,
-      title = {zuqp: What the Package Does (One Line, Title Case)},
-      author = {First Last},
+      title = {zuqp: Dense Quadratic Programming with the 'DAQP' Solver},
+      author = {Pedro Baltazar},
       year = {2026},
       note = {R package version 0.0.0.9000},
       url = {https://pedrobtz.github.io/zuqp/},
