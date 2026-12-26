@@ -1,0 +1,51 @@
+DAQP, vendored by tools/vendor-daqp. Do not edit: re-run that script.
+
+  Upstream:      https://github.com/darnstrom/daqp
+  Version:       v0.12.1
+  Commit:        08b456a40387969999c977dc51a6b4cbf4569deb
+  Archive:       https://github.com/darnstrom/daqp/archive/refs/tags/v0.12.1.tar.gz
+  SHA-256:       7ebba9833f3dcedce093911fd14354f2b9180204500f638f768288e11085e0d5
+  License:       MIT (src/vendor/daqp/LICENSE, carried into inst/COPYRIGHTS)
+  Patches:       none
+
+src/vendor/daqp/ is the archive's src/*.c and include/*.h, but
+multistage.c and multistage.h (the multistage solver needs BLASFEO), and
+its LICENSE, with exactly the patches above applied. tools/verify-vendor
+re-derives it from the archive and fails on any other difference.
+
+DAQP publishes no source asset for its releases, so the archive is the one
+GitHub generates from the tag, and the commit above is the one GitHub
+writes into it (git get-tar-commit-id). The SHA-256 was computed at import
+and is checked again by tools/verify-vendor: trust on first use. Should
+GitHub ever serve other bytes for the tag, verification fails, and the new
+archive is compared with the recorded commit before the digest is moved.
+
+Update: tools/vendor-daqp <tag>, then tools/verify-vendor --upstream,
+make -C ctest, R CMD check, and the release noted in design section 9.
+
+sha256:
+7cdcdca1aa7718d09d527371aadc387d5685e8460b9f9b7827a54118efbb2d1e  daqp/LICENSE
+865703d5b5255d67fceb8836d2f0207820d0e35910911196f614b6eff2e0e417  daqp/include/api.h
+5a49b51d5518cdca12764acb07042ee9196ce998ae57c78d5a1cc1ea2659901f  daqp/include/auxiliary.h
+d5e10922a042b5d81e918e3c4b7685dbc340d05f4fca9b0ad24d01aa6828f39a  daqp/include/avi.h
+91f6bcd8e3df38f5bf9362c7838905e24f785e3aed5ec41b5877bf6c666e4af5  daqp/include/bnb.h
+8f3e010fcf503d2a94d34bf22fbd7ce3106158ee2a7a822538ba6ab37b3a5220  daqp/include/constants.h
+5ba3bec6995bb0edcadb04f3a6b2298f7760c6a603c251868e7e4a5bd2ebbf24  daqp/include/daqp.h
+ebecfcc90dfb9fe587d421216ad6d2c971b4eeb7029bdb5e6f42dc32386283ec  daqp/include/daqp_prox.h
+8961f4448aaa29c7601c64f1ba637b975bb0012e9e424a33b6e3f42a7bbfa1a8  daqp/include/eq_elim.h
+cea6513661294a319a4ec7a76c771a86b7e8438e41bf54770d5e948a952640c0  daqp/include/factorization.h
+8c252bb4bbca357ab655ab5687c86cef3249a3d06fc26af0f5b1315e6618371d  daqp/include/hierarchical.h
+6c1e9eaa4783a9d25fcd061088b63f1bfb18f1f5c7339c0c382a056eac561596  daqp/include/presolve.h
+3335ac34c8b01424efc68eb2270ca9bcefefca8565af2e550cf1950397477fc4  daqp/include/types.h
+bab065554dad7cbfa3181ad4a2178ea01c063ce10ac46156f725827c67cd2b48  daqp/include/utils.h
+85e3714fac71419b9127371a81788632642bdd3a3eaf3ef05a3d20f0fff9aaea  daqp/src/api.c
+47d20edf016561e290df8424338e661ce2428e055f8672772706fec1a2b162f1  daqp/src/auxiliary.c
+1ddfa98f8287f38f703fa64d2749b74527bab18b8a7a2f47e3221840af54254d  daqp/src/avi.c
+ecc33da9c18d413ac8050d3ab8cba2b06d6acf99e5a22a9b82d60ec52bf50b73  daqp/src/bnb.c
+8214bd7669d55aed21d843dcb87f1a36a639c2509693309898a5cf1582756975  daqp/src/daqp.c
+d1e92f6ad52cda92f750471b87d4e0d243934ec984bfac6ccdae60f216acd513  daqp/src/daqp_prox.c
+afa9d1b75b5c0e76c14006886ad4e684b331302cb7251918daecec13a52754d2  daqp/src/eq_elim.c
+a35fdeb6d7a4c6d9c3cf2c71216db6e8d7311678925fa5ac7ecb0eddf86f9f0f  daqp/src/factorization.c
+0d9c852c4a82f289febb950f7d443f09470e4ae0686ca2ec837eda80301ebf48  daqp/src/hierarchical.c
+dee11f0bfec4e837b6cac33a369adad68e5ab42336ca9d40f2025e847b7903e0  daqp/src/presolve.c
+d2a26065a2e86bb8352a51a57cb9a02bd04e00196567a7961efdf134870ca178  daqp/src/utils.c

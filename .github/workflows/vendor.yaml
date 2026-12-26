@@ -1,0 +1,48 @@
+# The vendored DAQP (design section 9, D19): tools/verify-vendor checks
+# src/vendor/ against src/vendor/PROVENANCE, and here, with CI set, also
+# re-vendors the pinned release with tools/patches/ and compares byte for
+# byte, compiles each vendored file and fails on a forbidden symbol in its
+# `nm -u` (stdio, abort, exit, the system RNG), and runs its canaries. A
+# pull request that touches src/vendor/ must also change PROVENANCE, so the
+# tree only ever changes through tools/vendor-daqp.
+on:
+  # No `push:`. A pull request already checks its merge with main, and the
+  # schedule and a dispatch check main's head (r-actions README, "Pushes to
+  # main").
+  # `labeled`/`unlabeled` so that adding or removing a CI label (`full-ci`,
+  # `ci:minimal`, `skip-ci:<workflow>`) reruns it.
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Weekly, in zuqp's slot (Saturday 17:00-18:00 UTC), so a release archive
+  # that changed upstream is seen: `gh workflow run vendor.yaml --ref main`.
+  schedule:
+    - cron: "18 17 * * 6"
+  workflow_dispatch:
+
+name: vendor
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  vendor:
+    # Decided without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:vendor'))
+    uses: pedrobtz/r-actions/.github/workflows/vendor.yml@v1
+    with:
+      vendor-dir: src/vendor
+      verify: tools/verify-vendor
+      # A patch edited in place changes the tree without changing the list
+      # in PROVENANCE, which names patches, not their contents; but
+      # tools/vendor-daqp rewrites PROVENANCE's checksums either way.
+      must-update: |
+        src/vendor/PROVENANCE

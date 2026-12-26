@@ -1,0 +1,25 @@
+# Opens an issue when DAQP publishes a release newer than the one
+# src/vendor/PROVENANCE pins (`Version:`). Moving the pin is
+# tools/vendor-daqp <tag>, then what PROVENANCE's `Update:` line lists.
+on:
+  # Weekly, in zuqp's slot (Saturday 17:00-18:00 UTC). A new upstream
+  # release is not urgent, and a daily job that finds nothing 364 times a
+  # year is one people stop reading.
+  schedule:
+    - cron: "28 17 * * 6"
+  workflow_dispatch:
+
+name: vendor-upstream
+
+permissions:
+  contents: read
+
+jobs:
+  upstream:
+    uses: pedrobtz/r-actions/.github/workflows/vendor-upstream.yml@v1
+    permissions:
+      contents: read
+      issues: write
+    with:
+      upstream-repo: darnstrom/daqp
+      current-version: "awk '/^  Version:/ { print $2; exit }' src/vendor/PROVENANCE"

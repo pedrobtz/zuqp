@@ -1,0 +1,298 @@
+#!/bin/sh
+# Checks the vendored DAQP (design section 9, D19). r-actions' vendor.yml
+# runs it as ./tools/verify-vendor on every pull request
+# (.github/workflows/vendor.yaml), where CI is set and every step runs; run
+# it by hand after tools/vendor-daqp.
+#
+#   tools/verify-vendor              steps 1 to 4 under CI, step 1 otherwise
+#   tools/verify-vendor --upstream   steps 1 and 2
+#   tools/verify-vendor --symbols    steps 1 and 3
+#   tools/verify-vendor --canary     steps 1 and 4
+#   tools/verify-vendor --root DIR   step 1 on another copy of the package
+#
+#   1. The tree against src/vendor/PROVENANCE: every file under
+#      src/vendor/daqp/ is listed there with its SHA-256, and every listed
+#      file is there; tools/patches/ holds exactly the patches it lists;
+#      R/daqp-version.R, which zuqp_info() reports, says the same release,
+#      commit and patches; the DAQP_OBJECTS block of src/Makevars and
+#      src/Makevars.win names one object per vendored .c file; and
+#      inst/COPYRIGHTS carries DAQP's LICENSE word for word.
+#   2. Upstream: tools/vendor-daqp, re-run into a temporary directory from
+#      the archive PROVENANCE pins, reproduces src/vendor/, R/daqp-version.R
+#      and both Makevars byte for byte. So the tree is the release with
+#      exactly tools/patches/ applied.
+#   3. Symbols: each vendored .c file, compiled as src/Makevars compiles it,
+#      references no exit, abort, stdio or system random number generator
+#      (`nm -u`), which R's compiled-code check reports and CRAN refuses.
+#      tests/testthat/test-symbols.R checks the built objects on every
+#      R CMD check leg; this is the check with no R.
+#   4. Canaries: each check above is seen to fail on a copy it must refuse
+#      (a vendored byte changed, a file added, a patch not listed, a
+#      zuqp_info() field changed, a printf() compiled in), so a green run
+#      also says the checks can still see what they guard against.
+#
+# Environment: CC, the compiler for steps 3 and 4 (default cc).
+set -eu
+
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+root=$(cd "$(dirname "$0")/.." && pwd)
+upstream=0 symbols=0 canary=0
+if [ -n "${CI:-}" ]; then
+  upstream=1 symbols=1 canary=1
+fi
+while [ $# -gt 0 ]; do
+  case $1 in
+    --upstream) upstream=1 ;;
+    --symbols) symbols=1 ;;
+    --canary) canary=1 ;;
+    --root)
+      [ $# -ge 2 ] || { echo "--root needs a directory" >&2; exit 2; }
+      root=$(cd "$2" && pwd)
+      upstream=0 symbols=0 canary=0
+      shift
+      ;;
+    *)
+      echo "usage: tools/verify-vendor [--upstream] [--symbols] [--canary] [--root DIR]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if command -v sha256sum > /dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+else
+  sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+status=0
+fail() {
+  echo "FAIL: $*"
+  status=1
+}
+
+prov="$root/src/vendor/PROVENANCE"
+if [ ! -f "$prov" ]; then
+  echo "FAIL: no src/vendor/PROVENANCE"
+  exit 1
+fi
+field() { awk -v key="  $1:" 'index($0, key) == 1 { print $2; exit }' "$prov"; }
+version=$(field Version)
+commit=$(field Commit)
+echo "==> DAQP $version ($commit) as src/vendor/PROVENANCE records it"
+
+# Build products R and the coverage tools leave beside the sources.
+build_product() {
+  case $1 in
+    *.o | *.obj | *.so | *.dll | *.dylib | *.gcno | *.gcda | *.gcov) return 0 ;;
+  esac
+  return 1
+}
+
+# 1. The tree against PROVENANCE.
+sed -n '/^sha256:$/,$p' "$prov" | sed 1d | sed '/^$/d' > "$work/recorded"
+sed 's/^[0-9a-f]*  *//' "$work/recorded" | LC_ALL=C sort > "$work/listed"
+(
+  cd "$root/src/vendor"
+  find daqp -type f | LC_ALL=C sort
+) | while read -r f; do
+  build_product "$f" || echo "$f"
+done > "$work/present"
+if ! diff "$work/listed" "$work/present" > "$work/files.diff"; then
+  fail "src/vendor/: the files and PROVENANCE disagree (<: listed only, >: present only)"
+  cat "$work/files.diff"
+fi
+bad=0
+while read -r hash file; do
+  [ -f "$root/src/vendor/$file" ] || continue
+  have=$(sha256 "$root/src/vendor/$file")
+  if [ "$have" != "$hash" ]; then
+    fail "src/vendor/$file has SHA-256 $have; PROVENANCE records $hash"
+    bad=$((bad + 1))
+  fi
+done < "$work/recorded"
+echo "    $(wc -l < "$work/recorded" | tr -d ' ') files recorded, $bad with another SHA-256"
+
+awk '/^  Patches:/ { on = 1; next } on && /^ +[^ ]+\.patch$/ { print $1; next } on { exit }' \
+  "$prov" > "$work/patches-listed"
+for p in "$root"/tools/patches/*.patch; do
+  [ -f "$p" ] && basename "$p"
+done > "$work/patches-present" || true
+if ! cmp -s "$work/patches-listed" "$work/patches-present"; then
+  fail "tools/patches/ holds other patches than PROVENANCE lists"
+  diff "$work/patches-listed" "$work/patches-present" || true
+fi
+
+dv="$root/R/daqp-version.R"
+for key in release commit; do
+  have=$(sed -n "s/^  $key = \"\(.*\)\",\{0,1\}\$/\1/p" "$dv")
+  [ "$key" = release ] && want=$version || want=$commit
+  [ "$have" = "$want" ] || fail "R/daqp-version.R: $key is '$have'; PROVENANCE records '$want'"
+done
+have=$(sed -n 's/^  patches = \(.*\)$/\1/p' "$dv")
+if [ -s "$work/patches-listed" ]; then
+  want="c($(sed 's/.*/"&"/' "$work/patches-listed" | paste -s -d ',' - | sed 's/,/, /g'))"
+else
+  want="character()"
+fi
+[ "$have" = "$want" ] || fail "R/daqp-version.R: patches is '$have'; PROVENANCE lists '$want'"
+
+(cd "$root/src/vendor/daqp/src" && ls -- *.c) | LC_ALL=C sort |
+  sed 's|^\(.*\)\.c$|vendor/daqp/src/\1.o|' > "$work/objects-want"
+for mk in Makevars Makevars.win; do
+  awk '/^# BEGIN DAQP_OBJECTS/ { on = 1; next } /^# END DAQP_OBJECTS/ { on = 0 } on' \
+    "$root/src/$mk" | sed -n 's|^ *\(vendor/[^ ]*\.o\).*|\1|p' > "$work/objects-$mk"
+  if ! cmp -s "$work/objects-want" "$work/objects-$mk"; then
+    fail "src/$mk: DAQP_OBJECTS does not name one object per vendored .c file"
+    diff "$work/objects-want" "$work/objects-$mk" || true
+  fi
+done
+
+copyrights="$root/inst/COPYRIGHTS"
+if [ ! -f "$copyrights" ]; then
+  fail "no inst/COPYRIGHTS"
+else
+  n=$(wc -l < "$root/src/vendor/daqp/LICENSE" | tr -d ' ')
+  found=0
+  total=$(wc -l < "$copyrights" | tr -d ' ')
+  i=1
+  while [ "$i" -le "$total" ]; do
+    if sed -n "$i,$((i + n - 1))p" "$copyrights" | cmp -s - "$root/src/vendor/daqp/LICENSE"; then
+      found=1
+      break
+    fi
+    i=$((i + 1))
+  done
+  [ "$found" = 1 ] || fail "inst/COPYRIGHTS does not carry src/vendor/daqp/LICENSE word for word"
+fi
+[ "$status" = 0 ] && echo "ok  the tree, the patches, R/daqp-version.R, the Makevars and inst/COPYRIGHTS agree with PROVENANCE"
+
+# 2. Upstream: a fresh tools/vendor-daqp reproduces the tree.
+if [ "$upstream" = 1 ]; then
+  echo "==> re-vendoring $version from upstream"
+  sh "$root/tools/vendor-daqp" --out "$work/out" "$version" > "$work/vendor.log" 2>&1 || {
+    cat "$work/vendor.log"
+    fail "tools/vendor-daqp $version failed"
+  }
+  if [ -d "$work/out/src/vendor" ]; then
+    if ! diff -r -x '*.o' -x '*.gcno' -x '*.gcda' "$root/src/vendor" "$work/out/src/vendor" > "$work/tree.diff"; then
+      fail "src/vendor/ differs from a fresh tools/vendor-daqp $version"
+      head -n 200 "$work/tree.diff"
+    fi
+    for f in R/daqp-version.R src/Makevars src/Makevars.win; do
+      cmp -s "$root/$f" "$work/out/$f" || {
+        fail "$f differs from a fresh tools/vendor-daqp $version"
+        diff "$root/$f" "$work/out/$f" || true
+      }
+    done
+    [ "$status" = 0 ] && echo "ok  a fresh tools/vendor-daqp $version reproduces src/vendor/ and the generated files"
+  fi
+fi
+
+# 3. Symbols. Leading underscores cover Mach-O's prefix and glibc's
+# fortified (__printf_chk) and internal (__assert_fail) spellings, __imp_
+# a Windows import; the list is test-symbols.R's forbidden_symbol().
+forbidden='^(__imp_)?_*(abort|exit|Exit|(mingw_)?v?f?d?s?printf|v?f?s?printf_chk|puts|putchar|putc|fputs|fputc|fwrite|fflush|perror|std(in|out|err)p?|acrt_iob_func|iob_func|s?rand(_r)?|s?random(_r)?|[delmnjs]rand48|assert|assert_c99|assert_fail(_base)?|assert_rtn|wassert)(@.*)?$'
+cc=${CC:-cc}
+cppflags=$(sed -n 's/^PKG_CPPFLAGS *= *//p' "$root/src/Makevars" | sed "s|-Ivendor/|-I$root/src/vendor/|g")
+# Prints "<file>: <symbol>" for each forbidden symbol the objects of the
+# given .c files reference.
+forbidden_refs() {
+  for c in "$@"; do
+    o="$work/sym/$(basename "$c" .c).o"
+    mkdir -p "$work/sym"
+    # shellcheck disable=SC2086 # cppflags is a list of flags
+    $cc $cppflags -O2 -c "$c" -o "$o" || { echo "$c: does not compile"; continue; }
+    nm -u "$o" | awk '{ print $NF }' | grep -E "$forbidden" | sed "s|^|$(basename "$c"): |" || true
+  done
+}
+if [ "$symbols" = 1 ]; then
+  echo "==> nm -u of DAQP's objects ($cc $cppflags)"
+  forbidden_refs "$root"/src/vendor/daqp/src/*.c > "$work/refs"
+  if [ -s "$work/refs" ]; then
+    fail "DAQP's objects reference exit, abort, stdio or the system RNG:"
+    cat "$work/refs"
+  else
+    n=$(ls "$root"/src/vendor/daqp/src/*.c | wc -l | tr -d ' ')
+    echo "ok  none of DAQP's $n objects references exit, abort, stdio or the system RNG"
+  fi
+fi
+
+# 4. Canaries: copies the checks above must refuse.
+if [ "$canary" = 1 ]; then
+  copy() {
+    rm -rf "$work/copy"
+    mkdir -p "$work/copy/src" "$work/copy/R" "$work/copy/inst" "$work/copy/tools"
+    cp -R "$root/src/vendor" "$work/copy/src/vendor"
+    cp "$root/src/Makevars" "$root/src/Makevars.win" "$work/copy/src/"
+    cp "$root/R/daqp-version.R" "$work/copy/R/"
+    cp "$root/inst/COPYRIGHTS" "$work/copy/inst/"
+    [ -d "$root/tools/patches" ] && cp -R "$root/tools/patches" "$work/copy/tools/patches"
+    return 0
+  }
+  expect_refused() {
+    if sh "$self" --root "$work/copy" > "$work/canary.log" 2>&1; then
+      fail "canary: verification passed on a copy with $1"
+      cat "$work/canary.log"
+    else
+      echo "ok  canary: refused a copy with $1"
+    fi
+  }
+  echo "==> canaries"
+  copy
+  if sh "$self" --root "$work/copy" > "$work/canary.log" 2>&1; then
+    echo "ok  canary: an unchanged copy passes"
+  else
+    fail "canary: an unchanged copy fails, so the canaries below prove nothing"
+    cat "$work/canary.log"
+  fi
+  copy
+  # One byte of daqp.c, the active-set loop, changed: '<' becomes '>'.
+  sed '1,/</s/</>/' "$root/src/vendor/daqp/src/daqp.c" > "$work/copy/src/vendor/daqp/src/daqp.c"
+  expect_refused "a byte of src/vendor/daqp/src/daqp.c changed"
+  copy
+  echo "/* not upstream */" > "$work/copy/src/vendor/daqp/src/extra.c"
+  expect_refused "a file under src/vendor/daqp/ that PROVENANCE does not list"
+  copy
+  mkdir -p "$work/copy/tools/patches"
+  printf -- '--- a/src/api.c\n+++ b/src/api.c\n' > "$work/copy/tools/patches/9999-unlisted.patch"
+  expect_refused "a patch in tools/patches/ that PROVENANCE does not list"
+  copy
+  sed 's/^\(  commit = "\)[0-9a-f]*/\1deadbeef/' "$root/R/daqp-version.R" > "$work/copy/R/daqp-version.R"
+  expect_refused "R/daqp-version.R reporting another commit"
+  copy
+  sed '/^  vendor\/daqp\/src\/utils.o/d; s|^  vendor/daqp/src/presolve.o \\|  vendor/daqp/src/presolve.o|' \
+    "$root/src/Makevars" > "$work/copy/src/Makevars"
+  expect_refused "src/Makevars leaving out utils.o"
+  copy
+  grep -v 'MERCHANTABILITY' "$root/inst/COPYRIGHTS" > "$work/copy/inst/COPYRIGHTS"
+  expect_refused "inst/COPYRIGHTS missing a line of DAQP's LICENSE"
+
+  cat > "$work/probe.c" << 'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+void zqp_probe(int x);
+void zqp_probe(int x) {
+  printf("%d\n", x);
+  fprintf(stderr, "%d\n", x);
+  if (x < 0) abort();
+  if (x == 0) exit(rand());
+}
+EOF
+  found=$(forbidden_refs "$work/probe.c")
+  for want in printf stderr abort exit rand; do
+    if ! printf '%s\n' "$found" | grep -Eq ": _*(__imp_)?_*$want"; then
+      fail "canary: the symbol check missed $want in a probe that calls it"
+    fi
+  done
+  [ "$status" = 0 ] && echo "ok  canary: the symbol check sees printf, stderr, abort, exit and rand in a probe"
+fi
+
+if [ "$status" = 0 ]; then
+  echo "==> vendored DAQP $version verified"
+else
+  echo "==> vendored DAQP FAILED verification"
+fi
+exit $status

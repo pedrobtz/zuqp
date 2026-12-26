@@ -1,0 +1,44 @@
+# zuqp's own per-OS checks, one job per OS: r-actions' platforms.yml runs
+# tools/ci/platform.sh. ctest/ builds DAQP as src/Makevars builds it,
+# without R, and runs it against the documented example, generated
+# problems with a known solution and the timer (roadmap Stage 1): with gcc
+# and clang on Linux, Apple's clang on macOS and Rtools' gcc on Windows.
+on:
+  # No `push:`. A pull request already checks its merge with main, so the
+  # push after merge would check the same tree again, in every package at
+  # once. Main is checked by the schedule below (r-actions README, "Pushes
+  # to main").
+  # `labeled`/`unlabeled` so that adding or removing a CI label (`full-ci`,
+  # `ci:minimal`, `skip-ci:<workflow>`) reruns it.
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Weekly, in zuqp's slot (Saturday 17:00-18:00 UTC), and on demand:
+  # `gh workflow run platforms.yaml --ref main`.
+  schedule:
+    - cron: "23 17 * * 6"
+  workflow_dispatch:
+
+name: platforms
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  platforms:
+    # Decided without a runner (ci.md, Labels); the gate inside repeats it.
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:platforms'))
+    uses: pedrobtz/r-actions/.github/workflows/platforms.yml@v1
+    with:
+      profile: auto
+      os: '["ubuntu-latest", "macos-latest", "windows-latest"]'
+      # ctest/ reads src/ and ctest/, never R/ or tests/testthat.
+      skip-r-only: true

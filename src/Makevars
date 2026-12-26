@@ -1,3 +1,25 @@
+# DAQP (design sections 9 and 13, D10 and D19), vendored under vendor/daqp/
+# by tools/vendor-daqp and compiled with its timer (-DPROFILING), without
+# which time_limit is never checked and the time fields read zero.
+PKG_CPPFLAGS = -DPROFILING -Ivendor/daqp/include
 # Hidden visibility: R_init_zuqp, marked attribute_visible, is the only
-# symbol the shared object exports (design section 3, R3).
+# symbol the shared object exports (design section 3, R3). DAQP's symbols
+# are hidden with zuqp's.
 PKG_CFLAGS = $(C_VISIBILITY)
+
+# BEGIN DAQP_OBJECTS: written by tools/vendor-daqp, one per vendored .c file
+DAQP_OBJECTS = \
+  vendor/daqp/src/api.o \
+  vendor/daqp/src/auxiliary.o \
+  vendor/daqp/src/avi.o \
+  vendor/daqp/src/bnb.o \
+  vendor/daqp/src/daqp.o \
+  vendor/daqp/src/daqp_prox.o \
+  vendor/daqp/src/eq_elim.o \
+  vendor/daqp/src/factorization.o \
+  vendor/daqp/src/hierarchical.o \
+  vendor/daqp/src/presolve.o \
+  vendor/daqp/src/utils.o
+# END DAQP_OBJECTS
+
+OBJECTS = zuqp.o $(DAQP_OBJECTS)

@@ -16,7 +16,7 @@ adds the closing stages every package in the portfolio has.
 | Stage | Title | Size | CI | Issue | Pull request | Done |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | [#23](https://github.com/pedrobtz/zuqp/pull/23) | 2026-12-26 |
-| 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | | |
+| 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | [#25](https://github.com/pedrobtz/zuqp/pull/25) | 2026-12-26 |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | | |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | | |
@@ -156,6 +156,30 @@ without R.
 **Design.** [§4](design.md#4-architecture),
 [§9](design.md#9-the-vendored-library-as-zuqp-uses-it) and
 [§13](design.md#13-build-portability-and-cran), D19.
+
+**Done.** 2026-12-26. DAQP v0.12.1 is vendored unpatched; design §9 and
+§13 record what was measured. Deviations, each dated 2026-12-26:
+
+- The documented example has no published solution: DAQP's C page
+  (`docs/docs/c.md`) solves it and prints nothing. `ctest/` uses its
+  analytic solution instead: the unconstrained minimiser `(-1, -1)` is
+  feasible, so it is the solution, with value `-1`, and the same holds
+  for the page's update `f = (-1, 0)`, giving `(1, 0)` and `-1/2`.
+- Generated problems are solved twice. At DAQP's defaults
+  (`primal_tol = 1e-6`) a constraint within `primal_tol` of active may be
+  left out of the working set, so at condition numbers of `1e5` the
+  multipliers and active set legitimately differ from the generator's.
+  Measured on 1,000 problems per configuration, the defaults are checked
+  on `x` (relative `1e-4`) and the value; a second solve at
+  `primal_tol = 1e-12` is checked on `x` and the value (`1e-12` times the
+  condition number), the multipliers (`1e-7` times it) and the active set
+  (exactly).
+- `src/zqp_daqp.h` includes `utils.h` only where `ZQP_DAQP_UTILS` is
+  defined, never in a file with R's headers (design §9). Stage 4, whose
+  model code needs `daqp_update_ldp()` and R's API, wraps that call in a
+  C file without R's headers.
+- `vendor.yaml` and `platforms.yaml` also run weekly, in the slot, so
+  main is checked against the release archive and on each OS.
 
 ## Stage 2 — One-shot solves
 
