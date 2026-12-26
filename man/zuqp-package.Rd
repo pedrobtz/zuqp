@@ -25,5 +25,11 @@ Authors:
   \item Pedro Baltazar \email{pedrobtz@gmail.com} [copyright holder]
 }
 
+Other contributors:
+\itemize{
+  \item Daniel Arnström (Author of DAQP, the bundled C code in src/vendor/daqp) [contributor, copyright holder]
+  \item DAQP contributors (See inst/COPYRIGHTS) [contributor]
+}
+
 }
 \keyword{internal}

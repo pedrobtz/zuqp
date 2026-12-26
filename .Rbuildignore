@@ -14,3 +14,9 @@
 ^vignettes/articles$
 ^tools/ci-run-tests\.R$
 ^src/.*\.(o|so|dll|dylib)$
+^ctest$
+^tools/vendor-daqp$
+^tools/verify-vendor$
+^tools/patches$
+^tools/ci$
+^src/symbols\.rds$

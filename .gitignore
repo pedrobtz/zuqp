@@ -1,3 +1,4 @@
 docs
 inst/doc
 vignettes/*.html
+symbols.rds

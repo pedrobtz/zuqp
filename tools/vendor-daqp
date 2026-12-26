@@ -1,0 +1,224 @@
+#!/bin/sh
+# Vendor DAQP into src/vendor/daqp/ (design section 9, D19). Run from
+# anywhere; it works on the package root this script sits in.
+#
+#   tools/vendor-daqp            re-derive the release PROVENANCE pins
+#   tools/vendor-daqp <tag>      move the pin to another release, e.g. v0.12.1
+#   tools/vendor-daqp --out DIR  write the result under DIR instead of the
+#                                package root (tools/verify-vendor uses this)
+#
+# It downloads the tag's archive from GitHub, records its SHA-256 and the
+# commit GitHub embeds in it, copies the archive's src/*.c and include/*.h
+# (but multistage.c and multistage.h, which need BLASFEO) and its LICENSE
+# into src/vendor/daqp/{src,include}/, applies tools/patches/*.patch in
+# order, and writes:
+#
+#   src/vendor/PROVENANCE      tag, commit, archive, SHA-256s, patches
+#   R/daqp-version.R           what zuqp_info() reports
+#   src/Makevars, Makevars.win the DAQP_OBJECTS block, one object per .c
+#
+# Updating DAQP is: tools/vendor-daqp <tag>, then tools/verify-vendor --upstream,
+# the ctest/ suite (make -C ctest) and R CMD check, and a note of the release
+# in design section 9. Every other file is left alone.
+set -eu
+
+usage() {
+  echo "usage: tools/vendor-daqp [--out DIR] [<tag>]"
+}
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root
+version=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --out)
+      [ $# -ge 2 ] || { usage >&2; exit 2; }
+      out=$2
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*)
+      usage >&2
+      exit 2
+      ;;
+    *)
+      version=$1
+      shift
+      ;;
+  esac
+done
+
+repo=darnstrom/daqp
+# Left out of the vendored tree, with the reason (design section 9).
+excluded="multistage.c multistage.h" # the multistage solver needs BLASFEO
+
+if [ -z "$version" ]; then
+  version=$(awk '/^  Version:/ { print $2; exit }' "$root/src/vendor/PROVENANCE")
+fi
+case $version in
+  v[0-9]*) ;;
+  *)
+    echo "not a release tag: '$version' (DAQP's tags read v0.12.1)" >&2
+    exit 2
+    ;;
+esac
+
+if command -v sha256sum > /dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+else
+  sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+url="https://github.com/$repo/archive/refs/tags/$version.tar.gz"
+echo "==> fetching $url"
+# --retry, because verify-vendor runs this on every pull request. Integrity
+# does not rest on the transport: the SHA-256 and the commit decide.
+curl -fsSL --retry 3 --retry-delay 2 --retry-connrefused \
+  -o "$work/daqp.tar.gz" "$url"
+archive_sha=$(sha256 "$work/daqp.tar.gz")
+# git archive, which GitHub serves the tag through, writes the commit into
+# the tar's pax header; a moved tag shows up as another commit.
+commit=$(gzip -dc "$work/daqp.tar.gz" | git get-tar-commit-id) || commit=""
+case $commit in
+  [0-9a-f]*) ;;
+  *)
+    echo "the archive carries no commit id (git get-tar-commit-id)" >&2
+    exit 1
+    ;;
+esac
+echo "==> $version is commit $commit, archive SHA-256 $archive_sha"
+
+mkdir "$work/x"
+tar -xzf "$work/daqp.tar.gz" -C "$work/x"
+set -- "$work"/x/*
+if [ $# -ne 1 ] || [ ! -d "$1/src" ] || [ ! -d "$1/include" ]; then
+  echo "unexpected archive layout under $work/x" >&2
+  exit 1
+fi
+upstream=$1
+
+is_excluded() {
+  for e in $excluded; do
+    [ "$1" = "$e" ] && return 0
+  done
+  return 1
+}
+
+dest="$out/src/vendor/daqp"
+echo "==> writing $dest"
+rm -rf "$dest"
+mkdir -p "$dest/src" "$dest/include"
+for f in "$upstream"/src/*.c; do
+  b=$(basename "$f")
+  is_excluded "$b" || cp "$f" "$dest/src/$b"
+done
+for f in "$upstream"/include/*.h; do
+  b=$(basename "$f")
+  is_excluded "$b" || cp "$f" "$dest/include/$b"
+done
+cp "$upstream/LICENSE" "$dest/LICENSE"
+
+# The patches, in name order, with paths relative to src/vendor/daqp/
+# (`--- a/src/api.c`).
+: > "$work/patches"
+for p in "$root"/tools/patches/*.patch; do
+  [ -f "$p" ] || continue
+  echo "==> applying $(basename "$p")"
+  patch -s -p1 -d "$dest" < "$p"
+  basename "$p" >> "$work/patches"
+done
+find "$dest" \( -name '*.orig' -o -name '*.rej' \) -exec rm -f {} +
+
+echo "==> writing src/vendor/PROVENANCE"
+{
+  echo "DAQP, vendored by tools/vendor-daqp. Do not edit: re-run that script."
+  echo ""
+  echo "  Upstream:      https://github.com/$repo"
+  echo "  Version:       $version"
+  echo "  Commit:        $commit"
+  echo "  Archive:       $url"
+  echo "  SHA-256:       $archive_sha"
+  echo "  License:       MIT (src/vendor/daqp/LICENSE, carried into inst/COPYRIGHTS)"
+  if [ -s "$work/patches" ]; then
+    echo "  Patches:       applied in this order, from tools/patches/"
+    sed 's/^/                 /' "$work/patches"
+  else
+    echo "  Patches:       none"
+  fi
+  cat << 'EOF'
+
+src/vendor/daqp/ is the archive's src/*.c and include/*.h, but
+multistage.c and multistage.h (the multistage solver needs BLASFEO), and
+its LICENSE, with exactly the patches above applied. tools/verify-vendor
+re-derives it from the archive and fails on any other difference.
+
+DAQP publishes no source asset for its releases, so the archive is the one
+GitHub generates from the tag, and the commit above is the one GitHub
+writes into it (git get-tar-commit-id). The SHA-256 was computed at import
+and is checked again by tools/verify-vendor: trust on first use. Should
+GitHub ever serve other bytes for the tag, verification fails, and the new
+archive is compared with the recorded commit before the digest is moved.
+
+Update: tools/vendor-daqp <tag>, then tools/verify-vendor --upstream,
+make -C ctest, R CMD check, and the release noted in design section 9.
+
+sha256:
+EOF
+  (
+    cd "$out/src/vendor"
+    find daqp -type f | LC_ALL=C sort | while read -r f; do
+      printf '%s  %s\n' "$(sha256 "$f")" "$f"
+    done
+  )
+} > "$out/src/vendor/PROVENANCE"
+
+echo "==> writing R/daqp-version.R"
+mkdir -p "$out/R"
+if [ -s "$work/patches" ]; then
+  patches=$(sed 's/.*/"&"/' "$work/patches" | paste -s -d ',' - | sed 's/,/, /g')
+  patches="c($patches)"
+else
+  patches="character()"
+fi
+cat > "$out/R/daqp-version.R" << EOF
+# DAQP's release as src/vendor/PROVENANCE records it, for zuqp_info().
+# Written by tools/vendor-daqp. Do not edit: re-run that script.
+zqp_daqp_version <- list(
+  release = "$version",
+  commit = "$commit",
+  patches = $patches
+)
+EOF
+
+# The DAQP_OBJECTS block of src/Makevars and src/Makevars.win, between its
+# BEGIN and END lines: one object per vendored .c file, in name order.
+{
+  echo "DAQP_OBJECTS = \\"
+  (cd "$dest/src" && ls -- *.c) | LC_ALL=C sort | sed 's|^\(.*\)\.c$|  vendor/daqp/src/\1.o|' |
+    sed '$!s/$/ \\/'
+} > "$work/objects"
+for mk in Makevars Makevars.win; do
+  echo "==> writing the DAQP_OBJECTS block of src/$mk"
+  if [ "$out" != "$root" ]; then
+    mkdir -p "$out/src"
+    cp "$root/src/$mk" "$out/src/$mk"
+  fi
+  awk -v objects="$work/objects" '
+    /^# BEGIN DAQP_OBJECTS/ { print; while ((getline line < objects) > 0) print line; skip = 1; found++; next }
+    /^# END DAQP_OBJECTS/   { skip = 0 }
+    !skip
+    END { if (found != 1) exit 1 }
+  ' "$out/src/$mk" > "$work/$mk" || {
+    echo "src/$mk has no single '# BEGIN DAQP_OBJECTS' ... '# END DAQP_OBJECTS' block" >&2
+    exit 1
+  }
+  cat "$work/$mk" > "$out/src/$mk"
+done
+
+echo "==> done: DAQP $version ($commit) under $dest"

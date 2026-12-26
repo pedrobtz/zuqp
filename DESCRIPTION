@@ -1,9 +1,14 @@
 Package: zuqp
 Title: Dense Quadratic Programming with the 'DAQP' Solver
 Version: 0.0.0.9000
-Authors@R:
+Authors@R: c(
     person("Pedro", "Baltazar", , "pedrobtz@gmail.com",
-           role = c("aut", "cre", "cph"))
+           role = c("aut", "cre", "cph")),
+    person("Daniel", "Arnström", role = c("ctb", "cph"),
+           comment = "Author of DAQP, the bundled C code in src/vendor/daqp"),
+    person("DAQP contributors", role = "ctb",
+           comment = "See inst/COPYRIGHTS")
+  )
 Description: Solves small dense convex quadratic programs, with bounds,
     two-sided linear constraints, equalities, positive semidefinite
     Hessians (and so linear programs) and binary constraints, through
@@ -14,6 +19,7 @@ Description: Solves small dense convex quadratic programs, with bounds,
     solve.QP() from 'quadprog' and returns its result, so moving from
     'quadprog' is a rename.
 License: MIT + file LICENSE
+Copyright: See inst/COPYRIGHTS for DAQP, under src/vendor/daqp.
 URL: https://pedrobtz.github.io/zuqp/, https://github.com/pedrobtz/zuqp
 BugReports: https://github.com/pedrobtz/zuqp/issues
 Depends:
