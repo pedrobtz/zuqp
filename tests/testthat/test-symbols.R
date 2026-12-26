@@ -114,8 +114,11 @@ test_that("the shared object references no exit, abort, stdio or system RNG", {
     "a coverage build links gcov's runtime, which writes its files with stdio"
   )
   undefined <- undefined_symbols(path)
-  # DAQP allocates its workspace, so a real listing names malloc.
-  expect_true("malloc" %in% undefined)
+  # R_init_zuqp registers the routines, so a real listing names
+  # R_registerRoutines. Not malloc: until a routine calls DAQP, a build
+  # optimised at link time (the lto job, the gcc-asan container) drops
+  # DAQP's code as unreachable.
+  expect_true("R_registerRoutines" %in% undefined)
   expect_identical(undefined[forbidden_symbol(undefined)], character())
 })
 
