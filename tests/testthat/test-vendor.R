@@ -58,9 +58,13 @@ test_that("the installed COPYRIGHTS carries DAQP's licence", {
 test_that("the sources are found wherever the suite is run from them", {
   # zuqp_source_dir() returning NULL skips the tests above; under R CMD
   # check and in the source tree it must not, or they skip on every leg.
-  in_source <- file.exists(test_path("..", "..", "DESCRIPTION"))
+  # R CMD check is told by the variable it sets, not by is_checking(),
+  # which test_check() makes true under covr too, where only the installed
+  # package (a DESCRIPTION, no src/) is above the tests.
+  r_cmd_check <- nzchar(Sys.getenv("_R_CHECK_PACKAGE_NAME_"))
+  in_source <- all(file.exists(test_path("..", "..", c("DESCRIPTION", "src"))))
   skip_if_not(
-    is_checking() || in_source,
+    r_cmd_check || in_source,
     "neither R CMD check nor the source tree: the installed tests"
   )
   expect_false(is.null(zuqp_source_dir()))
