@@ -255,6 +255,13 @@ singular `H` (a positive value forces it, `0` disables it), and
 `time_limit = 0` means *no* limit (`Inf` is accepted and mapped to
 `0`).
 
+Decided 2026-12-27 (Stage 2): every field is a named argument, so an
+unknown name is R's own "unused argument" error, and `polish` arrives
+with Stage 5. `fval_bound = Inf` is DAQP's `1e30`; the count fields
+take whole doubles and become integers; `presolve` takes `TRUE` and
+`FALSE`; `qp_solve()` checks a settings list again, so a field changed
+after `qp_settings()` is refused or converted as there.
+
 **Result** (a list of class `zuqp_result`, the shape `zuprima` shares):
 
 | Field | Meaning |
@@ -269,6 +276,11 @@ singular `H` (a positive value forces it, `0` disables it), and
 | `iterations`, `nodes` | DAQP's counters; without binary constraints `nodes` counts proximal iterations (D19) |
 | `solve_time`, `setup_time` | seconds, from DAQP's timer |
 | `code` | DAQP's raw exit flag |
+
+Decided 2026-12-27 (Stage 2): a positive `code` has a point, so `x` is
+`NA` exactly when `code <= 0`; `value` is zuqp's `½ x'Hx + f'x` at the
+snapped `x`, so the two always agree; `duals` and `active` are `NA`
+unless `success`.
 
 `status == "optimal"` stays the strict test. `success` follows what
 qpsolvers, ROI, JuMP and zuprima count: an inexact result without
@@ -363,6 +375,14 @@ side and reports `optimal`, so zuqp refuses it (§10).
   `±Inf`.
 - `x` is named from `colnames(H)`, else `names(f)`;
   `qp_solve_quadprog()`'s `solution` stays unnamed, as quadprog's is.
+- Decided 2026-12-27 (Stage 2), where the rules above were silent:
+  `f` and the sides may also be a one-dimensional array or a matrix with
+  one row or column, as `A %*% x0` gives; a classed vector (a factor, a
+  `Date`, `integer64`) is refused, since it would arrive as its codes;
+  `bl` or `bu` without rows of `A` to bound is refused rather than
+  ignored; `lower > upper` is refused as `bl > bu` is, and so are a lower
+  side of `Inf` and an upper side of `-Inf`, which no point meets. With
+  `H = NULL`, `f`'s length is `n`.
 
 ## 7. Warm starts and models
 
@@ -432,6 +452,10 @@ for (t in seq_len(T)) {
 
 - `H` is symmetrised (`(H + t(H)) / 2`) after a check that it was
   symmetric to `1e-10` relative; otherwise a `zuqp_invalid_argument`.
+  Decided 2026-12-27 (Stage 2): "relative" is
+  `max(abs(H - t(H))) <= 1e-10 * max(abs(H))`, the limit itself
+  accepted, and an exactly symmetric `H` reaches DAQP untouched, so the
+  common case is not rounded.
 - Non-finite entries in `H`, `f` or `A` are errors; `±Inf` only in
   bounds; `NA` and `NaN` nowhere (D22).
 - Positive semidefinite problems: DAQP's default `eps_prox = -1e-6`
@@ -440,6 +464,9 @@ for (t in seq_len(T)) {
   the eliminated problem's `n_prox` when elimination ran, D19) and
   never silently changes the problem. With `eps_prox = 0` a singular
   `H` is DAQP's `nonconvex` status (the PSD stage confirms the flag).
+  Measured 2026-12-27 (Stage 2): at v0.12.1 the factorisation that
+  finds it runs in setup, so `qp_solve()` raises a `zuqp_setup_error`
+  naming `nonconvex` (§10), not a status.
 - Exactness at the solution (D20). DAQP forms `x` from the dual, so an
   active bound is missed by up to 3.8e-12 (exact on 54 of 905 binding
   bounds in the expert's runs; quadprog on 220). zuqp therefore sets
@@ -554,10 +581,21 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   In practice the solver is meant for `n` in the tens to low thousands;
   `qp_solve()` warns (`zuqp_large_problem`) above `n = 5000`, pointing to
   `osqp`.
+  Decided 2026-12-27 (Stage 2): the limits are `n <= 46339`,
+  `n * nrow(A) <= 2^31 − 1` and `n + nrow(A) <= 2^31 − 1`, each a
+  `zuqp_invalid_argument` checked on the dimensions before any matrix is
+  made dense, and again in C. DAQP forms its factor's size
+  `(n + 1)(n + 2) / 2` and `A`'s `n * nrow(A)` as `int` products, which
+  overflow first (zuqp#26).
 - Iterations: `iter_limit` defaults to DAQP's 10,000. In a branch and
   bound it bounds each relaxation, not the tree (D19).
+  Measured 2026-12-27 (Stage 2): DAQP's loop runs while the count is below
+  `iter_limit`, so a solve that reports `k` iterations needs
+  `iter_limit = k + 1`; `iter_limit` is at least 1.
 - Time: `time_limit` passes through and depends on `PROFILING` (§4);
   the CI matrix tests that it terminates a solve on every platform.
+  Measured 2026-12-27 (Stage 2): DAQP reads its timer every 32
+  iterations, so a solve shorter than that never stops on time.
   Interrupts are checked between solves in batch code, never inside
   DAQP, which has no interrupt hook; a long branch and bound is stopped
   with `time_limit`, not `Ctrl-C`.

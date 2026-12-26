@@ -16,7 +16,9 @@ columns as they are.
   roadmap stage issue that fills it. Stage 0 (#5) added the native-check
   and gctorture callers on 2026-12-26. Stage 1 (#6) added `sanitizers`
   with DAQP's C on 2026-12-26, once there was C for UBSan to instrument
-  (r-actions#68), and the vendored build's oracles.
+  (r-actions#68), and the vendored build's oracles. Stage 2 (#7) filled
+  the rows of one-shot solves, duals, statuses, settings, the problem
+  mapping and the inputs, and the limits it adds, on 2026-12-27.
 
 ## Kinds
 
@@ -54,10 +56,13 @@ One row per boundary the package crosses. An oracle knows the answer:
 | Boundary | Oracle | Carried by |
 | -------- | ------ | ---------- |
 | vendored DAQP build | the release archive plus exactly the listed patches (none), byte for byte, and R's own table of the symbols CRAN refuses; DAQP's documented example (analytic solution) and generated problems with a known solution, multipliers and value, solved from C without R on Linux, macOS and Windows; the timer's `TIMELIMIT` | `tools/verify-vendor` (vendor.yaml); `ctest/daqp-test.c` (platforms.yaml); `test-vendor.R`, `test-symbols.R`, `test-info.R` |
-| one-shot solutions (`qp_solve()`) | `quadprog::solve.QP()` on random strictly convex problems; the known-solution generator ported from DAQP's Julia tests; scaled KKT residuals of every solution | gap #7 |
-| duals and active set | analytic KKT points, one per kind of active constraint | gap #7 |
-| exit flags to statuses | DAQP's `constants.h` at the pin, one test per flag DAQP can be made to return, and the `unknown` fallback | gap #7 |
-| settings | `daqp_default_settings()` read through C at the pin | gap #7 |
+| one-shot solutions (`qp_solve()`) | `quadprog::solve.QP()` on random strictly convex problems; the known-solution generator ported from DAQP's Julia tests; scaled KKT residuals of every solution | `test-oracle-quadprog.R`; `test-generated.R`; `helper-kkt.R` (`solve_checked()`) |
+| duals and active set | analytic KKT points, one per kind of active constraint; the KKT system solved by base R for eliminated equalities; the stationarity identity; the snap against DAQP's own unsnapped point | `test-duals.R` |
+| exit flags to statuses | DAQP's `constants.h` at the pin and the design's table, one real solve per flag DAQP can be made to return, made-up outcomes through a test-only C entry point for the rest and the `unknown` fallback | `test-status.R` |
+| settings | `daqp_default_settings()` read through C at the pin; `DAQPSettings` in `types.h`; the struct C fills, read back | `test-settings.R` |
+| problem mapping (R to DAQP) | design §6's table, read on DAQP's side through a test-only C entry point; analytic solutions per row | `test-mapping.R` |
+| inputs (`Matrix`, integer, recycled, shaped) | equivalent inputs compared with the double base-matrix input; `solve.QP()` on `nearPD()`'s result; a hostile session | `test-input.R` |
+| refusals | the design's list of invalid inputs (§6, §10), each with its class | `test-validate.R`; `test-conditions.R` |
 | quadprog interface | `solve.QP()`'s result on the same inputs, and its own example | gap #8 |
 | warm-started models | cold solves of the same problems | gap #9 |
 | semidefinite problems and LPs | zuactglm's brute-force inner-problem oracle; LPs with published optima | gap #10 |
@@ -84,11 +89,11 @@ One row per limit the package enforces. "Straddled by" is the test of
 <!-- markdownlint-disable MD013 -->
 | Limit | Unit | Straddled by |
 | ----- | ---- | ------------ |
-| finite bound magnitude | `DAQP_INF`, `1e30` | gap #7 |
-| symmetry of `H` | relative difference, `1e-10` | gap #7 |
-| large-problem warning | variables, 5000 | gap #7 |
-| dimensions | `n` and `m`, `INT_MAX` | gap #7 |
-| `iter_limit` | iterations per relaxation | gap #7 |
+| finite bound magnitude | `DAQP_INF`, `1e30`, on `lower`, `upper`, `bl` and `bu` at both signs | `test-limits.R`: a finite side below 1e30 is taken, at 1e30 or above refused |
+| symmetry of `H` | `max(abs(H - t(H)))` over `max(abs(H))`, `1e-10`, at three scales | `test-limits.R`: H is symmetric enough up to 1e-10 |
+| large-problem warning | variables, 5000, from `zqp_prepare()` and `qp_solve()` | `test-limits.R`: zuqp_large_problem is warned above 5000 |
+| dimensions | variables, 46339; `n * nrow(A)` and `n + nrow(A)`, `INT_MAX` (zuqp#26), in R and in C | `test-limits.R`: n is at most 46339, A's entries and the constraints; `test-conditions.R`: C refuses n past 46339 |
+| `iter_limit` | iterations, a solve's own count `k` (stops at `k - 1` and `k`, solves at `k + 1`) | `test-limits.R`: iter_limit stops a solve at its own count |
 | `meq` | equality columns of `Amat`, `0` to `q` | gap #8 |
 | binary constraints | count, `n` | gap #10 |
 | `time_limit` | seconds, `0` meaning none | gap #10 |
