@@ -46,6 +46,22 @@ jobs:
       # Every leg is R-devel on Linux, so the Suggests come as binaries, as
       # in R-CMD-check.yaml (.github/ci-binaries.R, r-actions#157).
       pre-install: Rscript .github/ci-binaries.R
+      # The asan job's default run, with --ignore-vignettes: its tarball is
+      # built without vignettes, so R CMD check would tangle the Get started
+      # article itself and run code its setup chunk turns off
+      # (r-actions#170). The install log and the tests' output are printed
+      # for the job's sanitizer scan, as the default does.
+      asan-run: |
+        R CMD build --no-build-vignettes --no-manual . || exit 1
+        status=0
+        R CMD check --no-manual --ignore-vignettes zuqp_*.tar.gz || status=$?
+        for out in zuqp.Rcheck/00install.out zuqp.Rcheck/tests/*.Rout \
+                   zuqp.Rcheck/tests/*.Rout.fail; do
+          [ -e "$out" ] || continue
+          echo "----- $out -----"
+          cat "$out"
+        done
+        exit "$status"
 
   valgrind:
     # Decided without a runner (ci.md, Labels); the gate inside repeats it.
