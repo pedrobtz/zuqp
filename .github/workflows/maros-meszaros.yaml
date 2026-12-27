@@ -1,0 +1,89 @@
+# The CI tier of the Maros-Meszaros set (design section 14, D21; roadmap
+# Stage 6): the 72 dense problems of qpsolvers/maros_meszaros_qpbenchmark at
+# a pinned commit, converted inside the job and never redistributed, solved
+# by qp_solve() against 00README.QP's OPT column and scaled KKT residuals,
+# with an expected-failure list (tools/maros-meszaros/expected-failures.csv).
+# tools/maros-meszaros/ci-tier.R does the work and writes the table to the
+# job summary. The CRAN tier, a fixture of 27 problems, runs in the test
+# suite (test-maros-meszaros.R).
+on:
+  # No `push:`. A pull request already checks its merge with main, and the
+  # schedule checks main (r-actions README, "Pushes to main").
+  # `labeled`/`unlabeled` so that adding or removing a CI label reruns it.
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Weekly, in zuqp's slot (Saturday 17:00-18:00 UTC), and on demand:
+  # `gh workflow run maros-meszaros.yaml --ref main`.
+  schedule:
+    - cron: "33 17 * * 6"
+  workflow_dispatch:
+
+name: maros-meszaros
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # qpsolvers/maros_meszaros_qpbenchmark, whose data/ holds the .mat files
+  # (osqp_benchmarks' conversion of the SIF files). The same data as at
+  # 0cae37f, where zuqp#18 was measured.
+  QPBENCHMARK_COMMIT: afa738d9a66aca7f5ae223034c72f2e9c6866aff
+
+jobs:
+  changes:
+    # Decided without a runner (ci.md, Labels).
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:maros-meszaros'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: maros-meszaros
+
+  maros-meszaros:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        with:
+          # zuqp has no hard dependency; R.matlab and SparseM read the .mat
+          # files, here only.
+          dependencies: '"hard"'
+          extra-packages: |
+            any::R.matlab
+            any::SparseM
+
+      - name: Install zuqp
+        run: R CMD INSTALL .
+
+      - name: Fetch the problems
+        shell: bash
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP/qpbenchmark"
+          git init -q "$dir"
+          git -C "$dir" remote add origin https://github.com/qpsolvers/maros_meszaros_qpbenchmark.git
+          git -C "$dir" fetch -q --depth 1 origin "$QPBENCHMARK_COMMIT"
+          git -C "$dir" checkout -q FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$QPBENCHMARK_COMMIT"
+          ls "$dir/data"/*.mat | wc -l
+
+      - name: Solve the CI tier
+        run: Rscript tools/maros-meszaros/ci-tier.R "$RUNNER_TEMP/qpbenchmark/data" "$GITHUB_STEP_SUMMARY"
