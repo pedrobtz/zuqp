@@ -502,6 +502,16 @@ static int test_stationarity(void) {
     rho = zqp_relative_stationarity(&p, x, lam2, gw);
     check(fabs(rho - 8.5 / 10.0) <= 1e-15, g, "the largest term is lam's");
   }
+  /* Two rows, A = (2 -4; 1 1) and y = (0.25, -1): A' y = (0.5 - 1, -1 - 1),
+   * so g = (2 - 1 + 0.5 - 0.5, 3 + 4 - 2) = (1, 5), over |f_2| = 4. */
+  {
+    double A2[4] = {2, -4, 1, 1}, lam2[4] = {0.5, 0, 0.25, -1};
+    zqp_problem q;
+    problem_of(&q, 2, 4, H, f, A2, NULL, NULL, NULL);
+    rho = zqp_relative_stationarity(&q, x, lam2, gw);
+    check(fabs(rho - 5.0 / 4.0) <= 1e-15 && gw[0] == 1 && gw[1] == 5, g,
+          "two rows, by hand");
+  }
   /* Every term 0. */
   p.f = fz;
   rho = zqp_relative_stationarity(&p, xz, lz, gw);
@@ -759,6 +769,89 @@ static int test_polish(void) {
               fabs(out.lam[2] - want(0.4)) <= 1e-15 && out.lam[0] == 0 &&
               out.lam[1] == 0,
           g, "an active row: x and its multiplier from the KKT system");
+    outcome_free(&out);
+  }
+
+  /* Two active rows, whose system needs row and column swaps (its largest
+   * entry, 3, is A's): min 1/2 ||x||^2 + f'x with A = (1 2 0; 0 3 1) at its
+   * upper sides. Built from x* = (1/2, 1/4, 1) and y* = (1/2, 1/4): f =
+   * -(x* + A'y*) = -(1, 2, 5/4) and b = A x* = (1, 7/4), every number exact
+   * in binary. */
+  {
+    double H[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, f[3] = {-1, -2, -1.25};
+    double A[6] = {1, 2, 0, 0, 3, 1};
+    double lo[5] = {-5, -5, -5, -DAQP_INF, -DAQP_INF}, up[5] = {5, 5, 5, 1, 1.75};
+    double xs[3] = {0.5, 0.25, 1}, ys[2] = {0.5, 0.25};
+    int sense[5] = {0, 0, 0, 0, 0};
+    int i;
+    problem_of(&p, 3, 5, H, f, A, lo, up, sense);
+    outcome_alloc(&out, 3, 5);
+    out.polished = 0;
+    for (i = 0; i < 3; i++) {
+      out.x[i] = xs[i] + 1e-3 * (i + 1);
+      out.lam[i] = 0;
+      out.active[i] = out.lower[i] = 0;
+    }
+    out.lam[3] = 0.4;
+    out.lam[4] = 0.3;
+    out.active[3] = out.active[4] = 1;
+    out.lower[3] = out.lower[4] = 0;
+    check(polish(&p, &out) == 1 && max_abs_diff(out.x, xs, 3) <= want(1e-15) &&
+              max_abs_diff(out.lam + 3, ys, 2) <= 1e-15,
+          g, "two active rows: x* and y* from the KKT system");
+    outcome_free(&out);
+  }
+
+  /* The rank tolerance: H = diag(4, 4 d), free, f = (-4, -8 d), whose
+   * optimum is (1, 2). A pivot 4 d at most 1e-12 times the first, 4, is
+   * none: x2 is left where DAQP put it, 0. Above, it is solved for. */
+  {
+    const double ds[2] = {1e-12 * (1 - 1e-6), 1e-12 * (1 + 1e-6)};
+    int c;
+    for (c = 0; c < 2; c++) {
+      double H[4] = {4, 0, 0, 0}, f[2], lo[2] = {-5, -5}, up[2] = {5, 5};
+      int sense[2] = {0, 0};
+      const double x2 = c == 0 ? 0 : 2;
+      H[3] = 4 * ds[c];
+      f[0] = -4;
+      f[1] = -8 * ds[c];
+      problem_of(&p, 2, 2, H, f, NULL, lo, up, sense);
+      outcome_alloc(&out, 2, 2);
+      out.polished = 0;
+      out.x[0] = 0.5;
+      out.x[1] = 0;
+      out.lam[0] = out.lam[1] = 0;
+      out.active[0] = out.active[1] = 0;
+      out.lower[0] = out.lower[1] = 0;
+      snprintf(msg, sizeof(msg), "a pivot of %s 1e-12 times the first: x2 = %g",
+               c == 0 ? "just below" : "just above", x2);
+      check(polish(&p, &out) == 1 && fabs(out.x[0] - 1) <= 1e-15 &&
+                fabs(out.x[1] - want(x2)) <= 1e-9,
+            g, msg);
+      outcome_free(&out);
+    }
+  }
+
+  /* A residual polish cannot lower is refused: the LP with f = (-1, -2) and
+   * the row x1 + x2 <= 1 in the working set has no multiplier y with
+   * f + y (1, 1) = 0. From DAQP's y = 1.5 the relative stationarity is
+   * 0.5 / 2; the step's basic solution, y = 1, makes it 1 / 2. */
+  {
+    double f[2] = {-1, -2}, A[2] = {1, 1}, lo[3] = {-5, -5, -DAQP_INF},
+           up[3] = {5, 5, 1};
+    int sense[3] = {0, 0, 0};
+    problem_of(&p, 2, 3, NULL, f, A, lo, up, sense);
+    outcome_alloc(&out, 2, 3);
+    out.polished = 0;
+    out.x[0] = out.x[1] = 0.5;
+    out.lam[0] = out.lam[1] = 0;
+    out.lam[2] = 1.5;
+    out.active[0] = out.active[1] = 0;
+    out.active[2] = 1;
+    out.lower[0] = out.lower[1] = out.lower[2] = 0;
+    check(polish(&p, &out) == (perturb ? 1 : 0) && out.polished == 0 &&
+              out.lam[2] == 1.5,
+          g, "a polished point with a larger KKT residual is refused");
     outcome_free(&out);
   }
 
