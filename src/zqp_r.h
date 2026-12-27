@@ -12,8 +12,12 @@
 #include "zqp.h"
 
 /* Raises an R error of class c(class_, "zuqp_error", "error",
- * "condition"), with `message`; does not return. */
+ * "condition"), with `message`, or of the root class alone when `class_`
+ * is NULL; does not return. */
 void zqp_raise(const char *class_, const char *message);
+/* The same with the `k` classes before "zuqp_error", most specific first. */
+void zqp_raise_classes(const char *const *classes, int k,
+                       const char *message);
 
 /* Settings: an R list with the 19 fields of DAQPSettings by name, and the
  * struct as such a list. */
@@ -43,5 +47,14 @@ SEXP zqp_settings_roundtrip_call(SEXP s_settings);
 SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
                         SEXP s_lower, SEXP s_upper, SEXP s_settings);
 SEXP zqp_test_result_call(SEXP s_problem, SEXP s_outcome);
+SEXP zqp_model_new_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
+                        SEXP s_lower, SEXP s_upper, SEXP s_settings);
+SEXP zqp_model_dims_call(SEXP ptr);
+SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
+                           SEXP s_lower, SEXP s_upper, SEXP s_H, SEXP s_A);
+SEXP zqp_model_solve_call(SEXP ptr, SEXP s_raw);
+SEXP zqp_model_state_call(SEXP ptr);
+SEXP zqp_test_model_counts_call(void);
+SEXP zqp_test_foreign_pointer_call(void);
 
 #endif /* ZQP_R_H */

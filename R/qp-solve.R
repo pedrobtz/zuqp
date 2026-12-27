@@ -433,18 +433,8 @@ zqp_numeric_vector <- function(v, name, call) {
 zqp_sides <- function(lo, up, len, lo_name, up_name, call) {
   lo <- zqp_side(lo, len, lo_name, -Inf, call)
   up <- zqp_side(up, len, up_name, Inf, call)
-  if (any(lo == Inf)) {
-    zqp_invalid(
-      sprintf("`%s` cannot be Inf: no point is above it.", lo_name),
-      call = call
-    )
-  }
-  if (any(up == -Inf)) {
-    zqp_invalid(
-      sprintf("`%s` cannot be -Inf: no point is below it.", up_name),
-      call = call
-    )
-  }
+  zqp_side_direction(lo, lo_name, -Inf, call)
+  zqp_side_direction(up, up_name, Inf, call)
   crossed <- which(lo > up)
   if (length(crossed) > 0) {
     i <- crossed[[1]]
@@ -461,6 +451,24 @@ zqp_sides <- function(lo, up, len, lo_name, up_name, call) {
     )
   }
   list(lower = lo, upper = up)
+}
+
+# A lower side (`unbounded` -Inf) of Inf, or an upper side of -Inf, bounds
+# nothing that any point meets.
+zqp_side_direction <- function(v, name, unbounded, call) {
+  if (unbounded < 0 && any(v == Inf)) {
+    zqp_invalid(
+      sprintf("`%s` cannot be Inf: no point is above it.", name),
+      call = call
+    )
+  }
+  if (unbounded > 0 && any(v == -Inf)) {
+    zqp_invalid(
+      sprintf("`%s` cannot be -Inf: no point is below it.", name),
+      call = call
+    )
+  }
+  invisible()
 }
 
 zqp_side <- function(v, len, name, unbounded, call) {

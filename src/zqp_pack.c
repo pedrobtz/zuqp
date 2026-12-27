@@ -18,24 +18,30 @@
  * past INT_MAX. Design section 11, zuqp#26. */
 #define ZQP_MAX_N 46339
 
-void zqp_raise(const char *class_, const char *message) {
+void zqp_raise_classes(const char *const *classes, int k,
+                       const char *message) {
   SEXP cond = PROTECT(Rf_allocVector(VECSXP, 2));
   SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
-  SEXP cls = PROTECT(Rf_allocVector(STRSXP, 4));
+  SEXP cls = PROTECT(Rf_allocVector(STRSXP, k + 3));
   SEXP call;
+  int i;
   SET_VECTOR_ELT(cond, 0, Rf_mkString(message));
   SET_VECTOR_ELT(cond, 1, R_NilValue);
   SET_STRING_ELT(names, 0, Rf_mkChar("message"));
   SET_STRING_ELT(names, 1, Rf_mkChar("call"));
   Rf_setAttrib(cond, R_NamesSymbol, names);
-  SET_STRING_ELT(cls, 0, Rf_mkChar(class_));
-  SET_STRING_ELT(cls, 1, Rf_mkChar("zuqp_error"));
-  SET_STRING_ELT(cls, 2, Rf_mkChar("error"));
-  SET_STRING_ELT(cls, 3, Rf_mkChar("condition"));
+  for (i = 0; i < k; i++) SET_STRING_ELT(cls, i, Rf_mkChar(classes[i]));
+  SET_STRING_ELT(cls, k, Rf_mkChar("zuqp_error"));
+  SET_STRING_ELT(cls, k + 1, Rf_mkChar("error"));
+  SET_STRING_ELT(cls, k + 2, Rf_mkChar("condition"));
   Rf_setAttrib(cond, R_ClassSymbol, cls);
   call = PROTECT(Rf_lang2(Rf_install("stop"), cond));
   Rf_eval(call, R_BaseEnv);
   UNPROTECT(4); /* not reached: stop() does not return */
+}
+
+void zqp_raise(const char *class_, const char *message) {
+  zqp_raise_classes(&class_, class_ == NULL ? 0 : 1, message);
 }
 
 static void internal(const char *what) {

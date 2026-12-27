@@ -15,6 +15,13 @@ static const R_CallMethodDef call_methods[] = {
   {"zqp_settings_roundtrip", (DL_FUNC)&zqp_settings_roundtrip_call, 1},
   {"zqp_test_pack", (DL_FUNC)&zqp_test_pack_call, 8},
   {"zqp_test_result", (DL_FUNC)&zqp_test_result_call, 2},
+  {"zqp_model_new", (DL_FUNC)&zqp_model_new_call, 8},
+  {"zqp_model_dims", (DL_FUNC)&zqp_model_dims_call, 1},
+  {"zqp_model_update", (DL_FUNC)&zqp_model_update_call, 8},
+  {"zqp_model_solve", (DL_FUNC)&zqp_model_solve_call, 2},
+  {"zqp_model_state", (DL_FUNC)&zqp_model_state_call, 1},
+  {"zqp_test_model_counts", (DL_FUNC)&zqp_test_model_counts_call, 0},
+  {"zqp_test_foreign_pointer", (DL_FUNC)&zqp_test_foreign_pointer_call, 0},
   {NULL, NULL, 0}
 };
 

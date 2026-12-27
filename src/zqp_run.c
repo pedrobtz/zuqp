@@ -12,11 +12,38 @@
 #error "zqp_run.c must not include R's headers: it runs while DAQP owns memory"
 #endif
 
+void zqp_read_outcome(const DAQPWorkspace *work, const DAQPResult *res, int m,
+                      zqp_outcome *out) {
+  int i;
+  out->exitflag = res->exitflag;
+  out->iterations = res->iter;
+  out->nodes = res->nodes;
+  out->solve_time = res->solve_time;
+
+  /* The final working set, of the original problem: daqp_eq_expand()
+   * carries the reduced problem's working set over to the constraints it
+   * kept, and an eliminated equality stays ACTIVE + IMMUTABLE (D16). A
+   * general row DAQP found to be zero keeps its state in other bits,
+   * which DAQP_ZERO_ROW_SENSE() reads. */
+  for (i = 0; i < m; i++) {
+    const int s = DAQP_ZERO_ROW_SENSE(work->sense[i]);
+    out->active[i] = (s & DAQP_ACTIVE) != 0;
+    out->lower[i] = (s & DAQP_LOWER) != 0;
+  }
+
+  /* Whether proximal-point iterations ran, of the problem DAQP solved
+   * (D19): after daqp_solve() the workspace describes the original
+   * problem again, and the eliminated one, which was solved, is in
+   * work->eq->other. */
+  out->reduced = DAQP_IS_REDUCED(work);
+  out->n_prox = out->reduced ? work->eq->other.n_prox : work->n_prox;
+}
+
 void zqp_run_once(zqp_problem *p, zqp_outcome *out) {
   DAQPProblem qp;
   DAQPWorkspace work;
   DAQPResult res;
-  int i, flag;
+  int flag;
 
   /* Zeroed before setup (design section 12, D19): setup_daqp_main() sets
    * most fields, but not all, and what it does not set must not be stack
@@ -66,29 +93,7 @@ void zqp_run_once(zqp_problem *p, zqp_outcome *out) {
   }
 
   daqp_solve(&res, &work);
-
-  out->exitflag = res.exitflag;
-  out->iterations = res.iter;
-  out->nodes = res.nodes;
-  out->solve_time = res.solve_time;
-
-  /* The final working set, of the original problem: daqp_eq_expand()
-   * carries the reduced problem's working set over to the constraints it
-   * kept, and an eliminated equality stays ACTIVE + IMMUTABLE (D16). A
-   * general row DAQP found to be zero keeps its state in other bits,
-   * which DAQP_ZERO_ROW_SENSE() reads. */
-  for (i = 0; i < p->m; i++) {
-    const int s = DAQP_ZERO_ROW_SENSE(work.sense[i]);
-    out->active[i] = (s & DAQP_ACTIVE) != 0;
-    out->lower[i] = (s & DAQP_LOWER) != 0;
-  }
-
-  /* Whether proximal-point iterations ran, of the problem DAQP solved
-   * (D19): after daqp_solve() the workspace describes the original
-   * problem again, and the eliminated one, which was solved, is in
-   * work.eq->other. */
-  out->reduced = DAQP_IS_REDUCED(&work);
-  out->n_prox = out->reduced ? work.eq->other.n_prox : work.n_prox;
+  zqp_read_outcome(&work, &res, p->m, out);
 
   work.settings = NULL;
   free_daqp_workspace(&work);
