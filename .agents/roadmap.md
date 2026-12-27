@@ -21,7 +21,7 @@ adds the closing stages every package in the portfolio has.
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | [#28](https://github.com/pedrobtz/zuqp/pull/28) | 2026-12-27 |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | [#29](https://github.com/pedrobtz/zuqp/pull/29) | 2026-12-27 |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | [#30](https://github.com/pedrobtz/zuqp/pull/30) | 2026-12-27 |
-| 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | 2026-12-27 |
+| 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | [#34](https://github.com/pedrobtz/zuqp/pull/34) | 2026-12-27 |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | |
 | 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | | |
 | 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | | |
