@@ -25,13 +25,16 @@ jobs:
     with:
       # One -c per file, as make does; -O0 from $MULL_CC is kept, since
       # CFLAGS here has no -O. B names the build directory, which would
-      # otherwise be named for $MULL_CC's first word. The suite then runs
-      # once unmutated: mull-runner's own warm-up failure does not fail the
-      # job (pedrobtz/r-actions#135), so without this a red suite would read
-      # as every mutant killed.
+      # otherwise be named for $MULL_CC's first word. AddressSanitizer
+      # kills a mutant that reads or writes past an array (a loop bound
+      # moved by one), which no answer may show. The suite then runs once
+      # unmutated: mull-runner's own warm-up failure does not fail the job
+      # (pedrobtz/r-actions#135), so without this a red suite would read as
+      # every mutant killed.
       build: >-
-        make -C ctest programs B=build/mull CC="$MULL_CC" CFLAGS="-g"
-        STD_DEFS=-D_POSIX_C_SOURCE=199309L
+        make -C ctest programs B=build/mull CC="$MULL_CC"
+        CFLAGS="-g -fsanitize=address -fno-omit-frame-pointer"
+        LDFLAGS=-fsanitize=address STD_DEFS=-D_POSIX_C_SOURCE=199309L
         && ctest/build/mull/zqp-test
       tests: ctest/build/mull/zqp-test
       include: |
