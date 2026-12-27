@@ -12,6 +12,8 @@ qp_model(
   bu = NULL,
   lower = NULL,
   upper = NULL,
+  binary = NULL,
+  binary_rows = NULL,
   settings = qp_settings()
 )
 }
@@ -30,6 +32,12 @@ length \code{nrow(A)} or 1; \code{NULL} is \code{-Inf} and \code{Inf}.}
 
 \item{lower, upper}{Bounds on \code{x}, vectors of length \code{n} or 1; \code{NULL} is
 \code{-Inf} and \code{Inf}.}
+
+\item{binary}{The binary variables: indices from 1 to \code{n}, a logical
+vector of length \code{n}, or \code{NULL} for none. See "Binary constraints".}
+
+\item{binary_rows}{The binary rows of \code{A}: indices from 1 to \code{nrow(A)}, a
+logical vector of length \code{nrow(A)}, or \code{NULL} for none.}
 
 \item{settings}{DAQP's settings, from \code{\link[=qp_settings]{qp_settings()}}.}
 }
@@ -62,6 +70,9 @@ sizes the model was made with;
 \item which bounds and rows are equalities (equal sides): an update that
 would make an equality an inequality, or the reverse, is refused, as
 keeping them is what keeps the warm start valid;
+\item which bounds and rows are binary (\code{binary}, \code{binary_rows}): an update
+may move their sides, which must stay finite, and DAQP presolves the
+problem again when \code{presolve} is on;
 \item whether it is a linear program: a model made with \code{H = NULL} takes no
 update of \code{H} (DAQP cannot add one,
 \href{https://github.com/pedrobtz/zuqp/issues/19}{zuqp#19});

@@ -84,8 +84,12 @@ test_that("C refuses settings R would never pass", {
       label = what
     )
   }
-  # The settings as R passes them are taken.
-  expect_identical(.Call(zqp_settings_roundtrip, s), s)
+  # The settings as R passes them are taken; zuqp's own polish is not
+  # DAQP's, so it does not come back.
+  expect_identical(
+    .Call(zqp_settings_roundtrip, s),
+    s[setdiff(names(s), "polish")]
+  )
 })
 
 test_that("C refuses problems R would never pass", {
@@ -97,11 +101,18 @@ test_that("C refuses problems R would never pass", {
     bl = -1,
     bu = 1,
     lower = c(0, 0),
-    upper = c(1, 1)
+    upper = c(1, 1),
+    binary = NULL,
+    settings = s
   ) {
-    .Call(zqp_test_pack, H, f, A, bl, bu, lower, upper, s)
+    .Call(zqp_test_pack, H, f, A, bl, bu, lower, upper, binary, settings)
   }
   expect_identical(pack()$m, 3L)
+  # The binaries and polish as R passes them are taken.
+  v <- pack(binary = c(TRUE, FALSE, TRUE), settings = qp_settings(polish = TRUE))
+  expect_identical(v$sense, c(16L, 0L, 16L))
+  expect_true(v$has_binary)
+  expect_true(v$polish)
   bad <- list(
     "integer lower" = list(lower = c(0L, 0L)),
     "no variables" = list(
@@ -122,7 +133,22 @@ test_that("C refuses problems R would never pass", {
     "H of the wrong length" = list(H = diag(3)),
     "integer H" = list(H = matrix(c(1L, 0L, 0L, 1L), 2)),
     "f of the wrong length" = list(f = 1),
-    "integer f" = list(f = c(1L, 1L))
+    "integer f" = list(f = c(1L, 1L)),
+    "binary of the wrong length" = list(binary = c(TRUE, FALSE)),
+    "binary not logical" = list(binary = c(1L, 0L, 0L)),
+    "binary with NA" = list(binary = c(TRUE, NA, FALSE)),
+    "a binary with an infinite side" = list(
+      binary = c(TRUE, FALSE, FALSE),
+      upper = c(Inf, 1)
+    ),
+    "a binary row with an infinite side" = list(
+      binary = c(FALSE, FALSE, TRUE),
+      bl = -Inf
+    ),
+    "more binaries than variables" = list(binary = c(TRUE, TRUE, TRUE)),
+    "polish missing" = list(settings = unclass(s)[-20]),
+    "polish NA" = list(settings = replace(unclass(s), "polish", list(NA))),
+    "polish a number" = list(settings = replace(unclass(s), "polish", list(1L)))
   )
   for (what in names(bad)) {
     expect_error(
@@ -146,6 +172,7 @@ test_that("C refuses n past 46339 itself, whatever R checked", {
       NULL,
       rep(0, n),
       rep(1, n),
+      NULL,
       qp_settings()
     ),
     class = "zuqp_internal_error"
@@ -160,6 +187,7 @@ test_that("C refuses n past 46339 itself, whatever R checked", {
     NULL,
     rep(0, n),
     rep(1, n),
+    NULL,
     qp_settings()
   )
   expect_identical(v$n, 46339L)
@@ -176,6 +204,7 @@ test_that("the solve entry point refuses what R would never pass, before DAQP", 
       NULL,
       c(0L, 0L),
       c(1, 1),
+      NULL,
       qp_settings(),
       FALSE
     ),

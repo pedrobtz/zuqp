@@ -22,7 +22,11 @@ typedef struct {
   double *A;      /* (m - n) x n, row-major (D3); NULL when m == n */
   double *blower; /* m: [lower; bl], -DAQP_INF where unbounded */
   double *bupper; /* m: [upper; bu], DAQP_INF where unbounded */
-  int *sense;     /* m: DAQP_ACTIVE + DAQP_IMMUTABLE for an equality */
+  int *sense;     /* m: DAQP_ACTIVE + DAQP_IMMUTABLE for an equality,
+                     DAQP_BINARY for a binary bound or row (D17) */
+  int has_binary; /* 1 when a constraint is binary: DAQP's branch and bound
+                     solves it, and D16 and D18 apply */
+  int polish;     /* zuqp's own setting (D20), not DAQP's */
   DAQPSettings settings;
 } zqp_problem;
 
@@ -42,7 +46,22 @@ typedef struct {
   double *lam;       /* m: DAQP's signed multipliers (D16) */
   int *active;       /* m: 1 for a constraint in the final working set */
   int *lower;        /* m: 1 when it is active at its lower side */
+  int polished;      /* 1 when zqp_polish() replaced x and lam */
 } zqp_outcome;
+
+/* Polish (D20, design section 8): the KKT system of the final working set
+ * solved again with the original H, for the free variables and the
+ * multipliers of the active rows, every active bound held at its side.
+ * out->x (snapped) and out->lam are replaced only when the polished point
+ * is feasible to within primal_tol, its multipliers have their sides' signs
+ * and its KKT residual is no larger; returns 1 then, 0 otherwise. `work`
+ * holds at least zqp_polish_work_size() doubles and `iwork`
+ * zqp_polish_iwork_size() ints, allocated by the caller for this `out`.
+ * Plain C: it calls neither R nor DAQP. */
+double zqp_polish_work_size(const zqp_problem *p, const zqp_outcome *out);
+double zqp_polish_iwork_size(const zqp_problem *p, const zqp_outcome *out);
+int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
+               int *iwork);
 
 /* The one-shot path of D14: setup_daqp_main() with DAQP_UPDATE_unconstrained
  * and DAQP_UPDATE_eliminate, daqp_solve(), the outcome read, and DAQP's

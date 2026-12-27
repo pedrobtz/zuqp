@@ -10,12 +10,12 @@
  * zqp_test_ ones exist for the tests, which reach them through
  * zuqp:::zqp_test_*(); they solve nothing. */
 static const R_CallMethodDef call_methods[] = {
-  {"zqp_solve", (DL_FUNC)&zqp_solve_call, 9},
+  {"zqp_solve", (DL_FUNC)&zqp_solve_call, 10},
   {"zqp_default_settings", (DL_FUNC)&zqp_default_settings_call, 0},
   {"zqp_settings_roundtrip", (DL_FUNC)&zqp_settings_roundtrip_call, 1},
-  {"zqp_test_pack", (DL_FUNC)&zqp_test_pack_call, 8},
+  {"zqp_test_pack", (DL_FUNC)&zqp_test_pack_call, 9},
   {"zqp_test_result", (DL_FUNC)&zqp_test_result_call, 2},
-  {"zqp_model_new", (DL_FUNC)&zqp_model_new_call, 8},
+  {"zqp_model_new", (DL_FUNC)&zqp_model_new_call, 9},
   {"zqp_model_dims", (DL_FUNC)&zqp_model_dims_call, 1},
   {"zqp_model_update", (DL_FUNC)&zqp_model_update_call, 8},
   {"zqp_model_solve", (DL_FUNC)&zqp_model_solve_call, 2},

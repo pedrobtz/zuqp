@@ -174,10 +174,20 @@ static double daqp_side(double v) {
   return v;
 }
 
+/* zuqp's own setting, polish (D20): read apart from DAQP's fields, which
+ * DAQPSettings holds and it does not. */
+static int pack_polish(SEXP s_settings) {
+  SEXP v = list_get(s_settings, "polish");
+  if (v == NULL || TYPEOF(v) != LGLSXP || XLENGTH(v) != 1 ||
+      LOGICAL(v)[0] == NA_LOGICAL)
+    internal("setting polish is missing or of the wrong type");
+  return LOGICAL(v)[0] != 0;
+}
+
 void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
-                      SEXP s_lower, SEXP s_upper, SEXP s_settings,
-                      zqp_problem *p) {
-  R_xlen_t n, r = 0, i, j;
+                      SEXP s_lower, SEXP s_upper, SEXP s_binary,
+                      SEXP s_settings, zqp_problem *p) {
+  R_xlen_t n, r = 0, i, j, nb = 0;
   char what[160];
 
   if (TYPEOF(s_lower) != REALSXP)
@@ -208,6 +218,9 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
     check_double(s_bl, r, "bl");
     check_double(s_bu, r, "bu");
   }
+  if (s_binary != R_NilValue &&
+      (TYPEOF(s_binary) != LGLSXP || XLENGTH(s_binary) != n + r))
+    internal("binary is not a logical vector over the bounds and rows");
 
   p->n = (int)n;
   p->m = (int)(n + r);
@@ -261,8 +274,27 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
     p->sense[i] = p->blower[i] == p->bupper[i]
                       ? DAQP_ACTIVE + DAQP_IMMUTABLE
                       : 0;
+  /* A binary bound or row is DAQP_BINARY (D17): x_i, or A_i x, takes one of
+   * its two sides. R has refused an infinite side, which DAQP would relax,
+   * and more binaries than variables, which DAQP's setup refuses (-6). One
+   * with equal sides has one value to take, and is the equality it already
+   * is. */
+  if (s_binary != R_NilValue) {
+    const int *b = LOGICAL(s_binary);
+    for (i = 0; i < n + r; i++) {
+      if (b[i] == NA_LOGICAL) internal("binary has NA");
+      if (!b[i]) continue;
+      if (p->blower[i] <= -DAQP_INF || p->bupper[i] >= DAQP_INF)
+        internal("a binary bound or row has an infinite side");
+      if (++nb > n) internal("more binary bounds and rows than variables");
+      if (p->blower[i] != p->bupper[i]) p->sense[i] |= DAQP_BINARY;
+    }
+  }
+  for (i = 0, nb = 0; i < n + r; i++) nb += (p->sense[i] & DAQP_BINARY) != 0;
+  p->has_binary = nb > 0;
 
   zqp_pack_settings(s_settings, &p->settings);
+  p->polish = pack_polish(s_settings);
 }
 
 void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
@@ -283,18 +315,20 @@ void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
 /* The problem as DAQP would be given it, for test-mapping.R: what crosses
  * the boundary, read on DAQP's side of it. */
 SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
-                        SEXP s_lower, SEXP s_upper, SEXP s_settings) {
+                        SEXP s_lower, SEXP s_upper, SEXP s_binary,
+                        SEXP s_settings) {
   zqp_problem p;
-  const char *names[] = {"n", "m", "ms", "H", "f", "A",
-                         "blower", "bupper", "sense", "settings"};
+  const char *names[] = {"n",      "m",      "ms",    "H",
+                         "f",      "A",      "blower", "bupper",
+                         "sense",  "settings", "has_binary", "polish"};
   SEXP out, nms, v;
   int i, r;
-  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_settings,
-                   &p);
+  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
+                   s_settings, &p);
   r = p.m - p.n;
-  out = PROTECT(Rf_allocVector(VECSXP, 10));
-  nms = PROTECT(Rf_allocVector(STRSXP, 10));
-  for (i = 0; i < 10; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
+  out = PROTECT(Rf_allocVector(VECSXP, 12));
+  nms = PROTECT(Rf_allocVector(STRSXP, 12));
+  for (i = 0; i < 12; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
   Rf_setAttrib(out, R_NamesSymbol, nms);
   SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(p.n));
   SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(p.m));
@@ -321,6 +355,8 @@ SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   SET_VECTOR_ELT(out, 8, v);
   memcpy(INTEGER(v), p.sense, (size_t)p.m * sizeof(int));
   SET_VECTOR_ELT(out, 9, zqp_settings_list(&p.settings));
+  SET_VECTOR_ELT(out, 10, Rf_ScalarLogical(p.has_binary));
+  SET_VECTOR_ELT(out, 11, Rf_ScalarLogical(p.polish));
   UNPROTECT(2);
   return out;
 }

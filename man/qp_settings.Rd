@@ -15,6 +15,7 @@ qp_settings(
   abs_subopt = 0,
   fval_bound = 1e+30,
   presolve = 1L,
+  polish = FALSE,
   zero_tol = 1e-11,
   pivot_tol = 1e-08,
   progress_tol = 1e-14,
@@ -38,25 +39,39 @@ least 0.}
 \code{"iteration_limit"}. A whole number from 1 to \code{.Machine$integer.max}.}
 
 \item{time_limit}{Seconds after which a solve stops with status
-\code{"time_limit"}, checked every 32 iterations; \code{0} or \code{Inf} for no limit.
-A number, at least 0.}
+\code{"time_limit"}, checked every 32 iterations, and in a branch and bound
+every 32 nodes, where a limit reached with an integer-feasible point is
+the status \code{"feasible"}; \code{0} or \code{Inf} for no limit. A number, at least
+0.}
 
 \item{eps_prox}{Proximal regularisation of a singular \code{H}: negative for
-automatic, with \code{abs(eps_prox)} as its size; \code{0} for none; positive to
-regularise every solve. A finite number.}
+automatic, with \code{abs(eps_prox)} as its size, which regularises a
+singular \code{H} only; \code{0} for none, so that a singular \code{H} is refused at
+setup (\code{zuqp_setup_error}, status \code{"nonconvex"}); positive to
+regularise every solve, a positive definite \code{H} included. A linear
+program is always solved by proximal-point iterations. A finite
+number.}
 
 \item{eq_reduction}{Elimination of equality constraints before the
 solve: \code{0} when DAQP judges it worthwhile, \code{1} always, \code{-1} never.}
 
 \item{rel_subopt, abs_subopt}{Relative and absolute suboptimality a
-branch and bound may accept when it prunes. Numbers, at least 0.}
+branch and bound may accept when it prunes: it stops at a point within
+them of the optimum, in fewer nodes, and reports it \code{"optimal"}.
+Numbers, at least 0.}
 
 \item{fval_bound}{An upper bound on the objective: a solve whose
-objective passes it stops as \code{"infeasible"}. A number or \code{Inf}, which is
-taken as DAQP's infinity, \code{1e30}.}
+objective passes it stops as \code{"infeasible"}, and a branch and bound
+prunes every node above it. A number or \code{Inf}, which is taken as
+DAQP's infinity, \code{1e30}.}
 
 \item{presolve}{Whether to presolve a problem with binary constraints: \code{1}
-or \code{TRUE}, \code{0} or \code{FALSE}.}
+or \code{TRUE}, \code{0} or \code{FALSE}. A model with binary constraints is presolved
+again at each update.}
+
+\item{polish}{zuqp's own: whether to polish a solution by solving the KKT
+system of its working set with the original \code{H} (see "Semidefinite
+problems and polish"). \code{TRUE} or \code{FALSE}.}
 
 \item{zero_tol}{What DAQP treats as zero. A number, at least 0.}
 
@@ -79,15 +94,16 @@ which zuqp does not yet expose: \code{rho_soft} a number above 0, \code{w_soft} 
 least 0.}
 }
 \value{
-A list of class \code{zuqp_settings} with the 19 fields in
-\code{DAQPSettings}'s order: integers for \code{cycle_tol}, \code{iter_limit},
-\code{eq_reduction} and \code{presolve}, doubles for the rest.
+A list of class \code{zuqp_settings}: the 19 fields in
+\code{DAQPSettings}'s order, integers for \code{cycle_tol}, \code{iter_limit},
+\code{eq_reduction} and \code{presolve} and doubles for the rest, then \code{polish}, a
+logical.
 }
 \description{
 Every field of DAQP's \code{DAQPSettings} at the bundled release, under DAQP's
 name and with the default \code{daqp_default_settings()} gives it (design
-section 5). The first ten are the ones most problems need; the rest tune
-DAQP's numerics.
+section 5), and one setting of zuqp's own, \code{polish}. The first eleven are
+the ones most problems need; the rest tune DAQP's numerics.
 }
 \details{
 Three defaults differ from what a quadprog user might expect:
@@ -102,7 +118,25 @@ The defaults are those of the code, \code{daqp_default_settings()} in DAQP's
 gives \code{progress_tol} as \code{1e-6}; the code uses \code{1e-14}
 (\href{https://github.com/pedrobtz/zuqp/issues/21}{zuqp#21}).
 }
+\section{Semidefinite problems and polish}{
+
+A singular \code{H}, and a linear program (\code{H = NULL}), are solved by
+proximal-point iterations, which DAQP stops on an absolute test: on a
+problem whose terms are small the solution can be further from the optimum
+than \code{primal_tol}. \code{polish = TRUE} then solves the KKT system of the final
+working set once more, with the original \code{H}: the free variables and the
+multipliers of the active rows, with every active bound held at its side.
+The polished point replaces DAQP's only when it is still feasible to
+within \code{primal_tol}, its multipliers have their sides' signs, and its KKT
+residual is no larger; otherwise the result is DAQP's own. It is applied
+to every successful solve without binary constraints, costs time cubic in
+the number of free variables and active rows, and is never applied after
+a branch and bound, whose final working set is not the solution's (D16,
+D20).
+}
+
 \examples{
 qp_settings()$primal_tol
 qp_settings(iter_limit = 50, time_limit = Inf)$time_limit
+qp_settings(primal_tol = 1e-12, polish = TRUE)$polish
 }

@@ -23,6 +23,9 @@
 #' * which bounds and rows are equalities (equal sides): an update that
 #'   would make an equality an inequality, or the reverse, is refused, as
 #'   keeping them is what keeps the warm start valid;
+#' * which bounds and rows are binary (`binary`, `binary_rows`): an update
+#'   may move their sides, which must stay finite, and DAQP presolves the
+#'   problem again when `presolve` is on;
 #' * whether it is a linear program: a model made with `H = NULL` takes no
 #'   update of `H` (DAQP cannot add one,
 #'   [zuqp#19](https://github.com/pedrobtz/zuqp/issues/19));
@@ -67,10 +70,23 @@ qp_model <- function(
   bu = NULL,
   lower = NULL,
   upper = NULL,
+  binary = NULL,
+  binary_rows = NULL,
   settings = qp_settings()
 ) {
   call <- sys.call()
-  problem <- zqp_prepare(H, f, A, bl, bu, lower, upper, call)
+  problem <- zqp_prepare(
+    H,
+    f,
+    A,
+    bl,
+    bu,
+    lower,
+    upper,
+    call,
+    binary = binary,
+    binary_rows = binary_rows
+  )
   settings <- zqp_settings_arg(settings, call)
   zqp_call_model(problem, settings)
 }
@@ -89,6 +105,7 @@ zqp_call_model <- function(problem, settings) {
     problem$bu,
     problem$lower,
     problem$upper,
+    problem[["binary"]],
     settings
   )
   structure(list(ptr = ptr, x_names = problem$names), class = "zuqp_model")
@@ -109,8 +126,9 @@ zqp_call_model <- function(problem, settings) {
 #' @section Refusals:
 #' The arguments are checked as [qp_solve()] checks them, and against the
 #' model: `H` and `A` must keep their dimensions, the vectors their lengths,
-#' every bound and row its equality status (equal sides or not), and a model
-#' made with `H = NULL` takes no `H`. A refusal is an error of class
+#' every bound and row its equality status (equal sides or not), every
+#' binary bound and row both its sides finite, and a model made with
+#' `H = NULL` takes no `H`. A refusal is an error of class
 #' `zuqp_invalid_argument`, raised before anything reaches the model, which
 #' is left exactly as it was, whichever argument was at fault.
 #'

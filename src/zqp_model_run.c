@@ -44,6 +44,8 @@ int zqp_model_init(zqp_model *mdl, const zqp_problem *src) {
   p->m = src->m;
   p->ms = src->ms;
   p->settings = src->settings;
+  p->has_binary = src->has_binary;
+  p->polish = src->polish;
   mdl->lp = src->H == NULL;
   /* Each pointer is stored as soon as it exists, so zqp_model_free() frees
    * whatever was allocated before one failed. */

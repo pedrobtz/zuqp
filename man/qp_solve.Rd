@@ -12,6 +12,8 @@ qp_solve(
   bu = NULL,
   lower = NULL,
   upper = NULL,
+  binary = NULL,
+  binary_rows = NULL,
   settings = qp_settings()
 )
 }
@@ -30,6 +32,12 @@ length \code{nrow(A)} or 1; \code{NULL} is \code{-Inf} and \code{Inf}.}
 \item{lower, upper}{Bounds on \code{x}, vectors of length \code{n} or 1; \code{NULL} is
 \code{-Inf} and \code{Inf}.}
 
+\item{binary}{The binary variables: indices from 1 to \code{n}, a logical
+vector of length \code{n}, or \code{NULL} for none. See "Binary constraints".}
+
+\item{binary_rows}{The binary rows of \code{A}: indices from 1 to \code{nrow(A)}, a
+logical vector of length \code{nrow(A)}, or \code{NULL} for none.}
+
 \item{settings}{DAQP's settings, from \code{\link[=qp_settings]{qp_settings()}}.}
 }
 \value{
@@ -44,20 +52,24 @@ none; named from \code{colnames(H)}, else \code{names(f)}.
 \code{"overdetermined_initial"}, \code{"feasible"}, \code{"soft_optimal"},
 \code{"constrained_point"}, \code{"unsupported"}, or \code{"unknown"} for an exit flag
 this version of zuqp does not know.
-\item \code{success}: \code{TRUE} for \code{"optimal"} and \code{"soft_optimal"}, \code{FALSE}
-otherwise; never \code{NA}. \code{status == "optimal"} is the strict test.
+\item \code{success}: \code{TRUE} for \code{"optimal"} and \code{"soft_optimal"}, and for
+\code{"optimal_inexact"} on a problem with binary constraints, where a
+singular \code{H} makes it routine; \code{FALSE} otherwise, \code{"feasible"}
+included; never \code{NA}. \code{status == "optimal"} is the strict test.
 \item \code{duals}: DAQP's multipliers, bounds first then the rows of \code{A}:
 negative when the lower side is active, positive when the upper side
 is, either sign for an equality, so that
 \verb{H x + f + duals[1:n] + t(A) \%*\% duals[-(1:n)]} is zero. \code{NA} when
-\code{success} is \code{FALSE}.
+\code{success} is \code{FALSE}, and after a branch and bound.
 \item \code{active}: a logical vector in the same order, \code{TRUE} for the
 constraints in DAQP's final working set. An equality the unconstrained
 solution already meets is active with a dual of 0. \code{NA} with \code{duals}.
 \item \code{regularised}: \code{TRUE} when DAQP used proximal-point iterations, as for
 a singular \code{H} or a linear program.
-\item \code{iterations}, \code{nodes}: DAQP's counts, integers; without binary
-constraints \code{nodes} counts proximal-point iterations.
+\item \code{iterations}, \code{nodes}: DAQP's counts, integers; with binary
+constraints \code{nodes} counts the branch and bound's nodes and
+\code{iterations} those of every relaxation, and without them \code{nodes}
+counts proximal-point iterations.
 \item \code{solve_time}, \code{setup_time}: seconds, from DAQP's timer.
 \item \code{code}: DAQP's exit flag, an integer.
 }
@@ -65,7 +77,9 @@ constraints \code{nodes} counts proximal-point iterations.
 \description{
 Minimises \verb{1/2 x' H x + f' x} subject to \verb{lower <= x <= upper} and
 \verb{bl <= A x <= bu}, with DAQP's dual active-set method (design sections 5
-and 6). A row or a bound with equal sides is an equality.
+and 6). A row or a bound with equal sides is an equality. \code{H} may be
+singular, or \code{NULL} for a linear program, and some bounds and rows may be
+binary: they take one of their two sides, by DAQP's branch and bound.
 }
 \details{
 A problem with no solution is an answer, not an error: \code{status} and
@@ -96,7 +110,33 @@ problems better.
 
 DAQP forms \code{x} from its dual, so a bound in the final working set is met
 only to rounding. zuqp sets \code{x} exactly to every such bound, a change
-smaller than \code{primal_tol} that does not change the problem (D20).
+smaller than \code{primal_tol} that does not change the problem (D20); after a
+branch and bound, which leaves no working set of its own, it sets each
+binary bound within \code{primal_tol} of a side to that side. A singular \code{H} or
+a linear program is solved by proximal-point iterations, whose stop test
+is absolute, so a problem whose terms are small can be further from its
+optimum than the tolerances suggest; \code{qp_settings(polish = TRUE)} solves
+the final working set again with the original \code{H}.
+}
+
+\section{Binary constraints}{
+
+\code{binary} names variables and \code{binary_rows} names rows of \code{A}, by index or
+as a logical vector, and each one named takes its lower or its upper side
+and nothing between: \code{x[i]} is \code{lower[i]} or \code{upper[i]}, and \code{A[i, ] \%*\% x}
+is \code{bl[i]} or \code{bu[i]}. A binary variable with neither bound given takes 0
+or 1; otherwise both sides must be finite, for DAQP would relax an
+infinite one. Together they name at most \code{n} bounds and rows, the most
+DAQP's branch and bound takes. \code{H} may be singular, or \code{NULL} for a
+mixed-integer linear program.
+
+A branch and bound reports no \code{duals} or \code{active}, since its final working
+set is not the solution's; \code{nodes} counts the nodes it explored, and
+\code{iter_limit} bounds each relaxation, not the tree. Only \code{time_limit} and
+the pruning settings \code{fval_bound}, \code{abs_subopt} and \code{rel_subopt} stop it
+early: a limit reached with an integer-feasible point is the status
+\code{"feasible"}, and a solution within the pruning tolerances of the
+optimum is \code{"optimal"}.
 }
 
 \examples{
@@ -113,4 +153,13 @@ res$status
 # No solution is a status, not an error.
 qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
          lower = 0, upper = 0.3)$status
+
+# A knapsack: take each item or not, at most 165 in weight, the most
+# profit.
+w <- c(23, 31, 29, 44, 53, 38, 63, 85, 89, 82)
+profit <- c(92, 57, 49, 68, 60, 43, 67, 84, 87, 72)
+res <- qp_solve(NULL, -profit, A = matrix(w, 1), bl = -Inf, bu = 165,
+                binary = 1:10)
+res$x
+-res$value
 }

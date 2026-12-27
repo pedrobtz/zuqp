@@ -2,7 +2,9 @@
 #'
 #' Minimises `1/2 x' H x + f' x` subject to `lower <= x <= upper` and
 #' `bl <= A x <= bu`, with DAQP's dual active-set method (design sections 5
-#' and 6). A row or a bound with equal sides is an equality.
+#' and 6). A row or a bound with equal sides is an equality. `H` may be
+#' singular, or `NULL` for a linear program, and some bounds and rows may be
+#' binary: they take one of their two sides, by DAQP's branch and bound.
 #'
 #' A problem with no solution is an answer, not an error: `status` and
 #' `success` say what happened. `qp_solve()` raises an error, of class
@@ -29,7 +31,31 @@
 #' @section Exactness:
 #' DAQP forms `x` from its dual, so a bound in the final working set is met
 #' only to rounding. zuqp sets `x` exactly to every such bound, a change
-#' smaller than `primal_tol` that does not change the problem (D20).
+#' smaller than `primal_tol` that does not change the problem (D20); after a
+#' branch and bound, which leaves no working set of its own, it sets each
+#' binary bound within `primal_tol` of a side to that side. A singular `H` or
+#' a linear program is solved by proximal-point iterations, whose stop test
+#' is absolute, so a problem whose terms are small can be further from its
+#' optimum than the tolerances suggest; `qp_settings(polish = TRUE)` solves
+#' the final working set again with the original `H`.
+#'
+#' @section Binary constraints:
+#' `binary` names variables and `binary_rows` names rows of `A`, by index or
+#' as a logical vector, and each one named takes its lower or its upper side
+#' and nothing between: `x[i]` is `lower[i]` or `upper[i]`, and `A[i, ] %*% x`
+#' is `bl[i]` or `bu[i]`. A binary variable with neither bound given takes 0
+#' or 1; otherwise both sides must be finite, for DAQP would relax an
+#' infinite one. Together they name at most `n` bounds and rows, the most
+#' DAQP's branch and bound takes. `H` may be singular, or `NULL` for a
+#' mixed-integer linear program.
+#'
+#' A branch and bound reports no `duals` or `active`, since its final working
+#' set is not the solution's; `nodes` counts the nodes it explored, and
+#' `iter_limit` bounds each relaxation, not the tree. Only `time_limit` and
+#' the pruning settings `fval_bound`, `abs_subopt` and `rel_subopt` stop it
+#' early: a limit reached with an integer-feasible point is the status
+#' `"feasible"`, and a solution within the pruning tolerances of the
+#' optimum is `"optimal"`.
 #'
 #' @param H The quadratic term, an `n` by `n` symmetric positive semidefinite
 #'   matrix, or `NULL` for a linear program.
@@ -40,6 +66,10 @@
 #'   length `nrow(A)` or 1; `NULL` is `-Inf` and `Inf`.
 #' @param lower,upper Bounds on `x`, vectors of length `n` or 1; `NULL` is
 #'   `-Inf` and `Inf`.
+#' @param binary The binary variables: indices from 1 to `n`, a logical
+#'   vector of length `n`, or `NULL` for none. See "Binary constraints".
+#' @param binary_rows The binary rows of `A`: indices from 1 to `nrow(A)`, a
+#'   logical vector of length `nrow(A)`, or `NULL` for none.
 #' @param settings DAQP's settings, from [qp_settings()].
 #'
 #' @returns A list of class `zuqp_result`:
@@ -53,20 +83,24 @@
 #'   `"overdetermined_initial"`, `"feasible"`, `"soft_optimal"`,
 #'   `"constrained_point"`, `"unsupported"`, or `"unknown"` for an exit flag
 #'   this version of zuqp does not know.
-#' * `success`: `TRUE` for `"optimal"` and `"soft_optimal"`, `FALSE`
-#'   otherwise; never `NA`. `status == "optimal"` is the strict test.
+#' * `success`: `TRUE` for `"optimal"` and `"soft_optimal"`, and for
+#'   `"optimal_inexact"` on a problem with binary constraints, where a
+#'   singular `H` makes it routine; `FALSE` otherwise, `"feasible"`
+#'   included; never `NA`. `status == "optimal"` is the strict test.
 #' * `duals`: DAQP's multipliers, bounds first then the rows of `A`:
 #'   negative when the lower side is active, positive when the upper side
 #'   is, either sign for an equality, so that
 #'   `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]` is zero. `NA` when
-#'   `success` is `FALSE`.
+#'   `success` is `FALSE`, and after a branch and bound.
 #' * `active`: a logical vector in the same order, `TRUE` for the
 #'   constraints in DAQP's final working set. An equality the unconstrained
 #'   solution already meets is active with a dual of 0. `NA` with `duals`.
 #' * `regularised`: `TRUE` when DAQP used proximal-point iterations, as for
 #'   a singular `H` or a linear program.
-#' * `iterations`, `nodes`: DAQP's counts, integers; without binary
-#'   constraints `nodes` counts proximal-point iterations.
+#' * `iterations`, `nodes`: DAQP's counts, integers; with binary
+#'   constraints `nodes` counts the branch and bound's nodes and
+#'   `iterations` those of every relaxation, and without them `nodes`
+#'   counts proximal-point iterations.
 #' * `solve_time`, `setup_time`: seconds, from DAQP's timer.
 #' * `code`: DAQP's exit flag, an integer.
 #' @export
@@ -84,6 +118,15 @@
 #' # No solution is a status, not an error.
 #' qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
 #'          lower = 0, upper = 0.3)$status
+#'
+#' # A knapsack: take each item or not, at most 165 in weight, the most
+#' # profit.
+#' w <- c(23, 31, 29, 44, 53, 38, 63, 85, 89, 82)
+#' profit <- c(92, 57, 49, 68, 60, 43, 67, 84, 87, 72)
+#' res <- qp_solve(NULL, -profit, A = matrix(w, 1), bl = -Inf, bu = 165,
+#'                 binary = 1:10)
+#' res$x
+#' -res$value
 qp_solve <- function(
   H,
   f,
@@ -92,10 +135,23 @@ qp_solve <- function(
   bu = NULL,
   lower = NULL,
   upper = NULL,
+  binary = NULL,
+  binary_rows = NULL,
   settings = qp_settings()
 ) {
   call <- sys.call()
-  problem <- zqp_prepare(H, f, A, bl, bu, lower, upper, call)
+  problem <- zqp_prepare(
+    H,
+    f,
+    A,
+    bl,
+    bu,
+    lower,
+    upper,
+    call,
+    binary = binary,
+    binary_rows = binary_rows
+  )
   settings <- zqp_settings_arg(settings, call)
   zqp_call_solve(problem, settings)
 }
@@ -112,6 +168,7 @@ zqp_call_solve <- function(problem, settings, raw = FALSE) {
     problem$bu,
     problem$lower,
     problem$upper,
+    problem[["binary"]],
     settings,
     raw
   )
@@ -127,7 +184,7 @@ zqp_settings_arg <- function(settings, call) {
   if (
     !inherits(settings, "zuqp_settings") ||
       !is.list(settings) ||
-      !identical(names(settings), names(zqp_setting_kinds))
+      !identical(names(settings), zqp_settings_names)
   ) {
     zqp_invalid("`settings` must come from qp_settings().", call = call)
   }
@@ -192,7 +249,9 @@ zqp_prepare <- function(
   lower,
   upper,
   call = NULL,
-  labels = zqp_labels
+  labels = zqp_labels,
+  binary = NULL,
+  binary_rows = NULL
 ) {
   if (is.null(H)) {
     if (is.null(f)) {
@@ -304,6 +363,7 @@ zqp_prepare <- function(
     call
   )
   rows <- zqp_sides(bl, bu, r, labels[["bl"]], labels[["bu"]], call)
+  bin <- zqp_binaries(binary, binary_rows, sides, rows, n, r, call)
 
   list(
     H = if (is.null(H)) NULL else unname(H),
@@ -311,10 +371,134 @@ zqp_prepare <- function(
     A = A,
     bl = rows$lower,
     bu = rows$upper,
-    lower = sides$lower,
-    upper = sides$upper,
-    names = nm
+    lower = bin$lower,
+    upper = bin$upper,
+    names = nm,
+    binary = bin$binary
   )
+}
+
+# The binary constraints (D17, design sections 6 and 10): `binary`, variables
+# whose value is one of their two bounds, and `binary_rows`, rows of A whose
+# value is one of their two sides. Each is NULL, indices, or a logical vector
+# of full length. A binary variable with both bounds infinite takes 0 or 1;
+# otherwise both sides of every binary bound and row must be finite, as DAQP
+# relaxes an infinite one and reports the relaxation as optimal. At most n
+# binaries in all, as DAQP's setup refuses more (-6). Returns the bounds,
+# with the {0, 1} default in them, and `binary`, a logical vector over the
+# bounds then the rows, or NULL when there are none.
+zqp_binaries <- function(binary, binary_rows, sides, rows, n, r, call) {
+  vars <- zqp_binary_set(binary, n, "binary", "variables", call)
+  bin_rows <- zqp_binary_set(binary_rows, r, "binary_rows", "rows of `A`", call)
+  count <- sum(vars) + sum(bin_rows)
+  if (count > n) {
+    zqp_invalid(
+      sprintf(
+        "At most %s binary bounds and rows together, one per variable, which DAQP's branch and bound takes; this problem has %s.",
+        zqp_num(n),
+        zqp_num(count)
+      ),
+      call = call
+    )
+  }
+  lower <- sides$lower
+  upper <- sides$upper
+  zero_one <- vars & is.infinite(lower) & is.infinite(upper)
+  lower[zero_one] <- 0
+  upper[zero_one] <- 1
+  half <- which(vars & (is.infinite(lower) | is.infinite(upper)))
+  if (length(half) > 0) {
+    zqp_invalid(
+      sprintf(
+        "Binary variable %d has an infinite bound: it takes its lower or its upper bound, so both must be finite (or both infinite, for 0 and 1).",
+        half[[1]]
+      ),
+      call = call
+    )
+  }
+  half <- which(bin_rows & (is.infinite(rows$lower) | is.infinite(rows$upper)))
+  if (length(half) > 0) {
+    zqp_invalid(
+      sprintf(
+        "Binary row %d of `A` has an infinite side: it takes `bl` or `bu`, so both must be finite.",
+        half[[1]]
+      ),
+      call = call
+    )
+  }
+  list(
+    lower = lower,
+    upper = upper,
+    binary = if (count > 0) c(vars, bin_rows)
+  )
+}
+
+# One of binary and binary_rows as a logical vector of length `len`: NULL is
+# none; a logical vector must have length `len` and no NA; indices are whole
+# numbers from 1 to `len`, each at most once.
+zqp_binary_set <- function(v, len, name, what, call) {
+  if (is.null(v)) {
+    return(rep(FALSE, len))
+  }
+  if (is.object(v) || !(is.logical(v) || is.numeric(v)) || length(dim(v)) > 1) {
+    zqp_invalid(
+      sprintf(
+        "`%s` must be indices of %s or a logical vector, not %s.",
+        name,
+        what,
+        class(v)[[1]]
+      ),
+      call = call
+    )
+  }
+  if (is.logical(v)) {
+    if (length(v) != len || anyNA(v)) {
+      zqp_invalid(
+        sprintf(
+          "`%s` as a logical vector must have length %s, one per %s, and no NA; it has length %s.",
+          name,
+          zqp_num(len),
+          if (name == "binary") "variable" else "row of `A`",
+          zqp_num(length(v))
+        ),
+        call = call
+      )
+    }
+    return(as.vector(v))
+  }
+  if (length(v) > 0 && len == 0) {
+    zqp_invalid(
+      sprintf("`%s` is given, but `A` has no rows for it to name.", name),
+      call = call
+    )
+  }
+  v <- as.double(v)
+  bad <- is.na(v) | !is.finite(v) | v != trunc(v) | v < 1 | v > len
+  if (any(bad)) {
+    zqp_invalid(
+      sprintf(
+        "`%s` must be whole numbers from 1 to %s, indices of %s; it has %s.",
+        name,
+        zqp_num(len),
+        what,
+        zqp_num(v[bad][[1]])
+      ),
+      call = call
+    )
+  }
+  if (anyDuplicated(v)) {
+    zqp_invalid(
+      sprintf(
+        "`%s` names %s more than once.",
+        name,
+        zqp_num(v[anyDuplicated(v)])
+      ),
+      call = call
+    )
+  }
+  out <- rep(FALSE, len)
+  out[v] <- TRUE
+  out
 }
 
 # The dimensions of a matrix argument, before it is converted (D22): a base
