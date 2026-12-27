@@ -226,7 +226,7 @@ qp_solve(H, f, A = NULL, bl = NULL, bu = NULL,
          settings = qp_settings())
 
 # quadprog's interface, quadprog's result shape
-qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
+qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0, factorized = FALSE)
 
 # repeated problems
 m <- qp_model(H, f, A, bl, bu, lower, upper, binary = NULL,
@@ -361,9 +361,29 @@ each was measured against quadprog 1.5.8:
   a `bvec` of `-Inf` bounds nothing, where quadprog refuses it; a
   positive semidefinite `Dmat` is solved, and an indefinite one raises
   `zuqp_setup_error`, where quadprog refuses both as not positive
-  definite. There is no `factorized` argument (the signature above), so
-  a call that passes `factorized = TRUE` is R's "unused argument" error,
-  never a solve of `R^-1` as if it were `D`.
+  definite.
+- Decided 2026-12-27 (maintainer, after Stage 3, from an expert reading
+  of quadprog 1.5.8's `solve.QP.f`, lines 122–161 and 253, and
+  `R/quadprog.R:126`), replacing "no `factorized` argument": the
+  argument is `factorized = FALSE`, as in `solve.QP()`.
+  - `factorized` must be `TRUE` or `FALSE`; anything else (`NA`, `1`,
+    `"TRUE"`, `c(TRUE, TRUE)`) is a `zuqp_invalid_argument`. This is a
+    listed difference: quadprog passes `as.integer(factorized)` to its
+    Fortran.
+  - With `TRUE`, `Dmat` holds `J = R^-1`, where `D = R'R`. Only its
+    upper triangle and diagonal are read; the lower triangle is ignored,
+    as quadprog ignores it, so a full `J` (`J Q` with `Q` orthogonal)
+    is read as its upper triangle, and `J` is not checked for symmetry.
+    Every entry must still be finite, as quadprog's `.Fortran()` call
+    requires. A zero or non-finite diagonal entry is a
+    `zuqp_invalid_argument`; the diagonal's signs are free, since `J S`,
+    with `S` a diagonal of signs, factors the same `D`.
+  - zuqp forms `D` as `crossprod(backsolve(J, diag(n)))`, after
+    `zqp_check_dims()` and after `as.matrix()` of a `Matrix` input;
+    `backsolve()` reads only the upper triangle. `D` then goes through
+    `zqp_prepare()` like any `Dmat`, so the accuracy is DAQP's on `D`,
+    not quadprog's on `J` (§17 question 9).
+  - `unconstrained.solution` is quadprog's own `J %*% crossprod(J, dvec)`.
 - The dimension limits of §11 apply, checked on `Amat`'s dimensions
   before it is transposed or made dense.
 
@@ -714,6 +734,9 @@ status, not a `zuqp_setup_error` (D19). Solve outcomes are statuses,
 not conditions (§5). Decided 2026-12-27 (Stage 3):
 `qp_solve_quadprog()` raises a plain `zuqp_error`, naming the status,
 for an outcome that is neither a solution nor `infeasible` (§5).
+Decided 2026-12-27 (after Stage 3): a `factorized` that is not `TRUE`
+or `FALSE`, and with `TRUE` a zero or non-finite diagonal entry of
+`Dmat`, are `zuqp_invalid_argument` (§5).
 Decided 2026-12-27 (Stage 4): `zuqp_invalid_model` also covers a list of
 class `zuqp_model` that does not hold a model's pointer, checked in C by
 the pointer's tag; anything not of that class is a plain
@@ -968,7 +991,8 @@ Reasons where they are not in the section cited:
 
 ## 17. Open questions
 
-None is open. Question 1 was settled by §2. Questions 2 to 8 carry an
+Question 9, added 2026-12-27, is open, for after 0.1.0. Question 1 was
+settled by §2. Questions 2 to 8 carry an
 expert's recommendation of 2026-12-26 (DAQP read and built at v0.12.1,
 `08b456a`); on 2026-12-26 the maintainer accepted all seven exactly as
 written, as D16 to D22 (§16), and their amendments are in the sections
@@ -1143,6 +1167,16 @@ and the evidence.
    is no solution), `value` double of length 1, `status` a string and
    `success` a logical, neither ever `NA`. Confidence: medium on
    `Matrix` input and names, high on the rest.
+9. **Pass `factorized = TRUE`'s factor to DAQP directly?** For after
+   0.1.0; added 2026-12-27. `qp_solve_quadprog(factorized = TRUE)` forms
+   `D` from `J` (§5) and DAQP factors it again, which loses what forming
+   `D` loses. DAQP v0.12.1 has an undocumented `problem_type = 2` that
+   takes the Cholesky factor `R` itself, packed by rows
+   (`utils.c:33-39`, `utils.c:217`, `eq_elim.c:43-45`). In the expert's
+   probe it gave an error of about 1e-14 at `cond(D) = 1e14`, where the
+   rebuilt `D` reaches the iteration limit. Open: whether to rely on an
+   undocumented mode, how it meets presolve, equality elimination and
+   models, and what the tests would compare it with.
 
 ## 18. Roadmap
 

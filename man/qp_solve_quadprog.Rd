@@ -4,12 +4,13 @@
 \alias{qp_solve_quadprog}
 \title{Solve a quadratic program from quadprog's interface}
 \usage{
-qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
+qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0, factorized = FALSE)
 }
 \arguments{
 \item{Dmat}{The matrix of the quadratic term, \code{n} by \code{n}, symmetric and
 positive definite (or semidefinite); a numeric matrix or any \code{Matrix}
-object, such as the result of \code{Matrix::nearPD()}.}
+object, such as the result of \code{Matrix::nearPD()}. With
+\code{factorized = TRUE}, \code{R^-1} instead (see \code{factorized}).}
 
 \item{dvec}{The vector of the linear term, of length \code{n}; note the sign:
 the objective has \verb{- dvec' x}.}
@@ -21,6 +22,14 @@ left out.}
 
 \item{meq}{The number of equalities, the first \code{meq} columns of \code{Amat}:
 a whole number from 0 to \code{q}.}
+
+\item{factorized}{\code{FALSE}, or \code{TRUE} when \code{Dmat} holds \code{J = R^-1},
+where \verb{D = R'R} is the matrix of the quadratic term (\code{R} its Cholesky
+factor), as in \code{\link[quadprog:solve.QP]{quadprog::solve.QP()}}. Only \code{J}'s upper triangle and
+diagonal are read, as quadprog reads them, so a \code{J} that is not
+triangular is taken as its upper triangle. Its diagonal must be
+nonzero, of either sign, and all its entries finite. zuqp forms \code{D}
+as \code{crossprod(backsolve(J, diag(n)))} and solves that.}
 }
 \value{
 A list, as \code{\link[quadprog:solve.QP]{quadprog::solve.QP()}} returns:
@@ -28,7 +37,8 @@ A list, as \code{\link[quadprog:solve.QP]{quadprog::solve.QP()}} returns:
 \item \code{solution}: the solution, a double vector of length \code{n}, unnamed.
 \item \code{value}: the objective at \code{solution}.
 \item \code{unconstrained.solution}: \code{solve(Dmat, dvec)}, or \code{NA} when \code{Dmat} is
-not positive definite.
+not positive definite; with \code{factorized = TRUE},
+\code{J \%*\% crossprod(J, dvec)}, as quadprog forms it.
 \item \code{iterations}: an integer vector, DAQP's iterations and \code{NA}.
 \item \code{Lagrangian}: the multipliers of the \code{q} constraints, never negative.
 \item \code{iact}: the active constraints, in ascending order; \code{0} when none is.
@@ -60,6 +70,7 @@ And some inputs are taken or refused where quadprog does otherwise:
 \itemize{
 \item \code{Dmat} must be symmetric to \code{1e-10} relative to its largest entry, as
 \code{H} must in \code{\link[=qp_solve]{qp_solve()}}; quadprog reads only its upper triangle.
+With \code{factorized = TRUE} both read only the upper triangle.
 \item A logical matrix and a \code{meq} that is not a whole number are refused;
 quadprog converts them.
 \item A \code{bvec} entry of \code{-Inf} is a column that bounds nothing; quadprog
@@ -68,7 +79,11 @@ refuses it. \code{NA}, \code{NaN} and \code{Inf} are refused by both.
 with \code{unconstrained.solution} \code{NA}, since there is no unique one;
 quadprog refuses any \code{Dmat} that is not positive definite. An
 indefinite \code{Dmat} is an error of class \code{zuqp_setup_error}.
-\item There is no \code{factorized} argument: pass \code{Dmat} itself.
+\item \code{factorized} must be \code{TRUE} or \code{FALSE}; quadprog converts it with
+\code{as.integer()}.
+\item With \code{factorized = TRUE}, zuqp forms \code{D} from \code{Dmat} and solves it
+with DAQP, so the accuracy is DAQP's on \code{D}, not quadprog's on its
+factor: an ill-conditioned \code{D} loses what forming it loses.
 }
 }
 

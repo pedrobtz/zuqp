@@ -517,20 +517,127 @@ test_that("the differences from solve.QP() that design section 5 lists hold", {
   cnd <- stop_of(qp_solve_quadprog(D, c(1, 1), diag(2), c(0, 0)))
   expect_identical(class(cnd), c("zuqp_error", "error", "condition"))
   expect_match(conditionMessage(cnd), "unbounded", fixed = TRUE)
-  # There is no `factorized`: a call that passes R^-1 is refused, never
-  # solved as if it were D.
-  D <- matrix(c(4, 2, 2, 3), 2)
-  Rinv <- solve(chol(D))
-  expect_error(
-    qp_solve_quadprog(Rinv, c(1, 1), diag(2), c(0.5, 0), factorized = TRUE),
-    "unused argument"
+})
+
+# factorized = TRUE (design section 5, decided 2026-12-27): Dmat holds
+# J = R^-1, where D = R'R, of which solve.QP() reads the upper triangle and
+# the diagonal only. The oracle is solve.QP(J, ..., factorized = TRUE).
+
+test_that("factorized = TRUE matches solve.QP(J, factorized = TRUE)", {
+  # One row per problem, compared at the end, so the loop stays cheap under
+  # gctorture.
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261227)
+  rows <- lapply(1:40, function(i) {
+    n <- sample(2:12, 1)
+    r <- sample(0:12, 1)
+    qp <- random_quadprog(n, r, n_eq = sample(0:min(2, r, n - 1), 1))
+    qp$Dmat <- backsolve(chol(qp$Dmat), diag(n))
+    res <- qp_solve_quadprog(
+      qp$Dmat, qp$dvec, qp$Amat, qp$bvec, qp$meq,
+      factorized = TRUE
+    )
+    sol <- quadprog::solve.QP(
+      qp$Dmat, qp$dvec, qp$Amat, qp$bvec, qp$meq,
+      factorized = TRUE
+    )
+    ineq <- seq_along(sol$Lagrangian) > qp$meq
+    data.frame(
+      solution = rel_err(res$solution, sol$solution),
+      value = rel_err(res$value, sol$value),
+      unconstrained = rel_err(
+        res$unconstrained.solution,
+        sol$unconstrained.solution
+      ),
+      lagrangian = rel_err(res$Lagrangian[ineq], sol$Lagrangian[ineq]),
+      equality = rel_err(res$Lagrangian[!ineq], abs(sol$Lagrangian[!ineq])),
+      iact = identical(res$iact, sort(sol$iact)),
+      active = sum(sol$iact > 0, na.rm = TRUE)
+    )
+  })
+  d <- do.call(rbind, rows)
+  worst <- function(field) sprintf("%s (worst: problem %d)", field, which.max(d[[field]]))
+  for (field in c("solution", "value", "unconstrained", "lagrangian", "equality")) {
+    expect_lte(max(d[[field]]), 1e-8, label = worst(field))
+  }
+  expect_identical(which(!d$iact), integer(0), label = "problems whose iact differs")
+  # The problems reach the working set.
+  expect_gt(sum(d$active), 60)
+})
+
+test_that("factorized = TRUE reads Dmat's upper triangle only, as solve.QP() does", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261228)
+  qp <- random_quadprog(7, 8, n_eq = 1)
+  D <- qp$Dmat
+  J <- backsolve(chol(D), diag(7))
+  solve_j <- function(fun, J) {
+    fun(J, qp$dvec, qp$Amat, qp$bvec, qp$meq, factorized = TRUE)
+  }
+  # Garbage below the diagonal changes nothing: the result is the zeroed
+  # J's, to the bit, and quadprog's.
+  garbage <- J
+  garbage[lower.tri(garbage)] <- stats::rnorm(21, sd = 10)
+  res <- solve_j(qp_solve_quadprog, garbage)
+  expect_identical(res, solve_j(qp_solve_quadprog, J))
+  sol <- solve_j(quadprog::solve.QP, garbage)
+  expect_lte(rel_err(res$solution, sol$solution), 1e-8)
+  expect_lte(rel_err(res$unconstrained.solution, sol$unconstrained.solution), 1e-8)
+  # So a full J Q, with Q orthogonal and (J Q)(J Q)' = D^-1, is read as its
+  # upper triangle: solve.QP()'s answer, not D's.
+  Q <- qr.Q(qr(matrix(stats::rnorm(49), 7)))
+  JQ <- J %*% Q
+  res <- solve_j(qp_solve_quadprog, JQ)
+  sol <- solve_j(quadprog::solve.QP, JQ)
+  expect_lte(rel_err(res$solution, sol$solution), 1e-8)
+  expect_lte(rel_err(res$value, sol$value), 1e-8)
+  expect_lte(rel_err(res$unconstrained.solution, sol$unconstrained.solution), 1e-8)
+  of_d <- call_quadprog(quadprog::solve.QP, qp)
+  expect_gt(rel_err(res$solution, of_d$solution), 1e-3)
+})
+
+test_that("factorized = TRUE takes a J with negative diagonal entries, and the identity as D", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261229)
+  qp <- random_quadprog(6, 7, n_eq = 1)
+  J <- backsolve(chol(qp$Dmat), diag(6))
+  solve_j <- function(J, factorized = TRUE) {
+    qp_solve_quadprog(J, qp$dvec, qp$Amat, qp$bvec, qp$meq, factorized = factorized)
+  }
+  # J S, with S a diagonal of signs, factors the same D: R^-1 is defined up
+  # to the signs of its columns.
+  signs <- c(-1, 1, -1, -1, 1, -1)
+  expect_identical(solve_j(J %*% diag(signs)), solve_j(J))
+  # The identity is its own factor: factorized changes nothing.
+  expect_identical(solve_j(diag(6)), solve_j(diag(6), factorized = FALSE))
+  ex <- quadprog_example()
+  expect_identical(
+    qp_solve_quadprog(ex$Dmat, ex$dvec, ex$Amat, ex$bvec, factorized = TRUE),
+    qp_solve_quadprog(ex$Dmat, ex$dvec, ex$Amat, ex$bvec, factorized = FALSE)
   )
-  expect_lte(
-    rel_err(
-      qp_solve_quadprog(D, c(1, 1), diag(2), c(0.5, 0))$solution,
-      quadprog::solve.QP(Rinv, c(1, 1), diag(2), c(0.5, 0), factorized = TRUE)$solution
+})
+
+test_that("factorized must be TRUE or FALSE, and J's diagonal nonzero and finite", {
+  # solve.QP() takes as.integer(factorized); zuqp refuses all but a flag.
+  for (value in list(NA, 1, "TRUE", c(TRUE, TRUE))) {
+    expect_error(
+      qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(0, 0), factorized = value),
+      "`factorized` must be TRUE or FALSE",
+      class = "zuqp_invalid_argument"
+    )
+  }
+  expect_error(
+    qp_solve_quadprog(
+      matrix(c(1, 0, 1, 0), 2), c(1, 1), diag(2), c(0, 0),
+      factorized = TRUE
     ),
-    1e-8
+    "diagonal",
+    class = "zuqp_invalid_argument"
+  )
+  expect_error(
+    qp_solve_quadprog(diag(c(1, Inf)), c(1, 1), diag(2), c(0, 0), factorized = TRUE),
+    "finite",
+    class = "zuqp_invalid_argument"
   )
 })
 
