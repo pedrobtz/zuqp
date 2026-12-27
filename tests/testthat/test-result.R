@@ -42,10 +42,13 @@ test_that("format() names an unknown status's exit flag, and says regularised", 
     format(res)[[1]],
     "<zuqp_result> unknown (DAQP exit flag -100)"
   )
+  # box_problem()'s optimum, x1's upper bound active with dual 0.5 (x1 - 1
+  # + 0.5 = 0), from the proximal path, which D23 checks.
   res <- made_up_result(
     p,
     1L,
     x = c(0.5, 1),
+    lam = c(0.5, 0),
     active = c(TRUE, FALSE),
     lower = c(FALSE, FALSE),
     n_prox = 1L
@@ -57,6 +60,21 @@ test_that("format() names an unknown status's exit flag, and says regularised", 
   # One constraint is singular.
   res <- qp_solve(matrix(1), -1, upper = 0.5)
   expect_identical(format(res)[[4]], "  active      1 of 1 constraint")
+})
+
+test_that("format() says when DAQP's optimum failed zuqp's KKT check", {
+  # D23: exit flag 1 from the proximal path, at a point that is not a KKT
+  # point (box_problem()'s optimum is (0.5, 1), with x1's bound active), is
+  # optimal_inexact; the status line names DAQP's flag and the check. DAQP's
+  # own optimal_inexact (flag 4) is named as it is.
+  p <- box_problem()
+  res <- made_up_result(p, 1L, x = c(0.25, 1), n_prox = 1L)
+  expect_identical(
+    format(res)[[1]],
+    "<zuqp_result> optimal_inexact (DAQP exit flag 1, failed zuqp's KKT check)"
+  )
+  res <- made_up_result(p, 4L, x = c(0.25, 1), n_prox = 1L)
+  expect_identical(format(res)[[1]], "<zuqp_result> optimal_inexact")
 })
 
 test_that("x shows its names, and at most eight values", {
