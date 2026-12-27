@@ -36,7 +36,8 @@ least 0.}
 least 0.}
 
 \item{iter_limit}{The iteration at which a solve stops with status
-\code{"iteration_limit"}. A whole number from 1 to \code{.Machine$integer.max}.}
+\code{"iteration_limit"}; in a branch and bound it bounds each relaxation,
+not the tree. A whole number from 1 to \code{.Machine$integer.max}.}
 
 \item{time_limit}{Seconds after which a solve stops with status
 \code{"time_limit"}, checked every 32 iterations, and in a branch and bound
