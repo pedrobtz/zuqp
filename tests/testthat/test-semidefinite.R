@@ -141,6 +141,7 @@ test_that("LPs reach their published optima", {
   # first example, x = (2, 0, 1) and 13; Klee and Minty's cube for n = 3,
   # x = (0, 0, 125) and 125; and a minimum by hand, x1 + x2 s.t.
   # x1 + 2 x2 >= 4, 3 x1 + x2 >= 6, at their crossing (8/5, 6/5), 14/5.
+  # Polish, with no H, solves each vertex's working set too, and keeps it.
   lps <- list(
     list(
       p = qp_problem(
@@ -197,13 +198,18 @@ test_that("LPs reach their published optima", {
     res <- cold_of(lp$p)
     # The vertex enumeration agrees with the published optimum.
     vert <- lp_vertex_optimum(lp$p)
+    pol <- solve_raw(lp$p, qp_settings(polish = TRUE))
     d <- c(
       if (!identical(res$status, "optimal")) res$status,
       kkt_diff(lp$p, res),
       if (!isTRUE(res$regularised)) "not regularised",
       if (rel_err(res$x, lp$x) > 1e-9) "x",
       if (rel_err(res$value, lp$value) > 1e-9) "value",
-      if (rel_err(vert$x, lp$x) > 1e-9) "vertices"
+      if (rel_err(vert$x, lp$x) > 1e-9) "vertices",
+      if (!identical(pol$status, "optimal")) paste("polish", pol$status),
+      if (!isTRUE(attr(pol, "daqp")$polished)) "not polished",
+      kkt_diff(lp$p, pol),
+      if (rel_err(pol$x, lp$x) > 1e-9) "polished x"
     )
     if (length(d)) bad <- c(bad, sprintf("LP %d: %s", i, toString(d)))
   }
