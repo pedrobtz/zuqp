@@ -22,7 +22,7 @@ adds the closing stages every package in the portfolio has.
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | [#29](https://github.com/pedrobtz/zuqp/pull/29) | 2026-12-27 |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | [#30](https://github.com/pedrobtz/zuqp/pull/30) | 2026-12-27 |
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | [#34](https://github.com/pedrobtz/zuqp/pull/34) | 2026-12-27 |
-| 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | |
+| 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | 2026-12-27 |
 | 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | | |
 | 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | | |
 | 10 | [Review](#stage-10--review) | M | full | [#15](https://github.com/pedrobtz/zuqp/issues/15) | | |
@@ -677,6 +677,34 @@ declares, with no new feature.
   reason.
 
 **Design.** [§14](design.md#14-testing).
+
+**Done.** 2026-12-27. `alloc-failure` and `mutation` are `done`, and
+`assurance.yml` reports 0 problems. Design §11 and §14 record what the
+two runs found. Deviations, each dated 2026-12-27:
+
+- **Mutation runs over a new suite, `ctest/zqp-test.c`.** `ctest/` had
+  tested only DAQP, which is vendored and excluded. zqp-test checks
+  zuqp's four plain-C files, and Mull mutates only those. DAQP is
+  upstream's code; zuqp's other C calls R and is checked by the R suite.
+  The mutants are built under AddressSanitizer, so a loop bound moved
+  past an array is killed. Survivors went from 76 of 341 (77%) to 46
+  (86%). Each of the 46 is read in design §14, and none is a real gap.
+- **The allocation sweep exempts `zuqp.so`.** With nothing exempt, it
+  found #38: DAQP checks no allocation, most failures crash, and a null
+  `work->v` solves at a wrong point. Its remedy is undecided, so #38 is a
+  `gap #38` row. A model's own arrays are failed through a test hook in
+  `src/zqp_model_run.c`, `zqp_model_fail_alloc()`, which is test-only
+  code in the package, as `zqp_test_model_counts` is.
+- **Two gaps stay open.** #35 (binaries with a singular `H` and small
+  costs) and #38 are bugs whose remedies the maintainer has not
+  decided. Moving a wrong-result bug past the release is the
+  maintainer's decision, so neither is moved under "After 0.1.0".
+  Stage 10 (Review) decides them at the latest.
+- **The coverage gaps were read.** The R side's one-sided conditions
+  that a test can reach are now covered: the model's allocation
+  failures, and the C check of `A` in an update. The rest are internal
+  guards that R's validation makes unreachable, or test-only entry
+  points. The plain-C ones are covered by `zqp-test`.
 
 ## Stage 8 — Full CI
 

@@ -27,8 +27,8 @@ columns as they are.
   row and added the edge cases on 2026-12-27. The fix for #31 (D23)
   added the small-costs row and the scaling and KKT-check limits on
   2026-12-27. Stage 7 (#12) added `alloc-failure` and `mutation`, the
-  row of zuqp's plain C tested without R, a model's failed allocations
-  and the gap #35 row on 2026-12-27.
+  row of zuqp's plain C tested without R, a model's failed allocations,
+  and the gap #35 and gap #38 rows on 2026-12-27.
 
 ## Kinds
 
@@ -80,6 +80,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | standard QP test set | Maros–Mészáros: `00README.QP`'s OPT column to 1e-6 × max(1, abs(OPT)), 0 for HS268 and S268, with the scaled KKT residuals of every solution. CRAN tier: 26 CUTE-origin problems decoded from their SIF files, plus QPTEST. The decoder's model is checked against CUTEst's values at a second point and the README's dimensions, and clarabel must reach OPT before the fixture is written. CI tier: the 72 dense problems of qpbenchmark, converted in the job, with an expected-failure list whose entries must keep failing | `test-maros-meszaros.R`, `helper-maros-meszaros.R` (`mm_diff()` and `under_gctorture()`, tested in `test-helpers.R`); `maros-meszaros.yaml` (`tools/maros-meszaros/ci-tier.R`); `tools/maros-meszaros/make-fixture` |
 | zuqp's plain C without R (`src/zqp_run.c`, `zqp_scale.c`, `zqp_polish.c`, `zqp_model_run.c`) | generated problems with a known solution, multipliers and active set, and `daqp_quadprog()` on the same problem bit for bit; refused setups' outcomes; `n_prox` of the problem DAQP solved, one per variable of an LP; scaling's exponent against `frexp()` and `ldexp()` at its threshold and cap; relative stationarity and polish on outcomes worked out by hand (kept, each refusal, the rank tolerance either side, row swaps); a model's warm solves against cold ones after each kind of update, its warm start after `H` and `f` doubled in at most one iteration, a refused setup redone, and each of its allocations failed in turn; every oracle moved by `--perturb` must fail every group. Mutation-tested under AddressSanitizer | `ctest/zqp-test.c` (platforms.yaml, and mutation.yaml's suite) |
 | binary constraints with a singular `H` and small costs | gap #35 | gap #35 |
+| DAQP under a failed allocation | gap #38 | gap #38 |
 | edge cases (design §14) | analytic answers (vertices, clamped minimisers, KKT systems solved by base R, subsets of a knapsack weighed), `solve.QP()` on the same problems, and enumeration of the binaries | `test-edge.R` |
 | small costs (D23, zuqp#31) | Klee–Minty cubes (n = 3, 5, 7) and Chvátal's example at scales 1 to 1e-300, against optima, signed duals and values worked out by hand, with KKT residuals in the problem's own units; the suite's LPs at `2^-k` times unit costs against the unit-cost solve, to the bit; LPs with a planted unique optimum (the expert's sweep, cut); a model updated to small costs with another optimum, by hand; the knapsack against enumeration of its subsets, with `fval_bound` and `abs_subopt`; polish at small scale; a semidefinite QP the check flags, and made-up outcomes of a known `rho` | `test-small-costs.R`; `helper-small-costs.R` (`klee_minty()`, `chvatal()`, `wyndor()`, `planted_lp()`, `small_cost_diff()`, tested in `test-helpers.R`) |
 <!-- markdownlint-enable MD013 -->
