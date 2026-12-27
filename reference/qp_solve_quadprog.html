@@ -52,7 +52,7 @@ that code written for quadprog moves over with a rename. It minimises
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">qp_solve_quadprog</span><span class="op">(</span><span class="va">Dmat</span>, <span class="va">dvec</span>, <span class="va">Amat</span>, <span class="va">bvec</span>, meq <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">qp_solve_quadprog</span><span class="op">(</span><span class="va">Dmat</span>, <span class="va">dvec</span>, <span class="va">Amat</span>, <span class="va">bvec</span>, meq <span class="op">=</span> <span class="fl">0</span>, factorized <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -62,7 +62,8 @@ that code written for quadprog moves over with a rename. It minimises
 <dl><dt id="arg-dmat">Dmat<a class="anchor" aria-label="anchor" href="#arg-dmat"></a></dt>
 <dd><p>The matrix of the quadratic term, <code>n</code> by <code>n</code>, symmetric and
 positive definite (or semidefinite); a numeric matrix or any <code>Matrix</code>
-object, such as the result of <code><a href="https://rdrr.io/pkg/Matrix/man/nearPD.html" class="external-link">Matrix::nearPD()</a></code>.</p></dd>
+object, such as the result of <code><a href="https://rdrr.io/pkg/Matrix/man/nearPD.html" class="external-link">Matrix::nearPD()</a></code>. With
+<code>factorized = TRUE</code>, <code>R^-1</code> instead (see <code>factorized</code>).</p></dd>
 
 
 <dt id="arg-dvec">dvec<a class="anchor" aria-label="anchor" href="#arg-dvec"></a></dt>
@@ -83,13 +84,24 @@ left out.</p></dd>
 <dd><p>The number of equalities, the first <code>meq</code> columns of <code>Amat</code>:
 a whole number from 0 to <code>q</code>.</p></dd>
 
+
+<dt id="arg-factorized">factorized<a class="anchor" aria-label="anchor" href="#arg-factorized"></a></dt>
+<dd><p><code>FALSE</code>, or <code>TRUE</code> when <code>Dmat</code> holds <code>J = R^-1</code>,
+where <code>D = R'R</code> is the matrix of the quadratic term (<code>R</code> its Cholesky
+factor), as in <code><a href="https://rdrr.io/pkg/quadprog/man/solve.QP.html" class="external-link">quadprog::solve.QP()</a></code>. Only <code>J</code>'s upper triangle and
+diagonal are read, as quadprog reads them, so a <code>J</code> that is not
+triangular is taken as its upper triangle. Its diagonal must be
+nonzero, of either sign, and all its entries finite. zuqp forms <code>D</code>
+as <code>crossprod(backsolve(J, diag(n)))</code> and solves that.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list, as <code><a href="https://rdrr.io/pkg/quadprog/man/solve.QP.html" class="external-link">quadprog::solve.QP()</a></code> returns:</p><ul><li><p><code>solution</code>: the solution, a double vector of length <code>n</code>, unnamed.</p></li>
 <li><p><code>value</code>: the objective at <code>solution</code>.</p></li>
 <li><p><code>unconstrained.solution</code>: <code>solve(Dmat, dvec)</code>, or <code>NA</code> when <code>Dmat</code> is
-not positive definite.</p></li>
+not positive definite; with <code>factorized = TRUE</code>,
+<code>J %*% crossprod(J, dvec)</code>, as quadprog forms it.</p></li>
 <li><p><code>iterations</code>: an integer vector, DAQP's iterations and <code>NA</code>.</p></li>
 <li><p><code>Lagrangian</code>: the multipliers of the <code>q</code> constraints, never negative.</p></li>
 <li><p><code>iact</code>: the active constraints, in ascending order; <code>0</code> when none is.</p></li>
@@ -108,7 +120,8 @@ when <code>Amat</code> has no columns, as in quadprog.</p></li>
 <li><p><code>Lagrangian</code> is the size of each multiplier. quadprog's sign for an
 equality's multiplier is either; zuqp's is never negative.</p></li>
 </ul><p>And some inputs are taken or refused where quadprog does otherwise:</p><ul><li><p><code>Dmat</code> must be symmetric to <code>1e-10</code> relative to its largest entry, as
-<code>H</code> must in <code><a href="qp_solve.html">qp_solve()</a></code>; quadprog reads only its upper triangle.</p></li>
+<code>H</code> must in <code><a href="qp_solve.html">qp_solve()</a></code>; quadprog reads only its upper triangle.
+With <code>factorized = TRUE</code> both read only the upper triangle.</p></li>
 <li><p>A logical matrix and a <code>meq</code> that is not a whole number are refused;
 quadprog converts them.</p></li>
 <li><p>A <code>bvec</code> entry of <code>-Inf</code> is a column that bounds nothing; quadprog
@@ -117,7 +130,11 @@ refuses it. <code>NA</code>, <code>NaN</code> and <code>Inf</code> are refused b
 with <code>unconstrained.solution</code> <code>NA</code>, since there is no unique one;
 quadprog refuses any <code>Dmat</code> that is not positive definite. An
 indefinite <code>Dmat</code> is an error of class <code>zuqp_setup_error</code>.</p></li>
-<li><p>There is no <code>factorized</code> argument: pass <code>Dmat</code> itself.</p></li>
+<li><p><code>factorized</code> must be <code>TRUE</code> or <code>FALSE</code>; quadprog converts it with
+<code><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer()</a></code>.</p></li>
+<li><p>With <code>factorized = TRUE</code>, zuqp forms <code>D</code> from <code>Dmat</code> and solves it
+with DAQP, so the accuracy is DAQP's on <code>D</code>, not quadprog's on its
+factor: an ill-conditioned <code>D</code> loses what forming it loses.</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="errors">Errors<a class="anchor" aria-label="anchor" href="#errors"></a></h2>

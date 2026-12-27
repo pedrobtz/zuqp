@@ -13,7 +13,7 @@ does, at the default
 ## Usage
 
 ``` r
-qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
+qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0, factorized = FALSE)
 ```
 
 ## Arguments
@@ -23,7 +23,8 @@ qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
   The matrix of the quadratic term, `n` by `n`, symmetric and positive
   definite (or semidefinite); a numeric matrix or any `Matrix` object,
   such as the result of
-  [`Matrix::nearPD()`](https://rdrr.io/pkg/Matrix/man/nearPD.html).
+  [`Matrix::nearPD()`](https://rdrr.io/pkg/Matrix/man/nearPD.html). With
+  `factorized = TRUE`, `R^-1` instead (see `factorized`).
 
 - dvec:
 
@@ -43,6 +44,17 @@ qp_solve_quadprog(Dmat, dvec, Amat, bvec, meq = 0)
   The number of equalities, the first `meq` columns of `Amat`: a whole
   number from 0 to `q`.
 
+- factorized:
+
+  `FALSE`, or `TRUE` when `Dmat` holds `J = R^-1`, where `D = R'R` is
+  the matrix of the quadratic term (`R` its Cholesky factor), as in
+  [`quadprog::solve.QP()`](https://rdrr.io/pkg/quadprog/man/solve.QP.html).
+  Only `J`'s upper triangle and diagonal are read, as quadprog reads
+  them, so a `J` that is not triangular is taken as its upper triangle.
+  Its diagonal must be nonzero, of either sign, and all its entries
+  finite. zuqp forms `D` as `crossprod(backsolve(J, diag(n)))` and
+  solves that.
+
 ## Value
 
 A list, as
@@ -54,7 +66,8 @@ returns:
 - `value`: the objective at `solution`.
 
 - `unconstrained.solution`: `solve(Dmat, dvec)`, or `NA` when `Dmat` is
-  not positive definite.
+  not positive definite; with `factorized = TRUE`,
+  `J %*% crossprod(J, dvec)`, as quadprog forms it.
 
 - `iterations`: an integer vector, DAQP's iterations and `NA`.
 
@@ -83,7 +96,8 @@ And some inputs are taken or refused where quadprog does otherwise:
 - `Dmat` must be symmetric to `1e-10` relative to its largest entry, as
   `H` must in
   [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md);
-  quadprog reads only its upper triangle.
+  quadprog reads only its upper triangle. With `factorized = TRUE` both
+  read only the upper triangle.
 
 - A logical matrix and a `meq` that is not a whole number are refused;
   quadprog converts them.
@@ -97,7 +111,12 @@ And some inputs are taken or refused where quadprog does otherwise:
   unique one; quadprog refuses any `Dmat` that is not positive definite.
   An indefinite `Dmat` is an error of class `zuqp_setup_error`.
 
-- There is no `factorized` argument: pass `Dmat` itself.
+- `factorized` must be `TRUE` or `FALSE`; quadprog converts it with
+  [`as.integer()`](https://rdrr.io/r/base/integer.html).
+
+- With `factorized = TRUE`, zuqp forms `D` from `Dmat` and solves it
+  with DAQP, so the accuracy is DAQP's on `D`, not quadprog's on its
+  factor: an ill-conditioned `D` loses what forming it loses.
 
 ## Errors
 
