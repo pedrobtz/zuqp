@@ -441,7 +441,10 @@ Deviations, each dated 2026-12-27:
   DAQP's flag calls R; the refusal tests check the model after each of
   C's refusals.
 - The fork guard runs on Linux and macOS through
-  `parallel::mcparallel()`; Windows has no `fork()`.
+  `parallel::mcparallel()`; Windows has no `fork()`. It is skipped under
+  valgrind, as zufft's is: a forked child leaves by `_exit()`, and
+  valgrind then reports the parent's thread state (cli's thread) as
+  possibly lost in the child, though the parent has no leak.
 - The owner guard counts the models made and freed in C, through a
   test-only entry point (`zqp_test_model_counts`), as well as running
   under valgrind and AddressSanitizer; a second test-only entry point

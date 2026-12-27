@@ -620,6 +620,14 @@ test_that("an R error inside qp_update() leaves the model as it was (unwind)", {
 test_that("a forked child's updates and solves leave the parent's model as it was (fork)", {
   # fork() does not exist on Windows; the Linux and macOS legs run this.
   skip_on_os("windows")
+  # Under valgrind a forked child leaves by _exit(), and the thread state of
+  # the parent's threads (cli's, for one) then shows as possibly lost in the
+  # child: that is the fork, not a leak, as zufft found. Every other Linux and
+  # macOS leg runs this.
+  skip_if(
+    grepl("vgpreload", Sys.getenv("LD_PRELOAD")),
+    "running under valgrind"
+  )
   p <- seq_problem()
   twins <- twin_models(p)
   m <- twins$m
