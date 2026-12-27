@@ -640,7 +640,13 @@ dated in design §14 and §15. Deviations, each dated 2026-12-27:
 - **The gctorture floor.** Under gctorture, `test-maros-meszaros.R`
   solves 7 of the 27 problems. Locally, at step 500, the full set cost
   2.6 s more. `test-maros-meszaros.R` takes 3.4 s and `test-edge.R`
-  3.8 s. GCTORTURE_CI
+  3.8 s.
+- **`quick-step` is now 600.** On #34 at step 500, the wide step's test
+  run took 9m36s (testthat 541.5 s) of its 10-minute budget. That is
+  past the 9 minutes at which the brief said to widen it, so it is now
+  600, which took 7m14s (testthat 407.5 s). Stage 6's own files took
+  1.4 s (`maros-meszaros`) and 3.2 s (`edge`) of the 541.5 s. The rest
+  of the growth since Stage 5's 493.2 s is runner speed and #32.
 
 ## Stage 7 — Assurance
 

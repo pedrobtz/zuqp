@@ -240,7 +240,7 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 | `vendor.yaml` | `tools/verify-vendor` with every step: the tree against `PROVENANCE`, a fresh re-vendor compared byte for byte, `nm -u` of each DAQP object, and its canaries; a pull request touching `src/vendor/` must change `PROVENANCE` |
 | `vendor-upstream.yaml` | an issue when DAQP releases a version newer than `PROVENANCE`'s |
 | `platforms.yaml` | `tools/ci/platform.sh` on Ubuntu (gcc and clang), macOS and Windows (Rtools): `ctest/`, its canaries, and ASan and UBSan off Windows; skipped for R-only changes |
-| `gctorture.yaml` | the wide step on pull requests under a 10-minute budget; step 100 daily and on dispatch, filing a `gctorture` issue when it fails |
+| `gctorture.yaml` | the wide step (`quick-step: 600`) on pull requests under a 10-minute budget; step 100 daily and on dispatch, filing a `gctorture` issue when it fails |
 | `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
 | `maros-meszaros.yaml` | zuqp's own: the CI tier of Maros–Mészáros (`tools/maros-meszaros/ci-tier.R`), the 72 dense problems of qpbenchmark at a pinned commit, against `00README.QP` and the expected-failure list; gated by `changes.yml` |
 | `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |
@@ -257,6 +257,21 @@ The roadmap marks Stages 1 (vendored
 DAQP), 2 (the first C that builds R objects around DAQP's memory) and 4
 (the model's external pointer and finalizer) `full`, besides the three
 closing stages. Dispatch step-100 gctorture before merging Stages 2 and 4.
+
+The wide step is 600, not r-actions' 500, since Stage 6 (2026-12-27).
+These are the times of the test step, on #34:
+
+| Head | Step | Test step | testthat |
+| --- | --- | --- | --- |
+| `fe92bef` | 500 | 9m36s | 541.5 s |
+| `648f23b` | 600 | 7m14s | 407.5 s |
+
+At 500 that was past the 9 minutes the budget leaves room for. Stage 5's
+last runs were 7m54s and 8m45s at 500, and runner speed alone moves
+unchanged files by up to 50%. Stage 6's own files took 1.4 s
+(`maros-meszaros`, with its floor) and 3.2 s (`edge`) at 500, so the
+growth was mostly the runner and #32. Widen the step again, rather than
+gating tests, when the test step passes about 9 minutes.
 
 ## Vendored native code
 
