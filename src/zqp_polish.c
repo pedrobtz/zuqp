@@ -33,9 +33,6 @@
 /* A pivot below this, relative to the largest, is no pivot: the system is
  * singular in that direction (H_FF of a split form, exactly). */
 #define ZQP_POLISH_RANK_TOL 1e-12
-/* Refinement steps after the first solve, each kept only while the residual
- * falls. */
-#define ZQP_POLISH_REFINE 3
 /* A multiplier on the wrong side's sign by more than this, relative to the
  * size of the gradient's terms, means the working set is not optimal for the
  * polished point. */
@@ -240,7 +237,7 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
   double *LU = work, *res = LU + (size_t)k * k, *z = res + k, *w = z + k;
   double *x = w + k, *g = x + n, *lam = g + n, *rows = lam + m;
   double before, after, norm, scale, tol;
-  int a, b, i, j, rank, step;
+  int a, b, i, j, rank;
 
   /* The unknowns, free variables first, then the active rows; and the
    * held bounds, exactly at their sides. */
@@ -277,13 +274,13 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
   }
   rank = lu_complete(LU, k, rp, cp);
 
-  /* Correction steps from DAQP's point, each kept while the residual of the
-   * system falls. */
+  /* One correction step from DAQP's point. The system is linear, so the
+   * step solves it up to rounding; further steps of refinement in the same
+   * precision changed nothing measurable (design section 8). */
   system_residual(p, out, unknown, k, x, lam, g, rows, res);
   for (norm = 0, a = 0; a < k; a++)
     if (fabs(res[a]) > norm) norm = fabs(res[a]);
-  for (step = 0; step <= ZQP_POLISH_REFINE && norm > 0; step++) {
-    double next = 0;
+  if (norm > 0) {
     lu_solve(LU, k, rank, rp, cp, res, w, z);
     for (a = 0; a < k; a++) {
       const int ia = unknown[a];
@@ -292,11 +289,6 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
       else
         lam[ia] += z[a];
     }
-    system_residual(p, out, unknown, k, x, lam, g, rows, res);
-    for (a = 0; a < k; a++)
-      if (fabs(res[a]) > next) next = fabs(res[a]);
-    if (!(next < 0.5 * norm)) break;
-    norm = next;
   }
 
   /* The bounds' multipliers: stationarity, H x + f + lam + A' y = 0. */

@@ -592,8 +592,10 @@ for (t in seq_len(T)) {
   DAQP's point, by LU with complete pivoting (`src/zqp_polish.c`, plain
   C): a singular block, as the split form's `[K -K; -K K]` always is,
   keeps DAQP's values in the directions without a pivot (a pivot at
-  most `1e-12` of the first is none), and up to three refinement steps
-  follow while the residual halves. The bounds'
+  most `1e-12` of the first is none). One correction step solves the
+  linear system up to rounding: three more steps of refinement, tried
+  first, changed no test's outcome and no Hilbert system's error up to
+  `n = 12`, so there are none. The bounds'
   multipliers come from stationarity. The polished point is kept only if
   its scaled KKT residual is no larger than DAQP's, it is feasible to
   within `primal_tol` (or no less feasible than DAQP's), and every
