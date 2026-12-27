@@ -126,6 +126,9 @@ typedef struct {
 
 /* A zeroed model, or NULL when calloc() fails. */
 zqp_model *zqp_model_alloc(void);
+/* For the tests only: the k-th allocation of the next model, counted from
+ * zqp_model_alloc()'s, fails (0: none); only the next model is armed. */
+void zqp_model_fail_alloc(int k);
 /* Copies `src` into the model's own arrays; 0 when an allocation fails,
  * with what was allocated already recorded in the model for
  * zqp_model_free(). */

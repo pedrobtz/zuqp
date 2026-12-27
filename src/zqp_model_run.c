@@ -18,7 +18,26 @@
 #error "zqp_model_run.c must not include R's headers: it calls DAQP"
 #endif
 
+/* The test hook (zqp_test_model_fail_alloc, test-model-state.R and
+ * ctest/zqp-test.c): zqp_model_fail_alloc(k) makes the k-th allocation of
+ * the next model fail, counted from 1 at zqp_model_alloc(); 0 fails none.
+ * Only the next model is armed. Nothing else calls it, so a model's
+ * allocation fails only when the system's does. */
+static int fail_next = 0, fail_this = 0, allocations = 0;
+
+void zqp_model_fail_alloc(int k) {
+  fail_next = k;
+}
+
+static int fails(void) {
+  return fail_this > 0 && ++allocations == fail_this;
+}
+
 zqp_model *zqp_model_alloc(void) {
+  fail_this = fail_next;
+  fail_next = 0;
+  allocations = 0;
+  if (fails()) return NULL;
   return (zqp_model *)calloc(1, sizeof(zqp_model));
 }
 
@@ -27,7 +46,7 @@ zqp_model *zqp_model_alloc(void) {
 static void *copy_of(const void *from, size_t count, size_t size, int *ok) {
   void *to;
   if (from == NULL || count == 0) return NULL;
-  to = malloc(count * size);
+  to = fails() ? NULL : malloc(count * size);
   if (to == NULL) {
     *ok = 0;
     return NULL;

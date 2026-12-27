@@ -346,3 +346,14 @@ SEXP zqp_test_foreign_pointer_call(void) {
   return R_MakeExternalPtr(&models_made, Rf_install("not_a_model"),
                                R_NilValue);
 }
+
+/* For the tests: the k-th allocation of the next model fails (#12), so that
+ * qp_model()'s out-of-memory refusal and the finalizer's cleanup of a model
+ * half made are seen without failing the system's allocator. */
+SEXP zqp_test_model_fail_alloc_call(SEXP s_k) {
+  if (TYPEOF(s_k) != INTSXP || XLENGTH(s_k) != 1 ||
+      INTEGER(s_k)[0] == NA_INTEGER || INTEGER(s_k)[0] < 0)
+    internal("zqp_test_model_fail_alloc: k is not a count");
+  zqp_model_fail_alloc(INTEGER(s_k)[0]);
+  return R_NilValue;
+}
