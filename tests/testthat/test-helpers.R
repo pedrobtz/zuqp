@@ -208,13 +208,13 @@ test_that("inner_oracle() gives the closed form of a separable problem", {
   lasso <- c(1, 1, 0.5, 0)
   ridge <- c(0, 0.5, 0, 0.5)
   lo <- c(-Inf, -1, -1, 0)
-  hi <- c(0.75, Inf, Inf, 0.5)
+  hi <- c(0.75, Inf, Inf, Inf)
   want <- sign(g) * pmax(abs(g) - lasso, 0) / (h + ridge)
   want <- pmin(pmax(want, lo), hi)
   ora <- inner_oracle(diag(h), g, lasso, ridge, lo, hi)
   expect_identical(
     list(err = max(abs(ora$beta - want)) < 1e-14, want = want),
-    list(err = TRUE, want = c(0.75, 0, -1, 0.5))
+    list(err = TRUE, want = c(0.75, 0, -1, 1))
   )
 })
 
@@ -275,14 +275,15 @@ test_that("psd_known_qp() is a KKT point by construction, with a singular H", {
 test_that("enumerate_binaries() finds a hand-worked optimum, its ties, and NULL", {
   # min 1/2 |x|^2 - 0.3 x1 - 0.8 x2 over {0, 1}^2: (0, 1), -0.3. With
   # f = -(0.5, 0.5) the four corners tie at 0. The {0, 1} default where
-  # neither bound is given; a binary row, x1 + x2 in {1, 4}: (0.5, 0.5),
-  # 0.25. And no assignment feasible: x1 in {0, 1} with x1 >= 2 by a row.
+  # neither bound is given; a binary row, x1 + x2 in {1, 4} with f = -(1,
+  # 1): (0.5, 0.5), -0.75, where the row as an interval would give (1, 1),
+  # -1. And no assignment feasible: x1 in {0, 1} with x1 >= 2 by a row.
   p <- qp_problem(diag(2), c(-0.3, -0.8), lower = 0, upper = 1)
   ora <- enumerate_binaries(p, 1:2, leaf = quadprog_leaf)
   tie <- p
   tie$f <- c(-0.5, -0.5)
   q <- qp_problem(diag(2), c(-0.3, -0.8))
-  r <- qp_problem(diag(2), c(0, 0), A = matrix(1, 1, 2), bl = 1, bu = 4)
+  r <- qp_problem(diag(2), c(-1, -1), A = matrix(1, 1, 2), bl = 1, bu = 4)
   s <- qp_problem(diag(1), 0, A = matrix(1), bl = 2, bu = Inf, lower = 0, upper = 1)
   got <- list(
     x = round(ora$x, 12),
@@ -295,7 +296,7 @@ test_that("enumerate_binaries() finds a hand-worked optimum, its ties, and NULL"
   )
   expect_identical(
     got,
-    list(x = c(0, 1), value = -0.3, ties = 1L, tie = 4L, default = -0.3, row = 0.25, none = NULL)
+    list(x = c(0, 1), value = -0.3, ties = 1L, tie = 4L, default = -0.3, row = -0.75, none = NULL)
   )
 })
 
