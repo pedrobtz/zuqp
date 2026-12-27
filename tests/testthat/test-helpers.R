@@ -99,7 +99,10 @@ test_that("quadprog_kkt() sees each condition broken", {
   k <- quadprog_kkt(qp, list(solution = x, Lagrangian = c(6, 0, 44) / 21))
   expect_gt(k$equality, 0.01)
   # An equality off its side is infeasible.
-  k <- quadprog_kkt(qp, list(solution = x + c(0, 1, 0), Lagrangian = c(5, 0, 44) / 21))
+  k <- quadprog_kkt(
+    qp,
+    list(solution = x + c(0, 1, 0), Lagrangian = c(5, 0, 44) / 21)
+  )
   expect_gt(k$infeasibility, 0.01)
 })
 
@@ -123,4 +126,76 @@ test_that("random_quadprog() is feasible at x0, with its equalities first", {
   expect_identical(qp$meq, 2L)
   expect_lte(max(abs(slack[1:2])), 1e-12)
   expect_gte(min(slack[-(1:2)]), 0)
+})
+
+test_that("updated() replaces what an update gives and keeps the rest", {
+  # A wrong updated() would hand the cold oracle the problem the model was
+  # not given, which an update a model ignored would then match.
+  p <- qp_problem(diag(2), c(1, 1), A = matrix(1, 1, 2), bl = 0, lower = 0)
+  q <- updated(p, list(f = c(2, 3), bu = 4, upper = c(1, 1)))
+  expect_identical(q$f, c(2, 3))
+  expect_identical(q$bu, 4)
+  expect_identical(q$upper, c(1, 1))
+  expect_identical(q[c("H", "A", "bl", "lower")], p[c("H", "A", "bl", "lower")])
+  expect_identical(updated(p, list()), p)
+})
+
+test_that("warm_cold_diff() is empty for equal solves and names each difference", {
+  p <- qp_problem(diag(2), c(-1, -1), lower = c(0, 0), upper = c(0.5, 2))
+  cold <- qp_solve(p$H, p$f, lower = p$lower, upper = p$upper)
+  expect_identical(warm_cold_diff(p, cold, cold), character())
+  off <- cold
+  off$x <- cold$x + c(0, 1e-6)
+  expect_match(warm_cold_diff(p, off, cold), "^x off", all = FALSE)
+  off <- cold
+  off$value <- cold$value + 1e-6
+  expect_match(warm_cold_diff(p, off, cold), "^value off", all = FALSE)
+  off <- cold
+  off$duals <- cold$duals + c(1e-3, 0)
+  d <- warm_cold_diff(p, off, cold)
+  expect_match(d, "^duals off", all = FALSE)
+  expect_match(d, "^KKT: stationarity", all = FALSE)
+  off <- cold
+  off$status <- "iteration_limit"
+  off$success <- FALSE
+  off$x <- c(NA_real_, NA_real_)
+  d <- warm_cold_diff(p, off, cold)
+  expect_match(d, "^status iteration_limit, cold optimal", all = FALSE)
+  expect_match(d, "^success FALSE, cold TRUE", all = FALSE)
+  expect_match(d, "^one has a point", all = FALSE)
+  # The warm solution's own KKT residuals are checked, not only the
+  # comparison: the same wrong point in both is still caught.
+  bad <- cold
+  bad$x <- c(0.5, 3)
+  expect_match(warm_cold_diff(p, bad, bad), "^KKT", all = FALSE)
+})
+
+test_that("random_update() keeps x0 feasible, infinite sides infinite and equalities", {
+  withr::local_seed(9)
+  p <- random_convex_qp(6, 5, n_eq = 2)
+  eq <- p$bl == p$bu
+  for (kind in c("f", "bounds", "rows", "H", "A")) {
+    q <- updated(p, random_update(p, kind))
+    rows <- as.vector(q$A %*% q$x0)
+    expect_true(all(q$lower <= q$x0 & q$x0 <= q$upper), label = kind)
+    expect_true(all(q$bl - 1e-12 <= rows & rows <= q$bu + 1e-12), label = kind)
+    expect_identical(q$bl == q$bu, eq, label = kind)
+    expect_identical(is.infinite(q$lower), is.infinite(p$lower), label = kind)
+    expect_identical(is.infinite(q$bu), is.infinite(p$bu), label = kind)
+    expect_identical(isSymmetric(q$H), TRUE, label = kind)
+    expect_gt(min(eigen(q$H, symmetric = TRUE, only.values = TRUE)$values), 0)
+    changed <- vapply(names(p), function(x) !identical(p[[x]], q[[x]]), TRUE)
+    expect_identical(
+      sort(names(p)[changed]),
+      sort(switch(
+        kind,
+        f = "f",
+        bounds = c("lower", "upper"),
+        rows = c("bl", "bu"),
+        H = "H",
+        A = c("A", "bl", "bu")
+      )),
+      label = kind
+    )
+  }
 })
