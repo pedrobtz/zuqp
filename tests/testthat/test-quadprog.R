@@ -32,14 +32,24 @@ test_that("the result has solve.QP()'s names, types and lengths", {
     bvec = numeric(0),
     meq = 0
   )
-  for (i in seq_along(problems)) {
-    qp <- problems[[i]]
-    expect_identical(
-      quadprog_shape(call_quadprog(qp_solve_quadprog, qp)),
-      quadprog_shape(call_quadprog(quadprog::solve.QP, qp)),
-      label = paste("problem", i)
-    )
-  }
+  same <- vapply(
+    problems,
+    function(qp) {
+      identical(
+        quadprog_shape(call_quadprog(qp_solve_quadprog, qp)),
+        quadprog_shape(call_quadprog(quadprog::solve.QP, qp))
+      )
+    },
+    logical(1)
+  )
+  expect_identical(which(!same), integer(0), label = "problems whose shape differs")
+  # The comparison sees a difference: one field of another type.
+  res <- call_quadprog(qp_solve_quadprog, problems[[1]])
+  res$iact <- as.double(res$iact)
+  expect_false(identical(
+    quadprog_shape(res),
+    quadprog_shape(call_quadprog(quadprog::solve.QP, problems[[1]]))
+  ))
   # Names on the inputs reach neither solution: quadprog's are unnamed.
   qp <- quadprog_example()
   dimnames(qp$Dmat) <- list(c("a", "b", "c"), c("a", "b", "c"))
@@ -54,41 +64,58 @@ test_that("the result has solve.QP()'s names, types and lengths", {
 })
 
 test_that("solution, value, unconstrained.solution, Lagrangian and iact match solve.QP()", {
+  # One row per problem, compared at the end: an expectation per field per
+  # problem would cost the gctorture check minutes, and the largest error
+  # over the problems is the same test.
   skip_if_not_installed("quadprog")
   withr::local_seed(20261230)
-  for (i in 1:150) {
+  rows <- lapply(1:150, function(i) {
     n <- sample(2:25, 1)
     r <- sample(0:30, 1)
     qp <- random_quadprog(n, r, n_eq = sample(0:min(3, r, n - 1), 1))
     res <- call_quadprog(qp_solve_quadprog, qp)
     sol <- call_quadprog(quadprog::solve.QP, qp)
-    label <- sprintf("problem %d (n = %d, %d columns)", i, n, ncol(qp$Amat))
-    expect_lte(rel_err(res$solution, sol$solution), 1e-8, label = label)
-    expect_lte(rel_err(res$value, sol$value), 1e-8, label = label)
-    expect_lte(
-      rel_err(res$unconstrained.solution, sol$unconstrained.solution),
-      1e-8,
-      label = label
-    )
     # Inequalities' multipliers as they are; the equalities' up to sign,
     # since quadprog's own sign for those is arbitrary (D16).
     ineq <- seq_along(sol$Lagrangian) > qp$meq
-    expect_lte(
-      rel_err(res$Lagrangian[ineq], sol$Lagrangian[ineq]),
-      1e-8,
-      label = label
+    k <- quadprog_kkt(qp, res)
+    data.frame(
+      solution = rel_err(res$solution, sol$solution),
+      value = rel_err(res$value, sol$value),
+      unconstrained = rel_err(
+        res$unconstrained.solution,
+        sol$unconstrained.solution
+      ),
+      lagrangian = rel_err(res$Lagrangian[ineq], sol$Lagrangian[ineq]),
+      equality = rel_err(res$Lagrangian[!ineq], abs(sol$Lagrangian[!ineq])),
+      # iact in ascending order, quadprog's in the order it added them.
+      iact = identical(res$iact, sort(sol$iact)),
+      iterations = identical(res$iterations[[2]], NA_integer_) &&
+        res$iterations[[1]] >= 1L,
+      active = sum(sol$iact > 0, na.rm = TRUE),
+      stationarity = k$stationarity,
+      infeasibility = k$infeasibility,
+      complementarity = k$complementarity,
+      sign = k$sign,
+      kkt_equality = k$equality
     )
-    expect_lte(
-      rel_err(res$Lagrangian[!ineq], abs(sol$Lagrangian[!ineq])),
-      1e-8,
-      label = label
-    )
-    # iact in ascending order, quadprog's in the order it added them.
-    expect_identical(res$iact, sort(sol$iact), label = label)
-    expect_identical(res$iterations[[2]], NA_integer_, label = label)
-    expect_gte(res$iterations[[1]], 1L, label = label)
-    expect_quadprog_kkt(qp, res, label = label)
+  })
+  d <- do.call(rbind, rows)
+  worst <- function(field) sprintf("%s (worst: problem %d)", field, which.max(abs(d[[field]])))
+  for (field in c("solution", "value", "unconstrained", "lagrangian", "equality")) {
+    expect_lte(max(d[[field]]), 1e-8, label = worst(field))
   }
+  expect_identical(which(!d$iact), integer(0), label = "problems whose iact differs")
+  expect_true(all(d$iterations))
+  # The KKT conditions of quadprog's problem (helper-quadprog.R).
+  for (field in c("stationarity", "complementarity", "kkt_equality")) {
+    expect_lte(max(d[[field]]), 1e-8, label = worst(field))
+  }
+  expect_lte(max(d$infeasibility), 1e-6, label = worst("infeasibility"))
+  expect_gte(min(d$sign), -1e-8, label = worst("sign"))
+  # The problems reach the working set: most have active columns, and
+  # some have equalities.
+  expect_gt(sum(d$active), 300)
 })
 
 test_that("?solve.QP's example gives quadprog's answer", {
@@ -140,8 +167,7 @@ test_that("iact is 0L when no constraint is active, and NA without constraints, 
 test_that("zuqp_infeasible is raised exactly where solve.QP() stops on inconsistent constraints", {
   skip_if_not_installed("quadprog")
   withr::local_seed(20261231)
-  stopped <- 0
-  for (i in 1:120) {
+  rows <- lapply(1:120, function(i) {
     n <- sample(2:12, 1)
     r <- sample(0:12, 1)
     qp <- random_quadprog(n, r, n_eq = sample(0:min(2, r, n - 1), 1))
@@ -151,20 +177,24 @@ test_that("zuqp_infeasible is raised exactly where solve.QP() stops on inconsist
     }
     zu <- stop_of(call_quadprog(qp_solve_quadprog, qp))
     ref <- stop_of(call_quadprog(quadprog::solve.QP, qp))
-    label <- sprintf("problem %d (kind %d)", i, kind)
-    expect_identical(is.null(zu), is.null(ref), label = label)
-    if (!is.null(ref)) {
-      stopped <- stopped + 1
-      expect_match(conditionMessage(ref), "inconsistent", label = label)
-      expect_s3_class(zu, "zuqp_infeasible")
-      expect_identical(
-        class(zu),
-        c("zuqp_infeasible", "zuqp_error", "error", "condition")
-      )
-    }
-  }
-  # Both kinds of contradiction were made, and only they stop.
-  expect_identical(stopped, 80)
+    data.frame(
+      kind = kind,
+      zu = if (is.null(zu)) "none" else paste(class(zu), collapse = " "),
+      ref = if (is.null(ref)) "none" else conditionMessage(ref)
+    )
+  })
+  d <- do.call(rbind, rows)
+  # Both kinds of contradiction stop both, and nothing else stops either.
+  expect_identical(d$ref[d$kind == 0], rep("none", 40))
+  expect_identical(d$zu[d$kind == 0], rep("none", 40))
+  expect_identical(
+    d$ref[d$kind > 0],
+    rep("constraints are inconsistent, no solution!", 80)
+  )
+  expect_identical(
+    d$zu[d$kind > 0],
+    rep("zuqp_infeasible zuqp_error error condition", 80)
+  )
   # 0'x >= 1, which DAQP's setup finds: a zero column, as an inequality and
   # as an equality.
   for (meq in 0:1) {
@@ -349,28 +379,45 @@ test_that("the arguments solve.QP() refuses are zuqp_invalid_argument, naming th
     list("bvec", c(0, NaN), "`bvec` has NA or NaN"),
     list("bvec", c(0, Inf), "`bvec` cannot be Inf")
   )
-  for (case in cases) {
-    args <- with_arg(case[[1]], case[[2]])
-    label <- paste(case[[1]], deparse(case[[2]]))
-    expect_error(do.call(quadprog::solve.QP, args), label = label)
-    expect_error(
-      do.call(qp_solve_quadprog, args),
-      case[[3]],
-      fixed = TRUE,
-      class = "zuqp_invalid_argument",
-      label = label
-    )
-  }
   # A data frame for either matrix.
   for (name in c("Dmat", "Amat")) {
-    args <- with_arg(name, as.data.frame(ok[[name]]))
-    expect_error(do.call(quadprog::solve.QP, args), label = name)
-    expect_error(
-      do.call(qp_solve_quadprog, args),
-      sprintf("`%s` must be a matrix, not a data frame", name),
-      class = "zuqp_invalid_argument"
+    cases[[length(cases) + 1]] <- list(
+      name,
+      as.data.frame(ok[[name]]),
+      sprintf("`%s` must be a matrix, not a data frame", name)
     )
   }
+  # Each case's outcome, compared at the end (an expectation each would
+  # cost the gctorture check more than the solves do).
+  outcome <- vapply(
+    cases,
+    function(case) {
+      args <- with_arg(case[[1]], case[[2]])
+      ref <- stop_of(do.call(quadprog::solve.QP, args))
+      zu <- stop_of(do.call(qp_solve_quadprog, args))
+      if (is.null(ref)) {
+        return("solve.QP() took it")
+      }
+      if (!inherits(zu, "zuqp_invalid_argument")) {
+        return("not a zuqp_invalid_argument")
+      }
+      if (!grepl(case[[3]], conditionMessage(zu), fixed = TRUE)) {
+        return(conditionMessage(zu))
+      }
+      "refused by both"
+    },
+    ""
+  )
+  names(outcome) <- vapply(
+    cases,
+    function(case) paste(case[[1]], deparse(case[[2]])[[1]]),
+    ""
+  )
+  expect_identical(
+    outcome[outcome != "refused by both"],
+    stats::setNames(character(0), character(0))
+  )
+  expect_length(outcome, 18)
   # Amat left out.
   expect_error(quadprog::solve.QP(diag(2), c(1, 1)))
   expect_error(
@@ -435,6 +482,13 @@ test_that("the differences from solve.QP() that design section 5 lists hold", {
   expect_error(
     qp_solve_quadprog(diag(2), c("1", "1"), diag(2), c(0, 0)),
     "`dvec` must be a numeric vector",
+    class = "zuqp_invalid_argument"
+  )
+  # And so is a factor, which solve.QP() takes as its codes.
+  expect_no_error(quadprog::solve.QP(diag(2), c(1, 1), diag(2), factor(c(0, 0))))
+  expect_error(
+    qp_solve_quadprog(diag(2), c(1, 1), diag(2), factor(c(0, 0))),
+    "`bvec` must be a numeric vector",
     class = "zuqp_invalid_argument"
   )
   # A Dmat that is not positive definite: solve.QP() stops on each. zuqp
