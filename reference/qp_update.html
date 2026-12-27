@@ -114,8 +114,9 @@ made with one.</p></dd>
 
 <p>The arguments are checked as <code><a href="qp_solve.html">qp_solve()</a></code> checks them, and against the
 model: <code>H</code> and <code>A</code> must keep their dimensions, the vectors their lengths,
-every bound and row its equality status (equal sides or not), and a model
-made with <code>H = NULL</code> takes no <code>H</code>. A refusal is an error of class
+every bound and row its equality status (equal sides or not), every
+binary bound and row both its sides finite, and a model made with
+<code>H = NULL</code> takes no <code>H</code>. A refusal is an error of class
 <code>zuqp_invalid_argument</code>, raised before anything reaches the model, which
 is left exactly as it was, whichever argument was at fault.</p>
     </div>

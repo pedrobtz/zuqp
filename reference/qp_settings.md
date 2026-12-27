@@ -2,8 +2,8 @@
 
 Every field of DAQP's `DAQPSettings` at the bundled release, under
 DAQP's name and with the default `daqp_default_settings()` gives it
-(design section 5). The first ten are the ones most problems need; the
-rest tune DAQP's numerics.
+(design section 5), and one setting of zuqp's own, `polish`. The first
+eleven are the ones most problems need; the rest tune DAQP's numerics.
 
 ## Usage
 
@@ -19,6 +19,7 @@ qp_settings(
   abs_subopt = 0,
   fval_bound = 1e+30,
   presolve = 1L,
+  polish = FALSE,
   zero_tol = 1e-11,
   pivot_tol = 1e-08,
   progress_tol = 1e-14,
@@ -44,19 +45,25 @@ qp_settings(
 
 - iter_limit:
 
-  The iteration at which a solve stops with status `"iteration_limit"`.
-  A whole number from 1 to `.Machine$integer.max`.
+  The iteration at which a solve stops with status `"iteration_limit"`;
+  in a branch and bound it bounds each relaxation, not the tree. A whole
+  number from 1 to `.Machine$integer.max`.
 
 - time_limit:
 
   Seconds after which a solve stops with status `"time_limit"`, checked
-  every 32 iterations; `0` or `Inf` for no limit. A number, at least 0.
+  every 32 iterations, and in a branch and bound every 32 nodes, where a
+  limit reached with an integer-feasible point is the status
+  `"feasible"`; `0` or `Inf` for no limit. A number, at least 0.
 
 - eps_prox:
 
   Proximal regularisation of a singular `H`: negative for automatic,
-  with `abs(eps_prox)` as its size; `0` for none; positive to regularise
-  every solve. A finite number.
+  with `abs(eps_prox)` as its size, which regularises a singular `H`
+  only; `0` for none, so that a singular `H` is refused at setup
+  (`zuqp_setup_error`, status `"nonconvex"`); positive to regularise
+  every solve, a positive definite `H` included. A linear program is
+  always solved by proximal-point iterations. A finite number.
 
 - eq_reduction:
 
@@ -66,18 +73,27 @@ qp_settings(
 - rel_subopt, abs_subopt:
 
   Relative and absolute suboptimality a branch and bound may accept when
-  it prunes. Numbers, at least 0.
+  it prunes: it stops at a point within them of the optimum, in fewer
+  nodes, and reports it `"optimal"`. Numbers, at least 0.
 
 - fval_bound:
 
   An upper bound on the objective: a solve whose objective passes it
-  stops as `"infeasible"`. A number or `Inf`, which is taken as DAQP's
-  infinity, `1e30`.
+  stops as `"infeasible"`, and a branch and bound prunes every node
+  above it. A number or `Inf`, which is taken as DAQP's infinity,
+  `1e30`.
 
 - presolve:
 
   Whether to presolve a problem with binary constraints: `1` or `TRUE`,
-  `0` or `FALSE`.
+  `0` or `FALSE`. A model with binary constraints is presolved again at
+  each update.
+
+- polish:
+
+  zuqp's own: whether to polish a solution by solving the KKT system of
+  its working set with the original `H` (see "Semidefinite problems and
+  polish"). `TRUE` or `FALSE`.
 
 - zero_tol:
 
@@ -112,9 +128,9 @@ qp_settings(
 
 ## Value
 
-A list of class `zuqp_settings` with the 19 fields in `DAQPSettings`'s
-order: integers for `cycle_tol`, `iter_limit`, `eq_reduction` and
-`presolve`, doubles for the rest.
+A list of class `zuqp_settings`: the 19 fields in `DAQPSettings`'s
+order, integers for `cycle_tol`, `iter_limit`, `eq_reduction` and
+`presolve` and doubles for the rest, then `polish`, a logical.
 
 ## Details
 
@@ -131,6 +147,22 @@ The defaults are those of the code, `daqp_default_settings()` in DAQP's
 gives `progress_tol` as `1e-6`; the code uses `1e-14`
 ([zuqp#21](https://github.com/pedrobtz/zuqp/issues/21)).
 
+## Semidefinite problems and polish
+
+A singular `H`, and a linear program (`H = NULL`), are solved by
+proximal-point iterations, which DAQP stops on an absolute test: on a
+problem whose terms are small the solution can be further from the
+optimum than `primal_tol`. `polish = TRUE` then solves the KKT system of
+the final working set once more, with the original `H`: the free
+variables and the multipliers of the active rows, with every active
+bound held at its side. The polished point replaces DAQP's only when it
+is still feasible to within `primal_tol`, its multipliers have their
+sides' signs, and its KKT residual is no larger; otherwise the result is
+DAQP's own. It is applied to every successful solve without binary
+constraints, costs time cubic in the number of free variables and active
+rows, and is never applied after a branch and bound, whose final working
+set is not the solution's (D16, D20).
+
 ## Examples
 
 ``` r
@@ -138,4 +170,6 @@ qp_settings()$primal_tol
 #> [1] 1e-06
 qp_settings(iter_limit = 50, time_limit = Inf)$time_limit
 #> [1] 0
+qp_settings(primal_tol = 1e-12, polish = TRUE)$polish
+#> [1] TRUE
 ```

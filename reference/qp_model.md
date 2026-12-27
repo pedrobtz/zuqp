@@ -23,6 +23,8 @@ qp_model(
   bu = NULL,
   lower = NULL,
   upper = NULL,
+  binary = NULL,
+  binary_rows = NULL,
   settings = qp_settings()
 )
 ```
@@ -52,6 +54,16 @@ qp_model(
 - lower, upper:
 
   Bounds on `x`, vectors of length `n` or 1; `NULL` is `-Inf` and `Inf`.
+
+- binary:
+
+  The binary variables: indices from 1 to `n`, a logical vector of
+  length `n`, or `NULL` for none. See "Binary constraints".
+
+- binary_rows:
+
+  The binary rows of `A`: indices from 1 to `nrow(A)`, a logical vector
+  of length `nrow(A)`, or `NULL` for none.
 
 - settings:
 
@@ -88,6 +100,10 @@ What a model keeps for its life:
 - which bounds and rows are equalities (equal sides): an update that
   would make an equality an inequality, or the reverse, is refused, as
   keeping them is what keeps the warm start valid;
+
+- which bounds and rows are binary (`binary`, `binary_rows`): an update
+  may move their sides, which must stay finite, and DAQP presolves the
+  problem again when `presolve` is on;
 
 - whether it is a linear program: a model made with `H = NULL` takes no
   update of `H` (DAQP cannot add one,

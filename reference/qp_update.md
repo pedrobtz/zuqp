@@ -68,10 +68,11 @@ The arguments are checked as
 [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
 checks them, and against the model: `H` and `A` must keep their
 dimensions, the vectors their lengths, every bound and row its equality
-status (equal sides or not), and a model made with `H = NULL` takes no
-`H`. A refusal is an error of class `zuqp_invalid_argument`, raised
-before anything reaches the model, which is left exactly as it was,
-whichever argument was at fault.
+status (equal sides or not), every binary bound and row both its sides
+finite, and a model made with `H = NULL` takes no `H`. A refusal is an
+error of class `zuqp_invalid_argument`, raised before anything reaches
+the model, which is left exactly as it was, whichever argument was at
+fault.
 
 ## Updates DAQP refuses
 

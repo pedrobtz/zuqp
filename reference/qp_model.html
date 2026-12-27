@@ -63,6 +63,8 @@ warm start is the case zuqp is built to make fast.</p>
 <span>  bu <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  lower <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  upper <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  binary <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  binary_rows <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  settings <span class="op">=</span> <span class="fu"><a href="qp_settings.html">qp_settings</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -96,6 +98,16 @@ length <code>nrow(A)</code> or 1; <code>NULL</code> is <code>-Inf</code> and <co
 <code>-Inf</code> and <code>Inf</code>.</p></dd>
 
 
+<dt id="arg-binary">binary<a class="anchor" aria-label="anchor" href="#arg-binary"></a></dt>
+<dd><p>The binary variables: indices from 1 to <code>n</code>, a logical
+vector of length <code>n</code>, or <code>NULL</code> for none. See "Binary constraints".</p></dd>
+
+
+<dt id="arg-binary-rows">binary_rows<a class="anchor" aria-label="anchor" href="#arg-binary-rows"></a></dt>
+<dd><p>The binary rows of <code>A</code>: indices from 1 to <code>nrow(A)</code>, a
+logical vector of length <code>nrow(A)</code>, or <code>NULL</code> for none.</p></dd>
+
+
 <dt id="arg-settings">settings<a class="anchor" aria-label="anchor" href="#arg-settings"></a></dt>
 <dd><p>DAQP's settings, from <code><a href="qp_settings.html">qp_settings()</a></code>.</p></dd>
 
@@ -120,6 +132,9 @@ sizes the model was made with;</p></li>
 <li><p>which bounds and rows are equalities (equal sides): an update that
 would make an equality an inequality, or the reverse, is refused, as
 keeping them is what keeps the warm start valid;</p></li>
+<li><p>which bounds and rows are binary (<code>binary</code>, <code>binary_rows</code>): an update
+may move their sides, which must stay finite, and DAQP presolves the
+problem again when <code>presolve</code> is on;</p></li>
 <li><p>whether it is a linear program: a model made with <code>H = NULL</code> takes no
 update of <code>H</code> (DAQP cannot add one,
 <a href="https://github.com/pedrobtz/zuqp/issues/19" class="external-link">zuqp#19</a>);</p></li>
