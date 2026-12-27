@@ -30,3 +30,49 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------------------
+
+The test suite's tests/testthat/fixtures/maros-meszaros.rds holds 26
+problems of the Maros-Meszaros set of convex quadratic programs that come
+from the CUTE library (CVXQP1_S, CVXQP2_S, CVXQP3_S, DUAL1 to DUAL4,
+DUALC1, DUALC2, DUALC5, DUALC8, GENHS28, HS118, HS21, HS268, HS35, HS35MOD,
+HS51, HS52, HS53, HS76, LOTSCHD, QPCBLEND, S268, TAME and ZECEVIC2),
+decoded from their SIF files in the CUTEst set (https://github.com/ralna/SIF)
+by tools/maros-meszaros/make-fixture, which is not part of the package;
+tests/testthat/fixtures/maros-meszaros.PROVENANCE records the commit and
+each file's SHA-256. It also holds QPTEST, the example of section 2 of
+I. Maros and Cs. Meszaros (1999), "A repository of convex quadratic
+programming problems", Optimization Methods and Software 11-12, 671-681.
+The SIF files' licence follows.
+
+The CUTEst set of optimization test problems expressed in Standard Input
+Format (SIF).
+Copyright (C) 2000 Nick Gould, Dominique Orban and Philippe Toint.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

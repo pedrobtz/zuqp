@@ -485,3 +485,35 @@ test_that("outcome_class() and kkt_diff() report what they are given", {
     )
   )
 })
+
+test_that("under_gctorture() reads gctorture's step and leaves it", {
+  # The Maros-Meszaros floor depends on it: a helper that always said FALSE
+  # would put the whole set under gctorture, one that always said TRUE would
+  # take it out of every other run.
+  outer <- gctorture2(0)
+  withr::defer(gctorture2(outer))
+  off <- under_gctorture()
+  # A step this wide collects almost never, so the test stays cheap.
+  gctorture2(100000000L)
+  on <- under_gctorture()
+  step <- gctorture2(0)
+  expect_identical(list(off, on, step), list(FALSE, TRUE, 100000000L))
+})
+
+test_that("mm_diff() sees a wrong objective, a failure and a KKT residual", {
+  p <- qp_problem(diag(2), c(-1, -1), lower = c(0, 0))
+  p$constant <- 1
+  p$opt <- 0
+  good <- list(success = TRUE, value = -1, x = c(1, 1), duals = c(0, 0))
+  expect_identical(mm_diff(p, good), character())
+  off <- good
+  off$value <- -1 + 2e-6
+  expect_match(mm_diff(p, off), "^objective")
+  expect_identical(
+    mm_diff(p, list(success = FALSE, status = "infeasible")),
+    "status infeasible"
+  )
+  kkt <- good
+  kkt$x <- c(1, 0.5)
+  expect_match(mm_diff(p, kkt), "stationarity", all = FALSE)
+})

@@ -23,7 +23,8 @@ columns as they are.
   Stage 4 (#9) filled the warm-started models and the `qp_model()`
   workspace rows on 2026-12-27. Stage 5 (#10) filled the semidefinite,
   LP and binary-constraint rows and the binary count and `time_limit`
-  limits on 2026-12-27.
+  limits on 2026-12-27. Stage 6 (#11) filled the standard QP test set
+  row and added the edge cases on 2026-12-27.
 
 ## Kinds
 
@@ -72,7 +73,8 @@ One row per boundary the package crosses. An oracle knows the answer:
 | warm-started models (`qp_model()`, `qp_update()`, `qp_solve_model()`) | a cold `qp_solve()` of the same problem after every update, of each kind and of all at once: `x`, value and multipliers to 1e-8 and the status, with the scaled KKT residuals of the warm solve; `qp_solve()`'s result for the first solve, its names and its refusals, class and message | `test-model.R`; `test-model-state.R`; `helper-model.R` (`warm_cold_diff()`, `random_update()`, tested in `test-helpers.R`) |
 | semidefinite problems and LPs | zuactglm's brute-force inner-problem oracle (ported, MIT, the same author) on its five cases in the split form at three scales, coefficients to 1e-9 and the zero and bound patterns exactly with polish; QPs built from their KKT conditions with a known optimum; LPs with published optima (Wyndor Glass, Chvátal, Klee–Minty) and random LPs against vertex enumeration; analytic KKT points for polish's made-up outcomes, kept and refused; `eps_prox`'s three meanings by hand; warm against cold for an LP model | `test-semidefinite.R`; `helper-semidefinite.R` (`inner_oracle()`, `lp_vertex_optimum()`, `psd_known_qp()`, tested in `test-helpers.R`) |
 | binary constraints | enumeration of every assignment of the binaries, each leaf solved by `solve.QP()`, by vertex enumeration for an LP, or by `qp_solve()` with its KKT residuals checked for a singular `H`, on random MIQPs, binary rows and MILPs; the knapsack P01's published optimum and every subset of its items; a model after updates of the sides against enumeration and the cold solve; the `{0, 1}` default against the same problem with the bounds written; DAQP's sense read back for the mapping; made-up outcomes for D16, D18 and the binary snap | `test-binary.R`; `test-mapping.R`; `helper-binary.R` (`enumerate_binaries()`, `random_miqp()`, `binary_diff()`, tested in `test-helpers.R`) |
-| standard QP test set | Maros–Mészáros objectives from `00README.QP`, with scaled KKT residuals | gap #11 |
+| standard QP test set | Maros–Mészáros: `00README.QP`'s OPT column to 1e-6 × max(1, abs(OPT)), 0 for HS268 and S268, with the scaled KKT residuals of every solution. CRAN tier: 26 CUTE-origin problems decoded from their SIF files, plus QPTEST. The decoder's model is checked against CUTEst's values at a second point and the README's dimensions, and clarabel must reach OPT before the fixture is written. CI tier: the 72 dense problems of qpbenchmark, converted in the job, with an expected-failure list whose entries must keep failing | `test-maros-meszaros.R`, `helper-maros-meszaros.R` (`mm_diff()` and `under_gctorture()`, tested in `test-helpers.R`); `maros-meszaros.yaml` (`tools/maros-meszaros/ci-tier.R`); `tools/maros-meszaros/make-fixture` |
+| edge cases (design §14) | analytic answers (vertices, clamped minimisers, KKT systems solved by base R, subsets of a knapsack weighed), `solve.QP()` on the same problems, and enumeration of the binaries | `test-edge.R` |
 <!-- markdownlint-enable MD013 -->
 
 ## Objects
