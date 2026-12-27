@@ -60,6 +60,15 @@
   where DAQP's proximal stop test leaves them further off. `eps_prox`'s
   three meanings (automatic, forced, off) are documented as measured.
 
+* zuqp is tested against the Maros–Mészáros set of convex QPs (#11). The
+  test suite solves 27 small problems: the 26 of CUTE origin, whose SIF
+  files are BSD-licensed, and QPTEST. CI solves the 72 dense problems.
+  Every problem must reach the set's published objective and pass a check
+  of its KKT conditions. At DAQP v0.12.1, 70 of the 72 do. DAQP calls
+  QCAPRI and QFORPLAN infeasible (#18). Measured timings against
+  quadprog, osqp and qpOASES are in the design; small one-shot solves are
+  slower than `solve.QP()`, by the R wrapper's overhead (#33).
+
 * Invalid input is an error of class `zuqp_invalid_argument`, and a setup
   DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables

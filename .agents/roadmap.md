@@ -21,7 +21,7 @@ adds the closing stages every package in the portfolio has.
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | [#28](https://github.com/pedrobtz/zuqp/pull/28) | 2026-12-27 |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | [#29](https://github.com/pedrobtz/zuqp/pull/29) | 2026-12-27 |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | [#30](https://github.com/pedrobtz/zuqp/pull/30) | 2026-12-27 |
-| 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | |
+| 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | 2026-12-27 |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | |
 | 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | | |
 | 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | | |
@@ -598,6 +598,43 @@ recorded.
 
 **Design.** [§14](design.md#14-testing) and
 [§15](design.md#15-performance-targets), D21.
+
+**Done.** 2026-12-27. The decisions it settled (which 26 problems, how
+they are decoded, what "dense" means, the pin) and the measurements are
+dated in design §14 and §15. Deviations, each dated 2026-12-27:
+
+- **The 72 dense problems.** They are those with at most 1000 variables
+  and at most 1000 rows. qpbenchmark's own dense filter counts every
+  finite side and every bound as a constraint, and keeps 62.
+- **The pin.** The CI tier pins qpbenchmark at `afa738d`, whose data is
+  the data at `0cae37f`, where #18 was measured.
+- **The fixture is 52 KB, not about 36 KB.** It stores `H` and `A`
+  dense.
+- **The 26 SIF files go through SIFDecode and CUTEst.** A SIF file is a
+  program (loops, parameters, element and group functions), so the
+  generator builds SIFDecode v3.1.2 and CUTEst v2.7.3. It checks the
+  result three ways: against CUTEst at a second point, against the
+  README's dimensions, and by clarabel reaching OPT. A clean rebuild
+  reproduced the fixture byte for byte.
+- **QPTEST is transcribed from the set's QPTEST file.** Its objective
+  has no constant term.
+- **"Infeasible bounds" is two tests.** Crossed bounds are refused as
+  `zuqp_invalid_argument` (design §6). Bounds that each hold, but that
+  no row can meet, give the `infeasible` status.
+- **Two of §15's targets are not met (#33).** Single solves are slower
+  than `solve.QP()` below `n = 50`, and the wrapper's overhead at
+  `n = 10` is 109 µs against the 20 µs target. The warm-start target,
+  §19's acceptance criterion, is met at 16.9×. The benchmarks record
+  these numbers and assert none of them.
+- **The CRAN test run takes 9.2 s locally.**
+- **No case in the stage hits #31.** All 72 CI-tier problems were
+  checked, LP-like ones with small costs such as QPCBLEND among them,
+  and so was every edge case. #31's remedy comes in a separate pull
+  request.
+- **The gctorture floor.** Under gctorture, `test-maros-meszaros.R`
+  solves 7 of the 27 problems. Locally, at step 500, the full set cost
+  2.6 s more. `test-maros-meszaros.R` takes 3.4 s and `test-edge.R`
+  3.8 s. GCTORTURE_CI
 
 ## Stage 7 — Assurance
 

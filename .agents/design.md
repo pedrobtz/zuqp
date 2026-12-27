@@ -854,6 +854,40 @@ an R error cannot leave DAQP memory behind.
     `00README.QP` (8 digits; HS268 and S268 are listed at 5.7e-7 where
     the optimum is 0), with scaled KKT residuals beside them. The set as
     a whole has no licence, so nothing else is redistributed.
+  - Decided 2026-12-27 (Stage 6), where the lines above were silent:
+    - The 26 are the smallest CUTE-origin problems: CVXQP1_S to
+      CVXQP3_S, DUAL1 to DUAL4, DUALC1, DUALC2, DUALC5, DUALC8, GENHS28,
+      HS118, HS21, HS268, HS35, HS35MOD, HS51 to HS53, HS76, LOTSCHD,
+      QPCBLEND, S268, TAME and ZECEVIC2.
+    - `tools/maros-meszaros/make-fixture` decodes them from `ralna/SIF`
+      at `5458867` with SIFDecode v3.1.2 and evaluates them with CUTEst
+      v2.7.3 at 0 and at a second point. A SIF file is a program, not a
+      table, so only CUTEst can read it. The script checks that CUTEst's
+      values at the second point equal the quadratic model built at 0,
+      and that each problem has the README's `N` and `M`. clarabel must
+      reach the OPT to 1e-6 before anything is written.
+    - QPTEST is transcribed from the set's QPTEST file. It has no
+      constant: its OPT, 4.371875, is `solve.QP()`'s value.
+    - The fixture is 52 KB, not 36 KB, because it stores `H` and `A`
+      dense.
+    - At the defaults, all 27 meet the OPT to 1e-6 relative and have
+      KKT residuals of at most 2.1e-10. The largest misses are DUALC5's
+      5.6e-7 and DUALC2's 3.7e-7. clarabel misses by the same amounts,
+      so the gap is in the README's OPT, not in either solver.
+    - Under gctorture, the test solves a floor of seven of the problems.
+  - Decided 2026-12-27 (Stage 6) for the CI tier: "dense" means at most
+    1000 variables and at most 1000 rows besides the bounds, which gives
+    the 72.
+    - qpbenchmark's own `maros_meszaros_dense.py` counts every finite
+      side and every bound as a constraint, so it keeps only 62 of them.
+    - The pin is `afa738d`. Its `data/` is byte for byte the data at
+      `0cae37f`, where #18 was measured.
+    - The job reads the `.mat` files with R.matlab and SparseM, which
+      are installed only there. R.matlab's `Matrix` class refuses files
+      whose row indices are unsorted.
+    - At v0.12.1, 70 pass and QCAPRI and QFORPLAN fail as expected
+      (#18). An expected failure that passes fails the job, so the list
+      cannot go stale.
 - **Warm starts**: a model updated `k` times gives the same `x` as `k`
   cold solves, with fewer iterations (recorded, not asserted); an
   update of `H` keeps the active set (the sense-aliasing contract of
@@ -899,6 +933,37 @@ it (not with CMake's `-O3`), recorded in the design:
 sequence of binary models pays for it on each update; the targets above
 are for continuous problems, and a binary model's warm sequence is
 recorded, not targeted.
+
+Measured 2026-12-27 (Stage 6) by `tools/run-benchmarks`, with R 4.6.2 on
+an Apple M1 (macOS), zuqp built by `R CMD INSTALL` with DAQP v0.12.1,
+quadprog 1.5.8, osqp 1.0.0 (`eps_abs = eps_rel = 1e-8`, polishing) and
+ROI.plugin.qpoases 1.0.3. The problems are random, dense and strictly
+convex, with `n / 2` two-sided rows and a box. Each figure is a median.
+Every solver's objective is within 1e-14 of `solve.QP()`'s.
+
+| n | `qp_solve()` | `solve.QP()` | Ratio | osqp | qpOASES (ROI) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 113 µs | 15 µs | 0.1× | 119 µs | 2.37 ms |
+| 20 | 124 µs | 43 µs | 0.3× | 171 µs | 2.87 ms |
+| 50 | 216 µs | 345 µs | 1.6× | 933 µs | 6.82 ms |
+| 100 | 821 µs | 3.24 ms | 3.9× | 5.24 ms | 44.8 ms |
+| 200 | 5.00 ms | 28.0 ms | 5.6× | 14.1 ms | 358 ms |
+| 500 | 84.6 ms | 589 ms | 7.0× | 167 ms | 7.25 s |
+
+- **Single solves: not met below `n = 50`.** From `n = 50` up,
+  `qp_solve()` is faster than `solve.QP()`.
+- **The rolling sequence: met.** 1,000 problems that differ only in `f`
+  (`n = 50`, 25 rows) took 22 ms through one `qp_model()`, which is 16.9×
+  faster than 371 ms of `solve.QP()` calls. That works out at 2.1
+  iterations per problem. Cold `qp_solve()` calls took 228 ms and 41.2
+  iterations per problem.
+- **The wrapper's overhead: not met.** At `n = 10`, `qp_solve()` takes
+  110.6 µs, of which DAQP's own setup and solve report 2.0 µs. Most of
+  the 108.6 µs left is `qp_settings()`, built afresh as the default
+  argument (31 µs), and the argument checks in R. #33 tracks both misses.
+- **A binary model's warm sequence (recorded only).** With `n = 12`, 4
+  binaries and 200 updates of `f`, a model took 10 µs per problem and a
+  cold `qp_solve()` 120 µs.
 
 ## 16. Decisions
 
