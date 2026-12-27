@@ -110,15 +110,23 @@ weight capped at 0.3, the weights cannot sum to one.</p>
 <div class="section level2">
 <h2 id="coming-from-quadprog">Coming from quadprog<a class="anchor" aria-label="anchor" href="#coming-from-quadprog"></a>
 </h2>
-<p><code>qp_solve_quadprog()</code> takes <code>solve.QP()</code>’s
+<p><code><a href="../reference/qp_solve_quadprog.html">qp_solve_quadprog()</a></code> takes <code>solve.QP()</code>’s
 arguments and returns its list, so moving code over is a rename.
 Constraints are the columns of <code>Amat</code>, the first
 <code>meq</code> of them equalities.</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">qp</span> <span class="op">&lt;-</span> <span class="fu">qp_solve_quadprog</span><span class="op">(</span><span class="va">Sigma</span>, <span class="va">mu</span>,</span>
+<code class="sourceCode R"><span><span class="va">qp</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/qp_solve_quadprog.html">qp_solve_quadprog</a></span><span class="op">(</span><span class="va">Sigma</span>, <span class="va">mu</span>,</span>
 <span>                        Amat <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag</a></span><span class="op">(</span><span class="fl">3</span><span class="op">)</span>, <span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag</a></span><span class="op">(</span><span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>                        bvec <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">3</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="op">-</span><span class="fl">0.6</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>, meq <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
-<span><span class="va">qp</span><span class="op">$</span><span class="va">solution</span></span></code></pre></div>
+<span><span class="va">qp</span><span class="op">$</span><span class="va">solution</span></span>
+<span><span class="co">#&gt; [1] 0.1453267 0.3822188 0.4724544</span></span>
+<span><span class="va">qp</span><span class="op">$</span><span class="va">iact</span></span>
+<span><span class="co">#&gt; [1] 1</span></span></code></pre></div>
+<p>It is the problem <code><a href="../reference/qp_solve.html">qp_solve()</a></code> solved above, so the
+solutions agree. Two fields differ from quadprog’s by design:
+<code>iact</code> lists the active constraints in ascending order, and
+<code>iterations</code> has <code>NA</code> where quadprog counts the
+constraints it dropped.</p>
 </div>
 <div class="section level2">
 <h2 id="repeated-solves-start-warm">Repeated solves start warm<a class="anchor" aria-label="anchor" href="#repeated-solves-start-warm"></a>

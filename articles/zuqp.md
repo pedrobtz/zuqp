@@ -59,9 +59,10 @@ bad$success
 
 ## Coming from quadprog
 
-`qp_solve_quadprog()` takes `solve.QP()`’s arguments and returns its
-list, so moving code over is a rename. Constraints are the columns of
-`Amat`, the first `meq` of them equalities.
+[`qp_solve_quadprog()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_quadprog.md)
+takes `solve.QP()`’s arguments and returns its list, so moving code over
+is a rename. Constraints are the columns of `Amat`, the first `meq` of
+them equalities.
 
 ``` r
 
@@ -69,7 +70,16 @@ qp <- qp_solve_quadprog(Sigma, mu,
                         Amat = cbind(1, diag(3), -diag(3)),
                         bvec = c(1, rep(0, 3), rep(-0.6, 3)), meq = 1)
 qp$solution
+#> [1] 0.1453267 0.3822188 0.4724544
+qp$iact
+#> [1] 1
 ```
+
+It is the problem
+[`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+solved above, so the solutions agree. Two fields differ from quadprog’s
+by design: `iact` lists the active constraints in ascending order, and
+`iterations` has `NA` where quadprog counts the constraints it dropped.
 
 ## Repeated solves start warm
 
