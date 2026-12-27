@@ -511,6 +511,7 @@ test_that("the model's C entry points refuse on their own what R never sends the
     list(bu = c(1, 2)),
     list(H = diag(3)),
     list(A = matrix(1, 2, 2)),
+    list(A = matrix(1, 1, 3)),
     list(A = c(1, 1)),
     list(A = matrix(1L, 1, 2))
   )
@@ -522,6 +523,13 @@ test_that("the model's C entry points refuse on their own what R never sends the
     ""
   )
   expect_identical(classes, rep("zuqp_internal_error", length(internal)))
+  # A model without rows has no A to update, whatever its shape (#12).
+  free <- model_of(qp_problem(diag(2), c(-1, -1)))
+  expect_error(
+    .Call(zqp_model_update, free$ptr, NULL, NULL, NULL, NULL, NULL, NULL,
+          matrix(1, 0, 2)),
+    class = "zuqp_internal_error"
+  )
   # A crossed side that C holds as infinite is named as R wrote it.
   crossed <- function(...) {
     err <- tryCatch(update_c(...), error = identity)
