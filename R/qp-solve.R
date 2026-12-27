@@ -140,7 +140,9 @@ zqp_settings_arg <- function(settings, call) {
 zqp_max_n <- 46339L
 zqp_large_n <- 5000L
 
-zqp_check_dims <- function(n, r, call) {
+# `a_desc` describes A's shape in the message, for a caller whose A is laid
+# out another way (qp_solve_quadprog()'s Amat).
+zqp_check_dims <- function(n, r, call, a_desc = NULL) {
   if (n > zqp_max_n) {
     zqp_invalid(
       sprintf(
@@ -152,11 +154,13 @@ zqp_check_dims <- function(n, r, call) {
     )
   }
   if (as.double(n) * r > .Machine$integer.max || n + r > .Machine$integer.max) {
+    if (is.null(a_desc)) {
+      a_desc <- sprintf("`A` has %s rows of %s columns", zqp_num(r), zqp_num(n))
+    }
     zqp_invalid(
       sprintf(
-        "`A` has %s rows of %s columns, past what DAQP's int indices hold (.Machine$integer.max entries and constraints).",
-        zqp_num(r),
-        zqp_num(n)
+        "%s, past what DAQP's int indices hold (.Machine$integer.max entries and constraints).",
+        a_desc
       ),
       call = call
     )
@@ -164,10 +168,32 @@ zqp_check_dims <- function(n, r, call) {
   invisible()
 }
 
+# The names messages give the arguments of zqp_prepare(): qp_solve()'s own,
+# or, for qp_solve_quadprog(), the solve.QP() argument each comes from.
+zqp_labels <- c(
+  H = "H",
+  f = "f",
+  A = "A",
+  bl = "bl",
+  bu = "bu",
+  lower = "lower",
+  upper = "upper"
+)
+
 # Every argument of qp_solve() but the settings, checked (design sections
 # 6, 8 and 10, D22) and in the form src/zqp_pack.c reads: double vectors and
 # matrices, bounds at full length, a symmetric H, and A NULL without rows.
-zqp_prepare <- function(H, f, A, bl, bu, lower, upper, call = NULL) {
+zqp_prepare <- function(
+  H,
+  f,
+  A,
+  bl,
+  bu,
+  lower,
+  upper,
+  call = NULL,
+  labels = zqp_labels
+) {
   if (is.null(H)) {
     if (is.null(f)) {
       zqp_invalid(
@@ -175,14 +201,15 @@ zqp_prepare <- function(H, f, A, bl, bu, lower, upper, call = NULL) {
         call = call
       )
     }
-    f <- zqp_numeric_vector(f, "f", call)
+    f <- zqp_numeric_vector(f, labels[["f"]], call)
     n <- length(f)
   } else {
-    dims <- zqp_matrix_dim(H, "H", call)
+    dims <- zqp_matrix_dim(H, labels[["H"]], call)
     if (dims[[1]] != dims[[2]]) {
       zqp_invalid(
         sprintf(
-          "`H` must be square; it is %s by %s.",
+          "`%s` must be square; it is %s by %s.",
+          labels[["H"]],
           zqp_num(dims[[1]]),
           zqp_num(dims[[2]])
         ),
@@ -197,11 +224,12 @@ zqp_prepare <- function(H, f, A, bl, bu, lower, upper, call = NULL) {
 
   r <- 0
   if (!is.null(A)) {
-    dims <- zqp_matrix_dim(A, "A", call)
+    dims <- zqp_matrix_dim(A, labels[["A"]], call)
     if (dims[[2]] != n) {
       zqp_invalid(
         sprintf(
-          "`A` must have %s columns, one per variable; it has %s.",
+          "`%s` must have %s columns, one per variable; it has %s.",
+          labels[["A"]],
           zqp_num(n),
           zqp_num(dims[[2]])
         ),
@@ -213,47 +241,8 @@ zqp_prepare <- function(H, f, A, bl, bu, lower, upper, call = NULL) {
   # Before as.matrix(), so a sparse A too large for DAQP is never made
   # dense.
   zqp_check_dims(n, r, call)
-
-  nm <- NULL
-  if (!is.null(H)) {
-    nm <- colnames(H)
-    H <- zqp_finite_matrix(H, "H", call)
-    H <- zqp_symmetric(H, call)
-  }
-  if (!is.null(f)) {
-    f <- zqp_numeric_vector(f, "f", call)
-    if (length(f) != n) {
-      zqp_invalid(
-        sprintf(
-          "`f` must have length %s, one per variable; it has %s.",
-          zqp_num(n),
-          zqp_num(length(f))
-        ),
-        call = call
-      )
-    }
-    if (!all(is.finite(f))) {
-      zqp_invalid(
-        "`f` must be finite: it has NA, NaN or an infinite entry.",
-        call = call
-      )
-    }
-    if (is.null(nm)) {
-      nm <- names(f)
-    }
-    f <- as.double(f)
-  }
-
-  if (r > 0) {
-    A <- zqp_finite_matrix(A, "A", call)
-    dimnames(A) <- NULL
-  } else {
-    A <- NULL
-  }
-
-  sides <- zqp_sides(lower, upper, n, "lower", "upper", call)
-  rows <- zqp_sides(bl, bu, r, "bl", "bu", call)
-
+  # Also before as.matrix(), which for a large sparse H is where the time and
+  # memory go.
   if (n > zqp_large_n) {
     zqp_warn(
       "zuqp_large_problem",
@@ -264,6 +253,57 @@ zqp_prepare <- function(H, f, A, bl, bu, lower, upper, call = NULL) {
       call = call
     )
   }
+
+  nm <- NULL
+  if (!is.null(H)) {
+    nm <- colnames(H)
+    H <- zqp_finite_matrix(H, labels[["H"]], call)
+    H <- zqp_symmetric(H, call, labels[["H"]])
+  }
+  if (!is.null(f)) {
+    f <- zqp_numeric_vector(f, labels[["f"]], call)
+    if (length(f) != n) {
+      zqp_invalid(
+        sprintf(
+          "`%s` must have length %s, one per variable; it has %s.",
+          labels[["f"]],
+          zqp_num(n),
+          zqp_num(length(f))
+        ),
+        call = call
+      )
+    }
+    if (!all(is.finite(f))) {
+      zqp_invalid(
+        sprintf(
+          "`%s` must be finite: it has NA, NaN or an infinite entry.",
+          labels[["f"]]
+        ),
+        call = call
+      )
+    }
+    if (is.null(nm)) {
+      nm <- names(f)
+    }
+    f <- as.double(f)
+  }
+
+  if (r > 0) {
+    A <- zqp_finite_matrix(A, labels[["A"]], call)
+    dimnames(A) <- NULL
+  } else {
+    A <- NULL
+  }
+
+  sides <- zqp_sides(
+    lower,
+    upper,
+    n,
+    labels[["lower"]],
+    labels[["upper"]],
+    call
+  )
+  rows <- zqp_sides(bl, bu, r, labels[["bl"]], labels[["bu"]], call)
 
   list(
     H = if (is.null(H)) NULL else unname(H),
@@ -331,7 +371,7 @@ zqp_finite_matrix <- function(x, name, call) {
 # Symmetric to 1e-10 relative to its largest entry, then symmetrised
 # (design section 8). (H + t(H)) / 2 is symmetric to the bit, which
 # src/zqp_pack.c relies on; an exactly symmetric H is left as it is.
-zqp_symmetric <- function(H, call) {
+zqp_symmetric <- function(H, call, name = "H") {
   diff <- max(abs(H - t(H)))
   if (diff == 0) {
     return(H)
@@ -340,7 +380,8 @@ zqp_symmetric <- function(H, call) {
   if (diff > 1e-10 * scale) {
     zqp_invalid(
       sprintf(
-        "`H` must be symmetric: it differs from its transpose by %s, past 1e-10 times its largest entry (%s).",
+        "`%s` must be symmetric: it differs from its transpose by %s, past 1e-10 times its largest entry (%s).",
+        name,
         zqp_num(diff),
         zqp_num(scale)
       ),
@@ -350,7 +391,10 @@ zqp_symmetric <- function(H, call) {
   H <- (H + t(H)) / 2
   if (!all(is.finite(H))) {
     zqp_invalid(
-      "`H` has entries too large to symmetrise in double precision.",
+      sprintf(
+        "`%s` has entries too large to symmetrise in double precision.",
+        name
+      ),
       call = call
     )
   }
