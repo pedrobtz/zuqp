@@ -1,0 +1,142 @@
+#!/bin/sh
+# Generate the CRAN tier of the Maros-Meszaros set (design section 14, D21):
+# tests/testthat/fixtures/maros-meszaros.rds and its PROVENANCE.
+#
+#   tools/maros-meszaros/make-fixture [--work DIR]
+#
+# The 26 problems are of CUTE origin, so their SIF versions in ralna/SIF are
+# under its BSD-3-Clause licence (inst/COPYRIGHTS). Each is fetched at the
+# pinned commit, decoded by SIFDecode, and evaluated by CUTEst at two points
+# (extract.f90); fixture.R checks that the objective is quadratic and the
+# constraints linear, writes the problem as zuqp takes it, and solves every
+# problem with a reference solver against 00README.QP's OPT column before it
+# writes anything. QPTEST, the paper's own example, is transcribed by fixture.R
+# from the set's QPTEST file.
+#
+# zuqp parses none of this: the package ships the fixture, not a reader.
+#
+# Needs: curl, gfortran, meson and ninja (for SIFDecode and CUTEst), Rscript
+# with clarabel installed. Nothing it builds is installed outside DIR, which
+# is a fresh temporary directory unless --work is given.
+set -eu
+
+# The pins. Change one only together with the PROVENANCE it writes.
+sif_commit=54588673de0b7105a0e78d432a767236cbfd27a4 # ralna/SIF, 2026-12-01
+sifdecode_tag=v3.1.2
+cutest_tag=v2.7.3
+
+# NAME[:SIFDecode parameters] for each problem. The CVXQP*_S problems are
+# CVXQP* at N = 100, as Maros and Meszaros took them.
+problems="
+CVXQP1_S:CVXQP1:N=100
+CVXQP2_S:CVXQP2:N=100
+CVXQP3_S:CVXQP3:N=100
+DUAL1 DUAL2 DUAL3 DUAL4
+DUALC1 DUALC2 DUALC5 DUALC8
+GENHS28 HS118 HS21 HS268 HS35 HS35MOD HS51 HS52 HS53 HS76
+LOTSCHD QPCBLEND S268 TAME ZECEVIC2
+"
+
+usage() {
+  echo "usage: tools/maros-meszaros/make-fixture [--work DIR]"
+}
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --work)
+      [ $# -ge 2 ] || { usage >&2; exit 2; }
+      work=$2
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+if [ -z "$work" ]; then
+  work=$(mktemp -d)
+fi
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+echo "working in $work"
+
+sha256() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+# SIFDecode and CUTEst, built once per work directory.
+build() { # repo tag
+  name=$(basename "$1")
+  if [ ! -d "$work/$name" ]; then
+    curl -fsSL "https://github.com/$1/archive/refs/tags/$2.tar.gz" \
+      -o "$work/$name.tar.gz"
+    mkdir "$work/$name"
+    tar -xzf "$work/$name.tar.gz" -C "$work/$name" --strip-components 1
+  fi
+  if [ ! -d "$work/prefix/.built-$name" ]; then
+    (cd "$work/$name" &&
+      meson setup build --prefix="$work/prefix" $3 > "$work/$name-setup.log" &&
+      meson compile -C build > "$work/$name-build.log" &&
+      meson install -C build > "$work/$name-install.log")
+    mkdir -p "$work/prefix/.built-$name"
+  fi
+}
+build ralna/SIFDecode "$sifdecode_tag" ""
+build ralna/CUTEst "$cutest_tag" "-Dquadruple=false"
+
+mkdir -p "$work/sif" "$work/dump"
+curl -fsSL "https://raw.githubusercontent.com/ralna/SIF/$sif_commit/LICENSE" \
+  -o "$work/sif/LICENSE"
+: > "$work/files.tsv"
+for spec in $problems; do
+  name=${spec%%:*}
+  rest=${spec#"$name"}
+  file=$name
+  param=""
+  if [ -n "$rest" ]; then
+    rest=${rest#:}
+    file=${rest%%:*}
+    param=${rest#"$file"}
+    param=${param#:}
+  fi
+  sif="$work/sif/$file.SIF"
+  if [ ! -f "$sif" ]; then
+    curl -fsSL "https://raw.githubusercontent.com/ralna/SIF/$sif_commit/$file.SIF" \
+      -o "$sif"
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$name" "$file" "$param" "$(sha256 "$sif")" \
+    >> "$work/files.tsv"
+
+  dir="$work/decode/$name"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  (
+    cd "$dir"
+    if [ -n "$param" ]; then
+      "$work/prefix/bin/sifdecoder" -param "$param" "$sif" > decode.log
+    else
+      "$work/prefix/bin/sifdecoder" "$sif" > decode.log
+    fi
+    # EXTER.f is written only for problems with external functions; none of
+    # these has one.
+    gfortran -O0 -o extract "$here/extract.f90" ELFUN.f GROUP.f RANGE.f \
+      "$work/prefix/lib/libcutest_double.a" 2> build.log
+    ./extract > "$work/dump/$name.txt"
+  )
+  echo "decoded $name"
+done
+
+Rscript "$here/fixture.R" "$work" "$root/tests/testthat/fixtures" \
+  "$sif_commit" "$sifdecode_tag" "$cutest_tag"
