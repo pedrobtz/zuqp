@@ -855,6 +855,106 @@ static int test_polish(void) {
     outcome_free(&out);
   }
 
+  /* The limits themselves, in numbers exact in binary (t = 2^-20). Each is
+   * kept: polish refuses only past them. */
+  {
+    const double t = ldexp(1, -20);
+    double H1[1] = {1}, f1[1], lo1[1] = {-5}, up1[1] = {1};
+    double H4[4] = {4, 0, 0, 4e-12}, f4[2] = {-4, -8e-12}, lo4[2] = {-5, -5},
+           up4[2] = {5, 5};
+    int sense1[1] = {0}, sense4[2] = {0, 0};
+    int side;
+    /* A multiplier wrong by exactly dual_tol, at an upper side (x <= 1,
+     * f = -1 + t, multiplier -t) and at a lower one (x >= -1, f = 1 - t,
+     * multiplier t). */
+    for (side = 0; side < 2; side++) {
+      f1[0] = side == 0 ? -1 + t : 1 - t;
+      lo1[0] = side == 0 ? -5 : -1;
+      up1[0] = side == 0 ? 1 : 5;
+      problem_of(&p, 1, 1, H1, f1, NULL, lo1, up1, sense1);
+      p.settings.dual_tol = t;
+      outcome_alloc(&out, 1, 1);
+      out.polished = 0;
+      out.x[0] = side == 0 ? 1 : -1;
+      out.lam[0] = side == 0 ? -t : t;
+      out.active[0] = 1;
+      out.lower[0] = side == 1;
+      check(polish(&p, &out) == (perturb ? 0 : 1), g,
+            side == 0 ? "a multiplier wrong by exactly dual_tol at an upper side"
+                      : "a multiplier wrong by exactly dual_tol at a lower side");
+      outcome_free(&out);
+    }
+    /* A polished point that violates x <= 1 by exactly primal_tol: the
+     * unconstrained minimiser 1 + t, the bound left out. */
+    f1[0] = -(1 + t);
+    lo1[0] = -5;
+    up1[0] = 1;
+    problem_of(&p, 1, 1, H1, f1, NULL, lo1, up1, sense1);
+    p.settings.primal_tol = t;
+    outcome_alloc(&out, 1, 1);
+    out.polished = 0;
+    out.x[0] = 1;
+    out.lam[0] = 0;
+    out.active[0] = out.lower[0] = 0;
+    check(polish(&p, &out) == 1 && out.x[0] == want(1 + t), g,
+          "a violation of exactly primal_tol");
+    outcome_free(&out);
+    /* A pivot of exactly 1e-12 times the first is none. */
+    problem_of(&p, 2, 2, H4, f4, NULL, lo4, up4, sense4);
+    outcome_alloc(&out, 2, 2);
+    out.polished = 0;
+    out.x[0] = 0.5;
+    out.x[1] = 0;
+    out.lam[0] = out.lam[1] = 0;
+    out.active[0] = out.active[1] = 0;
+    out.lower[0] = out.lower[1] = 0;
+    check(polish(&p, &out) == 1 && out.x[0] == 1 && out.x[1] == want(0), g,
+          "a pivot of exactly 1e-12 times the first is none");
+    outcome_free(&out);
+  }
+
+  /* A lower bound: c = (-2, 0) and x1 >= -1 left out of the working set.
+   * The polished (-2, 0) violates it by 1, where DAQP's point met it. */
+  {
+    double H[4] = {1, 0, 0, 1}, f[2] = {2, 0}, lo[2] = {-1, -5}, up[2] = {5, 5};
+    int sense[2] = {0, 0};
+    problem_of(&p, 2, 2, H, f, NULL, lo, up, sense);
+    outcome_alloc(&out, 2, 2);
+    out.polished = 0;
+    out.x[0] = -1;
+    out.x[1] = 0;
+    out.lam[0] = out.lam[1] = 0;
+    out.active[0] = out.active[1] = 0;
+    out.lower[0] = out.lower[1] = 0;
+    check(polish(&p, &out) == (perturb ? 1 : 0) && out.x[0] == -1, g,
+          "a polished point that violates a lower bound DAQP's met is refused");
+    outcome_free(&out);
+  }
+
+  /* The primal half of the residual: the LP of the refusal above, from a
+   * point off its row by 2 (x = (0.5, 2.5)). DAQP's residual is the row's,
+   * 2/3; polish meets the row and leaves stationarity at 1/2, less: kept,
+   * on the row. */
+  {
+    double f[2] = {-1, -2}, A[2] = {1, 1}, lo[3] = {-5, -5, -DAQP_INF},
+           up[3] = {5, 5, 1};
+    int sense[3] = {0, 0, 0};
+    problem_of(&p, 2, 3, NULL, f, A, lo, up, sense);
+    outcome_alloc(&out, 2, 3);
+    out.polished = 0;
+    out.x[0] = 0.5;
+    out.x[1] = 2.5;
+    out.lam[0] = out.lam[1] = 0;
+    out.lam[2] = 1.5;
+    out.active[0] = out.active[1] = 0;
+    out.active[2] = 1;
+    out.lower[0] = out.lower[1] = out.lower[2] = 0;
+    check(polish(&p, &out) == 1 &&
+              fabs(out.x[0] + out.x[1] - want(1)) <= 1e-15,
+          g, "a row's residual larger than the stationarity polish leaves: kept");
+    outcome_free(&out);
+  }
+
   printf("%s %s: %d generated outcomes polished to their known optima;"
          " singular H, rows, and each refusal\n",
          verdict(start), g, count);
