@@ -330,6 +330,37 @@ quadprog's `iact[1:0]` gives (D16). `solution` is unnamed, as quadprog's
 is (D22). On an infeasible problem it raises `zuqp_infeasible`, as
 `quadprog` stops.
 
+Decided 2026-12-27 (Stage 3), where the paragraph above was silent;
+each was measured against quadprog 1.5.8:
+
+- The equalities' `Lagrangian` stays `abs()`: quadprog's own sign for an
+  equality is arbitrary, opposite to `-duals` on 590 of 1,000 random
+  problems with equalities and equal to it on the rest, so no sign zuqp
+  could give would match it.
+- `iact` is `NA_integer_` when `Amat` has no columns, as quadprog's
+  `iact[1:0]` of a zero-length vector gives; `0L` needs `q >= 1`.
+- `bvec` may be left out, and is then zeros, as in `solve.QP()`.
+- `unconstrained.solution` is `solve(Dmat, dvec)` through R's `chol()`,
+  as quadprog forms it from its own Cholesky factor, and `NA` when
+  `Dmat` is not positive definite.
+- Any status other than `infeasible` that is not a `success` (D18)
+  raises an error of the root class `zuqp_error` alone, naming the
+  status: `unbounded` for a semidefinite `Dmat`, or an iteration limit.
+  quadprog's list has no status field, so returning it would pass a
+  non-solution off as one, and §10's classes have none for it.
+- Deliberate differences, documented on the help page and tested as
+  differences: an asymmetric `Dmat` is refused (§8), where quadprog
+  reads only its upper triangle; logical and character data and a
+  fractional or logical `meq` are refused, where quadprog converts them;
+  a `bvec` of `-Inf` bounds nothing, where quadprog refuses it; a
+  positive semidefinite `Dmat` is solved, and an indefinite one raises
+  `zuqp_setup_error`, where quadprog refuses both as not positive
+  definite. There is no `factorized` argument (the signature above), so
+  a call that passes `factorized = TRUE` is R's "unused argument" error,
+  never a solve of `R^-1` as if it were `D`.
+- The dimension limits of §11 apply, checked on `Amat`'s dimensions
+  before it is transposed or made dense.
+
 ## 6. Problem mapping
 
 | User input | DAQP |
@@ -567,7 +598,9 @@ to match `quadprog`), `zuqp_setup_error` (DAQP's setup or update
 returned a negative flag other than −1: `OVERDETERMINED_INITIAL` from
 `setup_daqp_bnb()` or `daqp_update_ldp()`, `NONCONVEX` from the
 factorisation with `eps_prox = 0`; the message carries the status
-name), and `zuqp_internal_error`. At v0.12.1 setup and update return −1
+name), and `zuqp_internal_error`. Decided 2026-12-27 (Stage 3):
+`qp_solve_quadprog()` raises a plain `zuqp_error`, naming the status,
+for an outcome that is neither a solution nor `infeasible` (§5). At v0.12.1 setup and update return −1
 for `0·x = 1` and inconsistent equalities; that is the `infeasible`
 status, not a `zuqp_setup_error` (D19). Solve outcomes are statuses,
 not conditions (§5).

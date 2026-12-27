@@ -69,12 +69,18 @@ bad$success
 list, so moving code over is a rename. Constraints are the columns of
 `Amat`, the first `meq` of them equalities.
 
-```{r}
+```{r, eval = TRUE}
 qp <- qp_solve_quadprog(Sigma, mu,
                         Amat = cbind(1, diag(3), -diag(3)),
                         bvec = c(1, rep(0, 3), rep(-0.6, 3)), meq = 1)
 qp$solution
+qp$iact
 ```
+
+It is the problem `qp_solve()` solved above, so the solutions agree.
+Two fields differ from quadprog's by design: `iact` lists the active
+constraints in ascending order, and `iterations` has `NA` where quadprog
+counts the constraints it dropped.
 
 ## Repeated solves start warm
 
