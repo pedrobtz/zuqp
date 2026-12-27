@@ -34,6 +34,26 @@
   in ascending order, `NA` as the second `iterations`, no `factorized`,
   and a semidefinite `Dmat` solved.
 
+- [`qp_model()`](https://pedrobtz.github.io/zuqp/reference/qp_model.md),
+  [`qp_update()`](https://pedrobtz.github.io/zuqp/reference/qp_update.md)
+  and
+  [`qp_solve_model()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_model.md)
+  solve a sequence of nearby problems warm
+  ([\#9](https://github.com/pedrobtz/zuqp/issues/9)). A model keeps
+  DAQP’s workspace, and each solve starts from the working set the last
+  one left, also after `infeasible` and an iteration limit.
+  [`qp_update()`](https://pedrobtz.github.io/zuqp/reference/qp_update.md)
+  changes `f`, the bounds, the sides of the rows, `H` or `A` in place
+  and returns the model invisibly; copies of a model share it. A model
+  keeps its dimensions and its equalities for its life, and one made
+  with `H = NULL` takes no `H`; an update that would change them is
+  refused with the model left as it was. A model made with `f = NULL`
+  takes later updates of `f`, which DAQP alone would ignore (zuqp#20),
+  and an update DAQP refuses is formed again before each solve, so the
+  solve reports on the updated problem. A model restored by
+  [`readRDS()`](https://rdrr.io/r/base/readRDS.html) is an error of
+  class `zuqp_invalid_model`.
+
 - Invalid input is an error of class `zuqp_invalid_argument`, and a
   setup DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables

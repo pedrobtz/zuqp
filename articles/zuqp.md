@@ -83,7 +83,8 @@ by design: `iact` lists the active constraints in ascending order, and
 
 ## Repeated solves start warm
 
-A model keeps DAQP’s workspace between solves, so after `qp_update()`
+A model keeps DAQP’s workspace between solves, so after
+[`qp_update()`](https://pedrobtz.github.io/zuqp/reference/qp_update.md)
 changes `f` or a bound the next solve starts from the last active set.
 This is the case zuqp is built to make fast.
 
@@ -95,7 +96,21 @@ for (shift in c(0, 0.01, 0.02)) {
   qp_update(m, f = -(mu + shift * c(1, 0, -1)))
   print(qp_solve_model(m)$x)
 }
+#> [1] 0.1453267 0.3822188 0.4724544
+#> [1] 0.2916033 0.3290274 0.3793693
+#> [1] 0.4378799 0.2758359 0.2862842
+m
+#> <zuqp_model> 3 variables, 1 row of A
+#>   equalities  1
+#>   solves      3, the last optimal
 ```
+
+[`qp_update()`](https://pedrobtz.github.io/zuqp/reference/qp_update.md)
+changes the model in place, and every copy of `m` sees the change. A
+model saved with [`saveRDS()`](https://rdrr.io/r/base/readRDS.html) does
+not keep its workspace: rebuild it with
+[`qp_model()`](https://pedrobtz.github.io/zuqp/reference/qp_model.md)
+after reading it back.
 
 ## Where next
 

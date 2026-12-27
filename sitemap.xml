@@ -7,11 +7,15 @@
 <url><loc>https://pedrobtz.github.io/zuqp/authors.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/index.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/news/index.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zuqp/reference/format.zuqp_model.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/format.zuqp_result.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/index.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zuqp/reference/qp_model.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/qp_settings.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/qp_solve.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zuqp/reference/qp_solve_model.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/qp_solve_quadprog.html</loc></url>
+<url><loc>https://pedrobtz.github.io/zuqp/reference/qp_update.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/zuqp-package.html</loc></url>
 <url><loc>https://pedrobtz.github.io/zuqp/reference/zuqp_info.html</loc></url>
 </urlset>

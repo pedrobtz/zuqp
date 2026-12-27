@@ -132,16 +132,27 @@ constraints it dropped.</p>
 <h2 id="repeated-solves-start-warm">Repeated solves start warm<a class="anchor" aria-label="anchor" href="#repeated-solves-start-warm"></a>
 </h2>
 <p>A model keeps DAQP’s workspace between solves, so after
-<code>qp_update()</code> changes <code>f</code> or a bound the next
+<code><a href="../reference/qp_update.html">qp_update()</a></code> changes <code>f</code> or a bound the next
 solve starts from the last active set. This is the case zuqp is built to
 make fast.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">m</span> <span class="op">&lt;-</span> <span class="fu">qp_model</span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
+<code class="sourceCode R"><span><span class="va">m</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/qp_model.html">qp_model</a></span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>              lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">3</span><span class="op">)</span>, upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0.6</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="kw">for</span> <span class="op">(</span><span class="va">shift</span> <span class="kw">in</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.01</span>, <span class="fl">0.02</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
-<span>  <span class="fu">qp_update</span><span class="op">(</span><span class="va">m</span>, f <span class="op">=</span> <span class="op">-</span><span class="op">(</span><span class="va">mu</span> <span class="op">+</span> <span class="va">shift</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="op">-</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">qp_solve_model</span><span class="op">(</span><span class="va">m</span><span class="op">)</span><span class="op">$</span><span class="va">x</span><span class="op">)</span></span>
-<span><span class="op">}</span></span></code></pre></div>
+<span>  <span class="fu"><a href="../reference/qp_update.html">qp_update</a></span><span class="op">(</span><span class="va">m</span>, f <span class="op">=</span> <span class="op">-</span><span class="op">(</span><span class="va">mu</span> <span class="op">+</span> <span class="va">shift</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="op">-</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="../reference/qp_solve_model.html">qp_solve_model</a></span><span class="op">(</span><span class="va">m</span><span class="op">)</span><span class="op">$</span><span class="va">x</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="co">#&gt; [1] 0.1453267 0.3822188 0.4724544</span></span>
+<span><span class="co">#&gt; [1] 0.2916033 0.3290274 0.3793693</span></span>
+<span><span class="co">#&gt; [1] 0.4378799 0.2758359 0.2862842</span></span>
+<span><span class="va">m</span></span>
+<span><span class="co">#&gt; &lt;zuqp_model&gt; 3 variables, 1 row of A</span></span>
+<span><span class="co">#&gt;   equalities  1</span></span>
+<span><span class="co">#&gt;   solves      3, the last optimal</span></span></code></pre></div>
+<p><code><a href="../reference/qp_update.html">qp_update()</a></code> changes the model in place, and every copy
+of <code>m</code> sees the change. A model saved with
+<code><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">saveRDS()</a></code> does not keep its workspace: rebuild it with
+<code><a href="../reference/qp_model.html">qp_model()</a></code> after reading it back.</p>
 </div>
 <div class="section level2">
 <h2 id="where-next">Where next<a class="anchor" aria-label="anchor" href="#where-next"></a>
