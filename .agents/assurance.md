@@ -24,7 +24,9 @@ columns as they are.
   workspace rows on 2026-12-27. Stage 5 (#10) filled the semidefinite,
   LP and binary-constraint rows and the binary count and `time_limit`
   limits on 2026-12-27. Stage 6 (#11) filled the standard QP test set
-  row and added the edge cases on 2026-12-27.
+  row and added the edge cases on 2026-12-27. The fix for #31 (D23)
+  added the small-costs row and the scaling and KKT-check limits on
+  2026-12-27.
 
 ## Kinds
 
@@ -75,6 +77,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | binary constraints | enumeration of every assignment of the binaries, each leaf solved by `solve.QP()`, by vertex enumeration for an LP, or by `qp_solve()` with its KKT residuals checked for a singular `H`, on random MIQPs, binary rows and MILPs; the knapsack P01's published optimum and every subset of its items; a model after updates of the sides against enumeration and the cold solve; the `{0, 1}` default against the same problem with the bounds written; DAQP's sense read back for the mapping; made-up outcomes for D16, D18 and the binary snap | `test-binary.R`; `test-mapping.R`; `helper-binary.R` (`enumerate_binaries()`, `random_miqp()`, `binary_diff()`, tested in `test-helpers.R`) |
 | standard QP test set | Maros–Mészáros: `00README.QP`'s OPT column to 1e-6 × max(1, abs(OPT)), 0 for HS268 and S268, with the scaled KKT residuals of every solution. CRAN tier: 26 CUTE-origin problems decoded from their SIF files, plus QPTEST. The decoder's model is checked against CUTEst's values at a second point and the README's dimensions, and clarabel must reach OPT before the fixture is written. CI tier: the 72 dense problems of qpbenchmark, converted in the job, with an expected-failure list whose entries must keep failing | `test-maros-meszaros.R`, `helper-maros-meszaros.R` (`mm_diff()` and `under_gctorture()`, tested in `test-helpers.R`); `maros-meszaros.yaml` (`tools/maros-meszaros/ci-tier.R`); `tools/maros-meszaros/make-fixture` |
 | edge cases (design §14) | analytic answers (vertices, clamped minimisers, KKT systems solved by base R, subsets of a knapsack weighed), `solve.QP()` on the same problems, and enumeration of the binaries | `test-edge.R` |
+| small costs (D23, zuqp#31) | Klee–Minty cubes (n = 3, 5, 7) and Chvátal's example at scales 1 to 1e-300, against optima, signed duals and values worked out by hand, with KKT residuals in the problem's own units; the suite's LPs at `2^-k` times unit costs against the unit-cost solve, to the bit; LPs with a planted unique optimum (the expert's sweep, cut); a model updated to small costs with another optimum, by hand; the knapsack against enumeration of its subsets, with `fval_bound` and `abs_subopt`; polish at small scale; a semidefinite QP the check flags, and made-up outcomes of a known `rho` | `test-small-costs.R`; `helper-small-costs.R` (`klee_minty()`, `chvatal()`, `wyndor()`, `planted_lp()`, `small_cost_diff()`, tested in `test-helpers.R`) |
 <!-- markdownlint-enable MD013 -->
 
 ## Objects
@@ -108,4 +111,6 @@ One row per limit the package enforces. "Straddled by" is the test of
 | `time_limit` | seconds, `0` meaning none; read every 32 iterations, and every 32 nodes in a branch and bound | `test-limits.R`: time_limit stops a branch and bound with its incumbent (`feasible`) and without one (`time_limit`), each at node 32 of a longer tree; `test-status.R`: time_limit stops a solve |
 | `iter_limit` in a branch and bound | iterations per relaxation, not of the tree | `test-limits.R`: iter_limit bounds each relaxation (3 solves a tree of 11 iterations, 2 stops its root) |
 | polish's tolerances | a multiplier's sign, `1e-9` times the gradient's scale; a pivot, `1e-12` of the first, each at the limit and `1e-6` of it either side | `test-semidefinite.R`: polish's sign and rank tolerances hold at their limits |
+| cost scaling (D23) | `max(abs(f))` of an LP, scaled below 1 (`1 - 2^-53` scaled, 1 and `1 + 2^-52` not, a QP never); the exponent, at most 1023 (`2^-1022`, `2^-1023` to [1, 2), `2^-1024` and `2^-1074` capped) | `test-small-costs.R`: an LP's costs are scaled when they are all below 1, and only then; an LP with no costs, and one with subnormal costs, are handled |
+| KKT check (D23) | `rho`, relative stationarity, `1e-4` (`1e-4`, and a part in `1e6` either side), only for flag 1 with `n_prox > 0` and no binaries | `test-small-costs.R`: the check's threshold is 1e-4, relative to the problem's terms |
 <!-- markdownlint-enable MD013 -->

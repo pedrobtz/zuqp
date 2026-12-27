@@ -96,7 +96,11 @@ To be written as stages land; see design §4. So far:
   snap (the binaries' too, after a branch and bound), `duals` and
   `active`, and the polish when asked. `zqp_polish.c` is the polish
   (design §8, D20), plain C that calls neither R nor DAQP, given work
-  arrays `zqp_result.c` takes from `R_alloc()`. `zqp.h` is the plain-C
+  arrays `zqp_result.c` takes from `R_alloc()`. `zqp_scale.c` is D23
+  (design §8, zuqp#31), plain C too: `zqp_pack.c` and a model's update
+  of `f` scale an LP's small costs by a power of two, and `zqp_result.c`
+  undoes it for the duals and the objective, then checks an optimum of
+  the proximal path against the KKT conditions. `zqp.h` is the plain-C
   struct between them, `zqp_r.h` the declarations of the files that use
   R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
@@ -177,6 +181,11 @@ These are fixed by the design before any code exists.
 - **R validates whatever C reads** (the shared correctness rules): a new
   argument is checked in `zqp_prepare()` and its type and length again
   in `zqp_pack.c`. DAQP's `int` sizes cap `n` at 46339 (zuqp#26).
+- **`p->f` is what DAQP solves, not the caller's costs** (D23): for a
+  scaled LP it is `f * 2^f_exp`, and `settings.fval_bound` and
+  `abs_subopt` are scaled with it. Anything reported in the caller's
+  units (`duals`, `value`) undoes the scaling. Anything in DAQP's units
+  (polish, the snap, the KKT check) reads `p` as it is.
 
 ## Testing
 
@@ -222,8 +231,12 @@ compares a solve with its reference (`mm_diff()`) and detects gctorture
 it). Under gctorture, `test-maros-meszaros.R` solves only the seven
 problems of `mm_floor`; the full set cost 2.6 s more at step 500 locally.
 `test-edge.R` holds design §14's edge cases, each against an analytic
-answer or `solve.QP()`. Test files define nothing at file scope:
-`devtools::test(shuffle = TRUE)` runs their top level out of order.
+answer or `solve.QP()`. `helper-small-costs.R` holds the LPs with known
+optima at small scale (Klee and Minty's cubes, Chvátal's example, Wyndor
+Glass, planted optima) and `small_cost_diff()`, which compares in the
+problem's own units, for `test-small-costs.R` (D23). Test files define
+nothing at file scope: `devtools::test(shuffle = TRUE)` runs their top
+level out of order.
 
 ## Continuous integration
 

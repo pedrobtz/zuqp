@@ -9,7 +9,8 @@ RFC is now a pointer here.
   decision in section 16 stays the maintainer's until a stage records it.
   Revised 2026-10-13 against the DAQP source (see section 21), and
   2026-12-26 with the decisions D16 to D22 on open questions 2 to 8 (see
-  section 22).
+  section 22). D23, on small costs (zuqp#31), was added 2026-12-27
+  (section 8).
 - **Date:** 2026-10-09; revised 2026-10-13 and 2026-12-26.
 - **Package:** `zuqp` (repository skeleton created; neither `zuqp` nor
   `daqp` was in CRAN's package index on 2026-10-13). Vendors DAQP.
@@ -275,13 +276,13 @@ without it is refused, as one without a DAQP field is.
 | `x` | solution: double of length `n`, `NA` when there is no solution; named from `colnames(H)`, else `names(f)` (D22); exactly on every bound in the final working set (D20) |
 | `value` | objective at `x`: double of length 1 |
 | `status` | one of the statuses in the table below: a string, never `NA` |
-| `success` | logical, never `NA`: `TRUE` for `optimal` and `soft_optimal`, and for `optimal_inexact` only on a problem with binary constraints; `FALSE` otherwise (D18) |
-| `duals` | DAQP's signed multipliers, bounds first then rows (D16): negative when the lower side is active, positive for the upper side, either sign for an equality, so that `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]` is zero; `NA` when `success` is `FALSE` and after branch and bound |
+| `success` | logical, never `NA`: `TRUE` for `optimal` and `soft_optimal`, and for `optimal_inexact` only on a problem with binary constraints; `FALSE` otherwise (D18), and so for an optimum that fails zuqp's KKT check (D23) |
+| `duals` | DAQP's signed multipliers, bounds first then rows (D16): negative when the lower side is active, positive for the upper side, either sign for an equality, so that `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]` is zero; `NA` when `success` is `FALSE` and after branch and bound; in the caller's units when D23 scaled the costs |
 | `active` | logical, DAQP's final working set (D16): an equality the unconstrained solution already meets is active with dual 0; `NA` when `duals` is |
 | `regularised` | `TRUE` if DAQP used proximal-point iterations (`n_prox > 0`, read from the eliminated problem when elimination ran, D19) |
 | `iterations`, `nodes` | DAQP's counters; without binary constraints `nodes` counts proximal iterations (D19) |
 | `solve_time`, `setup_time` | seconds, from DAQP's timer |
-| `code` | DAQP's raw exit flag |
+| `code` | DAQP's raw exit flag, 1 when D23's check makes the status `optimal_inexact` |
 
 Decided 2026-12-27 (Stage 2): a positive `code` has a point, so `x` is
 `NA` exactly when `code <= 0`; `value` is zuqp's `½ x'Hx + f'x` at the
@@ -293,7 +294,10 @@ qpsolvers, ROI, JuMP and zuprima count: an inexact result without
 binary constraints is a point DAQP found out of tolerance with nothing
 bounding the violation, whereas with binary constraints and a singular
 `H` flag 4 is routine and within 1.6e-8 of the optimum in the expert's
-probes (D18, §17 question 4).
+probes (D18, §17 question 4). Decided 2026-12-27 (D23): flag 1 counts
+only when the result passes zuqp's KKT check, where §8 applies it. A
+result that fails is `optimal_inexact` without binaries, so D18's rule
+gives `success = FALSE` without a new case.
 
 Statuses, one per exit flag in `include/constants.h` at v0.12.1 (D19):
 
@@ -303,7 +307,7 @@ Statuses, one per exit flag in `include/constants.h` at v0.12.1 (D19):
 | 4 | `OPTIMAL_INEXACT` | `optimal_inexact` (without binaries: a constraint is violated by more than `primal_tol` after cycling; with binaries and a singular `H`: the regularisation can make the incumbent suboptimal by more than the pruning tolerances) |
 | 3 | `CONSTRAINED_POINT` | `constrained_point` (reserved; a hierarchical QP stopped early, cannot occur in 0.1.0) |
 | 2 | `SOFT_OPTIMAL` | `soft_optimal` (reserved; needs soft constraints) |
-| 1 | `OPTIMAL` | `optimal` |
+| 1 | `OPTIMAL` | `optimal`; `optimal_inexact` when the optimum of a proximal solve without binaries fails zuqp's KKT check (D23, §8), with `x`, no duals and `success = FALSE` |
 | −1 | `INFEASIBLE` | `infeasible`, from a solve or from setup and update (`0·x = 1`, inconsistent equalities, inconsistent duplicate equalities) |
 | −2 | `CYCLE` | `cycling` |
 | −3 | `UNBOUNDED` | `unbounded` |
@@ -597,7 +601,89 @@ for (t in seq_len(T)) {
   polish = TRUE)`. Measured 2026-12-27 (Stage 5): on an LP the same test
   stops at a point that is not optimal once the costs are near `1e-6`,
   and at the first proximal step below `1e-7`, with exit flag 1
-  (zuqp#31); polish cannot help, as the working set is wrong.
+  (zuqp#31); polish cannot help, as the working set is wrong. D23, the
+  next entry, is the remedy.
+- Small costs (D23, zuqp#31). Decided 2026-12-27 by the maintainer, from
+  the expert recommendation. DAQP stops its proximal iterations at
+  `max|x - x_old| <= eta * eps` for an LP (`daqp_prox.c:211`). The
+  automatic `eta` is scaled up for large costs but never down (lines 89
+  to 101, `constants.h:27-28`), and a step moves `x` by about
+  `eps * |f|`. So an LP with small costs is "optimal" at a point that is
+  not. The expert's C sweep found 4,066 of 9,900 such solves at the
+  defaults, from `max|f|` near 9.5e-3 down. It is reported upstream as
+  darnstrom/daqp#313, and DAQP stays unpatched (D19). There are two
+  remedies, both in `src/zqp_scale.c`.
+  - **Scaling.** When `H` is `NULL` and `0 < max|f| < 1`, DAQP is given
+    `f * 2^k`, where `k` puts `max|f| * 2^k` in [1, 2), from `frexp()`.
+    `k` is at most 1023, since `2^1023` is the largest power of two a
+    double holds. A power of two loses no bit, so `x` is unchanged.
+    - The snap and polish see the scaled problem. Polish's tolerance has
+      a floor of 1 (`zqp_polish.c:71`), which is absolute.
+    - The duals come back divided by `2^k`, and `fval_bound` and
+      `abs_subopt` are multiplied by it, so every number reported or set
+      is in the caller's units. `rel_subopt` is relative and stays as it
+      is. `value` is computed from the caller's `f`.
+    - Costs with `max|f| >= 1`, and `f = 0`, are untouched, to the bit.
+    - A model scales again on each update of `f`, and its exponent and
+      settings follow. A power of two does not move the optimal working
+      set, so warm starts stand.
+    - A branch and bound with `H = NULL` is scaled too, with its
+      `fval_bound` and `abs_subopt`. The knapsack reaches 309 in 43
+      nodes at every scale tested, down to 1e-300.
+    - A subnormal `max|f|` below `2^-1023` is scaled only to below 1:
+      `2^-1074` becomes `2^-51`. DAQP's test then stops short again,
+      and the check below catches it.
+    - `qp_solve_quadprog()` reaches neither remedy. It factors `Dmat`,
+      so `H` is positive definite, and it uses the default settings, so
+      there are no proximal iterations.
+  - **The check.** When DAQP returns flag 1 from proximal iterations
+    (`n_prox > 0`) without binary constraints, zuqp computes `rho`. It
+    is the largest entry of `H x + f + lam_b + A' lam_r` over the
+    largest term it sums: every `|H_ij x_j|`, `|f_j|`, `|lam_j|` and
+    `|A_ij lam_i|`. It is 0 when every term is 0, and a non-finite
+    entry fails.
+    - `rho` is taken after the snap and polish, on the problem DAQP
+      solved. It is scale-free, so scaling does not change it.
+    - Above `1e-4` the status is `optimal_inexact`, `code` stays 1,
+      and `success` is `FALSE` (D18). `x` is reported, and `duals` and
+      `active` are `NA` (D16).
+    - DAQP zeroes a wrong-signed multiplier (D16), so a wrong working
+      set shows as stationarity. No separate sign test is needed.
+    - The scale counts each term of `H x`, not the row sums. TAME, in
+      the CRAN tier, has `x` in `H`'s null space, where `H x` is
+      rounding noise. Row sums put its `rho` at 1.0, and a mutant that
+      uses them fails `test-maros-meszaros.R`.
+    - A branch and bound is not checked. Its multipliers are the last
+      node's (D16), and a mutant that checks them fails `test-binary.R`.
+      A singular `H` with binaries and small costs is therefore still
+      wrong (zuqp#35).
+  - **The threshold, 1e-4,** measured 2026-12-27.
+    - DAQP's absolute test bounds the stationarity error near
+      `eta = 1e-6`. So `rho > 1e-4` needs the largest term below about
+      1e-2, and a problem of order 1 cannot be flagged.
+    - Correct results: the suite's largest `rho` is 3.51e-5, on
+      `test-semidefinite.R`'s unpolished split-form inner cases at scale
+      1e-3. The CRAN tier's is 2.1e-10. The CI tier's 48 proximal solves
+      reach 4.6e-7; on macOS arm64, 70 of its 72 pass with the 2
+      expected failures (QCAPRI, QFORPLAN) and no other. The sweep
+      below, with scaling, reaches 6.5e-13 over its 9,900 solves.
+    - Wrong results: an R port of the expert's sweep, 300 LPs with a
+      planted unique optimum at 33 scales, has 4,180 wrong `x` without
+      scaling. All have `rho >= 1.36e-4`. With `H = diag(s, 0, ...)`,
+      4,076 solves miss clarabel's objective by more than 1e-6. Their
+      `rho` is at least 9.23e-5, and 4,075 are flagged; the one missed
+      is off by 1.02e-6. With `H = diag(1, 0, ...)`, all 71 wrong ones
+      are flagged (`rho >= 2.64e-4`). A threshold of 1e-3 would miss
+      some of them, down to 8.63e-4.
+    - Flagged though the objective is right: 568 and 63 of those QP
+      solves, at scales of 5.6e-3 and below. Their duals do not certify
+      the point, so they lose success. That is what is known about them.
+    - Not flagged: the unpolished inner cases at 1e-3, whose `beta` is
+      up to 1.1e-5 off and which D20 documents as inexact. A threshold
+      of 1e-5 would flag them.
+  - **Withdrawn:** #31 suggested `qp_settings(eta_prox = 1e-12)`. It
+    fails with costs of 1e-12, and on the n = 7 cube at scale 100 it
+    stops at the iteration limit.
 - An unbounded LP returns `unbounded`. Measured 2026-12-27 (Stage 5):
   after three iterations, not one, on `min -x1` s.t. `x1 - x2 <= 1`,
   `x >= 0`, with `x` `NA`.
@@ -788,6 +874,11 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   proximal path `iter_limit` counts the inner iterations of every
   proximal step, so the smallest limit that solves is not monotone (the
   knapsack's root solved at 11 and 13 but not at 12 or 14).
+- Small costs (D23, §8): an LP's costs are scaled when `max|f|` is
+  below 1, by `2^k` with `k` at most 1023; the KKT check flags `rho`
+  above `1e-4`. `test-small-costs.R` straddles both: `max|f|` at
+  `1 - 2^-53`, 1 and `1 + 2^-52`, at `2^-1022`, `2^-1023` and `2^-1024`,
+  and `rho` at `1e-4` and a part in a million either side.
 - Binary constraints: `length(binary) + length(binary_rows)` at most
   `n` (D17). Decided 2026-12-27 (Stage 5): the count is of bounds and
   rows named, equal-sided ones included (§6), checked in R as a
@@ -917,6 +1008,14 @@ an R error cannot leave DAQP memory behind.
   the split form, against a port of its brute-force oracle (MIT, the
   same author), with LPs of published optimum and QPs built from their
   KKT conditions.
+- **Small costs** (D23, `test-small-costs.R`): Klee and Minty's cubes
+  and Chvátal's example at scales from 1 to 1e-300, against their
+  optima, duals and values worked out by hand. The suite's LPs at
+  `2^-k` times unit costs, the same bits as at unit costs. A cut of the
+  planted-optimum sweep. A model updated to small costs with another
+  optimum. The knapsack against enumeration, with its pruning settings.
+  Polish at small scale. The check, on a semidefinite QP and on made-up
+  outcomes. `f = 0` and subnormal costs.
 - **Mapping tests**: duals' signs and order against the stationarity
   identity of §5, `active` as the final working set, `NA` duals and
   `active` when `success` is `FALSE` and after branch and bound (D16),
@@ -999,6 +1098,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s.
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
 | D22 | Inputs and the model object (question 8) | the input rules of §6, the model-object rules of §7, `zuqp_invalid_model`, `zuqp_warning`, the shared fields' types (§5, §10) |
+| D23 | Small costs (zuqp#31) | an LP whose costs are all below 1 in size is solved with `f` scaled by a power of two, its duals and pruning settings in the caller's units; an optimum of the proximal path without binaries that fails a relative KKT check at `1e-4` is `optimal_inexact` (§5, §8) |
 
 D16 to D22 were decided on 2026-12-26 by the maintainer, from the
 expert recommendation: each takes the recommendation recorded under its
@@ -1061,6 +1161,15 @@ Reasons where they are not in the section cited:
   §17 question 8): `solve.QP()` accepts `nearPD()`'s `Matrix` result, so
   a drop-in must too; DAQP crashes on an `H` update of an LP model, and a
   restored external pointer is null.
+- D23 (2026-12-27; maintainer, from the expert recommendation on
+  zuqp#31; evidence §8). DAQP's absolute stop test made a third of the
+  expert's sweep "optimal" at the wrong point. A power of two is the one
+  scaling that changes no bit of the solution. The check covers what
+  scaling cannot reach: a semidefinite `H` with small costs in its null
+  space, and subnormal costs. Both remedies stay outside DAQP (D19).
+  `eta_prox = 1e-12`, the workaround #31 suggested, was withdrawn: it
+  fails at smaller costs and stops at the iteration limit on larger
+  ones.
 
 ## 17. Open questions
 

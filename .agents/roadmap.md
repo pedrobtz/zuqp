@@ -636,7 +636,7 @@ dated in design §14 and §15. Deviations, each dated 2026-12-27:
 - **No case in the stage hits #31.** All 72 CI-tier problems were
   checked, LP-like ones with small costs such as QPCBLEND among them,
   and so was every edge case. #31's remedy comes in a separate pull
-  request.
+  request (see "Outside the stages").
 - **The gctorture floor.** Under gctorture, `test-maros-meszaros.R`
   solves 7 of the 27 problems. Locally, at step 500, the full set cost
   2.6 s more. `test-maros-meszaros.R` takes 3.4 s and `test-edge.R`
@@ -763,6 +763,15 @@ of [v0.1.0](https://github.com/pedrobtz/zuqp/issues/4).
   release commit.
 
 **Design.** [§19](design.md#19-acceptance-criteria-for-v010).
+
+## Outside the stages
+
+- **Small costs (#31, D23).** 2026-12-27, in a pull request of its own
+  after Stage 6. An LP whose costs are all below 1 in size is solved
+  scaled by a power of two, and an optimum of the proximal path is
+  checked against the KKT conditions. `test-small-costs.R` carries its
+  tests; design §8 has the threshold and its evidence. A singular `H`
+  with binaries and small costs is not covered (#35).
 
 ## After 0.1.0
 
