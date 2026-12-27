@@ -535,7 +535,8 @@ Deviations, each dated 2026-12-27:
   warm against cold; QPs with a singular `H` built from their KKT
   conditions; the binaries snapped to their sides after a branch and
   bound, at `primal_tol` and past it; the pruning tolerances against
-  the knapsack's optimum; and `binary` and `binary_rows` refused as
+  the knapsack's optimum; polish's sign and rank tolerances at their
+  limits and either side; and `binary` and `binary_rows` refused as
   indices, on every kind of bad value.
 - Under gctorture the new tests collect what differs and assert once,
   as an expectation costs 0.2 to 0.4 s at step 500, and the settings
