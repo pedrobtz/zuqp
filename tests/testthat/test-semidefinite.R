@@ -141,7 +141,9 @@ test_that("LPs reach their published optima", {
   # first example, x = (2, 0, 1) and 13; Klee and Minty's cube for n = 3,
   # x = (0, 0, 125) and 125; and a minimum by hand, x1 + x2 s.t.
   # x1 + 2 x2 >= 4, 3 x1 + x2 >= 6, at their crossing (8/5, 6/5), 14/5.
-  # Polish, with no H, solves each vertex's working set too, and keeps it.
+  # Polish, with no H, solves each vertex's working set too. DAQP's vertex is
+  # already exact to rounding, so which of the two points is kept turns on
+  # the last bit, which differs between platforms; either is the optimum.
   lps <- list(
     list(
       p = qp_problem(
@@ -207,13 +209,33 @@ test_that("LPs reach their published optima", {
       if (rel_err(res$value, lp$value) > 1e-9) "value",
       if (rel_err(vert$x, lp$x) > 1e-9) "vertices",
       if (!identical(pol$status, "optimal")) paste("polish", pol$status),
-      if (!isTRUE(attr(pol, "daqp")$polished)) "not polished",
       kkt_diff(lp$p, pol),
       if (rel_err(pol$x, lp$x) > 1e-9) "polished x"
     )
     if (length(d)) bad <- c(bad, sprintf("LP %d: %s", i, toString(d)))
   }
-  expect_identical(bad, character())
+  # A made-up outcome of DAQP's a little off Wyndor Glass's vertex, with the
+  # right working set (rows 2 and 3 at their upper sides, multipliers 1.5
+  # and 1 by hand), has one answer: polish's, the vertex.
+  made <- made_up_result(
+    lps[[1]]$p,
+    1L,
+    x = c(2, 6) + 1e-7,
+    lam = c(0, 0, 0, 1.5 + 1e-7, 1 + 1e-7),
+    active = c(FALSE, FALSE, FALSE, TRUE, TRUE),
+    lower = rep(FALSE, 5),
+    n_prox = 2L,
+    settings = qp_settings(polish = TRUE)
+  )
+  expect_identical(
+    list(
+      bad = bad,
+      polished = attr(made, "daqp")$polished,
+      vertex = rel_err(made$x, c(2, 6)) <= 1e-12,
+      duals = rel_err(made$duals, c(0, 0, 0, 1.5, 1)) <= 1e-12
+    ),
+    list(bad = character(), polished = TRUE, vertex = TRUE, duals = TRUE)
+  )
 })
 
 test_that("random bounded LPs reach their best vertex", {

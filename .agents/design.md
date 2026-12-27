@@ -574,7 +574,10 @@ for (t in seq_len(T)) {
   it the worst error was 4.4e-13 on 185 problems at four scales. It was
   tested on working sets of bounds only. zuactglm's inner problem uses
   the split form β = p − q with `qp_settings(primal_tol = 1e-12,
-  polish = TRUE)`.
+  polish = TRUE)`. Measured 2026-12-27 (Stage 5): on an LP the same test
+  stops at a point that is not optimal once the costs are near `1e-6`,
+  and at the first proximal step below `1e-7`, with exit flag 1
+  (zuqp#31); polish cannot help, as the working set is wrong.
 - An unbounded LP returns `unbounded`. Measured 2026-12-27 (Stage 5):
   after three iterations, not one, on `min -x1` s.t. `x1 - x2 <= 1`,
   `x >= 0`, with `x` `NA`.
@@ -601,7 +604,9 @@ for (t in seq_len(T)) {
   within `primal_tol` (or no less feasible than DAQP's), and every
   inequality's multiplier has its side's sign to `1e-9` of the
   gradient's scale (the largest term the gradient sums, and 1; at least
-  `dual_tol`); otherwise the result is DAQP's, snapped. Both tolerances
+  `dual_tol`); otherwise the result is DAQP's, snapped. Where DAQP's
+  point is already exact to rounding, as on the published LPs, which of
+  the two is kept turns on the last bit and differs between platforms. Both tolerances
   are straddled in `test-semidefinite.R`. A working
   set that holds an infinite side is not polished at all. It runs only
   on a success without binaries, after the snap; each of the four checks
