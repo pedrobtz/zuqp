@@ -77,30 +77,35 @@ expected returns.</p>
 <div class="section level2">
 <h2 id="solve-one-problem">Solve one problem<a class="anchor" aria-label="anchor" href="#solve-one-problem"></a>
 </h2>
-<p><code>qp_solve()</code> takes <code>H</code> and <code>f</code>, the
+<p><code><a href="../reference/qp_solve.html">qp_solve()</a></code> takes <code>H</code> and <code>f</code>, the
 rows of <code>A</code> with their two sides <code>bl</code> and
 <code>bu</code>, and bounds on <code>x</code> as bounds rather than as
 rows. Here the weights sum to one (<code>bl == bu</code> makes an
 equality) and each lies between 0 and 0.6.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu">qp_solve</span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
+<code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/qp_solve.html">qp_solve</a></span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>                lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">3</span><span class="op">)</span>, upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0.6</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">res</span><span class="op">$</span><span class="va">x</span></span>
+<span><span class="co">#&gt; [1] 0.1453267 0.3822188 0.4724544</span></span>
 <span><span class="va">res</span><span class="op">$</span><span class="va">value</span></span>
-<span><span class="va">res</span><span class="op">$</span><span class="va">status</span></span></code></pre></div>
+<span><span class="co">#&gt; [1] -0.06727109</span></span>
+<span><span class="va">res</span><span class="op">$</span><span class="va">status</span></span>
+<span><span class="co">#&gt; [1] "optimal"</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="statuses-not-errors">Statuses, not errors<a class="anchor" aria-label="anchor" href="#statuses-not-errors"></a>
 </h2>
 <p>A problem with no solution is an answer, not a failure of the call:
-<code>qp_solve()</code> reports it in <code>status</code> and
+<code><a href="../reference/qp_solve.html">qp_solve()</a></code> reports it in <code>status</code> and
 <code>success</code> and errors only for invalid input. With every
 weight capped at 0.3, the weights cannot sum to one.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">bad</span> <span class="op">&lt;-</span> <span class="fu">qp_solve</span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
+<code class="sourceCode R"><span><span class="va">bad</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/qp_solve.html">qp_solve</a></span><span class="op">(</span><span class="va">Sigma</span>, <span class="op">-</span><span class="va">mu</span>, A <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, bl <span class="op">=</span> <span class="fl">1</span>, bu <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>                lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">3</span><span class="op">)</span>, upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0.3</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">bad</span><span class="op">$</span><span class="va">status</span></span>
-<span><span class="va">bad</span><span class="op">$</span><span class="va">success</span></span></code></pre></div>
+<span><span class="co">#&gt; [1] "infeasible"</span></span>
+<span><span class="va">bad</span><span class="op">$</span><span class="va">success</span></span>
+<span><span class="co">#&gt; [1] FALSE</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="coming-from-quadprog">Coming from quadprog<a class="anchor" aria-label="anchor" href="#coming-from-quadprog"></a>

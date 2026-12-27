@@ -23,33 +23,38 @@ mu <- c(0.05, 0.08, 0.12)
 
 ## Solve one problem
 
-`qp_solve()` takes `H` and `f`, the rows of `A` with their two sides
-`bl` and `bu`, and bounds on `x` as bounds rather than as rows. Here the
-weights sum to one (`bl == bu` makes an equality) and each lies between
-0 and 0.6.
+[`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+takes `H` and `f`, the rows of `A` with their two sides `bl` and `bu`,
+and bounds on `x` as bounds rather than as rows. Here the weights sum to
+one (`bl == bu` makes an equality) and each lies between 0 and 0.6.
 
 ``` r
 
 res <- qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
                 lower = rep(0, 3), upper = rep(0.6, 3))
 res$x
+#> [1] 0.1453267 0.3822188 0.4724544
 res$value
+#> [1] -0.06727109
 res$status
+#> [1] "optimal"
 ```
 
 ## Statuses, not errors
 
 A problem with no solution is an answer, not a failure of the call:
-`qp_solve()` reports it in `status` and `success` and errors only for
-invalid input. With every weight capped at 0.3, the weights cannot sum
-to one.
+[`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+reports it in `status` and `success` and errors only for invalid input.
+With every weight capped at 0.3, the weights cannot sum to one.
 
 ``` r
 
 bad <- qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
                 lower = rep(0, 3), upper = rep(0.3, 3))
 bad$status
+#> [1] "infeasible"
 bad$success
+#> [1] FALSE
 ```
 
 ## Coming from quadprog
