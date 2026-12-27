@@ -254,7 +254,11 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   /* From here to DAQP's flag nothing calls R: the model takes the whole
    * update, and DAQP forms it. */
   if (s_f != R_NilValue) {
+    /* The caller's costs, scaled again for the new ones (D23): the
+     * exponent, fval_bound and abs_subopt follow f. A power of two does not
+     * move the optimal working set, so the warm start stands. */
     memcpy(p->f, REAL(s_f), (size_t)n * sizeof(double));
+    zqp_scale_costs(p);
     mask |= DAQP_UPDATE_v;
   }
   if (sides) {

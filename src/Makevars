@@ -23,4 +23,4 @@ DAQP_OBJECTS = \
 # END DAQP_OBJECTS
 
 OBJECTS = zuqp.o zqp_model.o zqp_model_run.o zqp_pack.o zqp_polish.o \
-  zqp_result.o zqp_run.o zqp_solve.o $(DAQP_OBJECTS)
+  zqp_result.o zqp_run.o zqp_scale.o zqp_solve.o $(DAQP_OBJECTS)

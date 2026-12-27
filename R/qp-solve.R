@@ -39,6 +39,20 @@
 #' optimum than the tolerances suggest; `qp_settings(polish = TRUE)` solves
 #' the final working set again with the original `H`.
 #'
+#' Small costs are where that test fails outright (D23). A linear program
+#' whose costs are all below 1 in size is given to DAQP with `f` times the
+#' power of two that puts `max(abs(f))` between 1 and 2, which changes no
+#' bit of `x`; `duals` are divided by it, and `fval_bound` and `abs_subopt`
+#' multiplied by it, so that every number reported or set is in the units
+#' of the problem as given. And when the proximal iterations end with DAQP
+#' calling the result optimal, without binary constraints, zuqp checks the
+#' KKT conditions: the largest entry of
+#' `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]`, over the largest term
+#' it sums, must be at most `1e-4`. A result that fails is
+#' `"optimal_inexact"`, with `x` and without success, and `code` stays
+#' DAQP's 1. A semidefinite `H` with small costs in its null space is the
+#' case scaling cannot reach.
+#'
 #' @section Binary constraints:
 #' `binary` names variables and `binary_rows` names rows of `A`, by index or
 #' as a logical vector, and each one named takes its lower or its upper side
@@ -82,7 +96,8 @@
 #'   `"cycling"`, `"optimal_inexact"`, `"nonconvex"`,
 #'   `"overdetermined_initial"`, `"feasible"`, `"soft_optimal"`,
 #'   `"constrained_point"`, `"unsupported"`, or `"unknown"` for an exit flag
-#'   this version of zuqp does not know.
+#'   this version of zuqp does not know. `"optimal_inexact"` is DAQP's, or
+#'   zuqp's when DAQP's optimum fails its KKT check (see "Exactness").
 #' * `success`: `TRUE` for `"optimal"` and `"soft_optimal"`, and for
 #'   `"optimal_inexact"` on a problem with binary constraints, where a
 #'   singular `H` makes it routine; `FALSE` otherwise, `"feasible"`

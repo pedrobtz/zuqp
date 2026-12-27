@@ -27,8 +27,36 @@ typedef struct {
   int has_binary; /* 1 when a constraint is binary: DAQP's branch and bound
                      solves it, and D16 and D18 apply */
   int polish;     /* zuqp's own setting (D20), not DAQP's */
+  int f_exp;      /* f holds the caller's costs times 2^f_exp, what DAQP is
+                     given: an LP whose costs are all below 1 in size,
+                     scaled by zqp_scale_costs() (D23, zuqp#31); 0 for any
+                     other problem */
+  double user_fval_bound, user_abs_subopt; /* the caller's fval_bound and
+                     abs_subopt; `settings` holds them times 2^f_exp */
   DAQPSettings settings;
 } zqp_problem;
+
+/* D23 (design section 8, zuqp#31): DAQP stops its proximal iterations on an
+ * absolute test, so an LP whose costs are small comes back "optimal" at a
+ * point that is not. zqp_scale_costs() reads the caller's costs in p->f and,
+ * when H is NULL and 0 < max|f| < 1, multiplies them by the power of two
+ * 2^k that puts max|f| in [1, 2), k at most ZQP_MAX_F_EXP; it sets p->f_exp
+ * to k (0 when nothing is scaled) and the settings' fval_bound and
+ * abs_subopt to the caller's times 2^k, in the units of the problem DAQP
+ * solves. A power of two loses no bit, so ldexp(f, -k) is the caller's f
+ * exactly. Plain C. */
+#define ZQP_MAX_F_EXP 1023 /* DBL_MAX_EXP - 1: 2^k is a finite double */
+void zqp_scale_costs(zqp_problem *p);
+
+/* The check of D23 on a result DAQP calls optimal on the proximal path: the
+ * largest entry of H x + f + lam[0:n] + A' lam[n:m] over the largest term
+ * it sums (every |H_ij x_j|, |f_j|, |lam_j| and every |A_ij lam_i|), 0 when
+ * every term is 0, with `g` scratch of length n. Above ZQP_KKT_TOL the
+ * result is optimal_inexact. Scale-free, so the same on the scaled problem
+ * as on the caller's. Plain C. */
+#define ZQP_KKT_TOL 1e-4
+double zqp_relative_stationarity(const zqp_problem *p, const double *x,
+                                 const double *lam, double *g);
 
 /* What a one-shot solve leaves, read from DAQP's workspace before it is
  * freed. The arrays are R_alloc()ed by the caller. */
