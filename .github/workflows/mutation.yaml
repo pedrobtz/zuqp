@@ -1,0 +1,41 @@
+# Mutation testing of zuqp's C (pedrobtz/r-actions' mutation.yml): which
+# small edits to the code no test notices. Reported, never gated: the
+# survivors want reading (.agents/assurance.md).
+#
+# The tests are ctest/zqp-test, which runs zuqp's files that include no R
+# header (src/zqp_run.c, zqp_scale.c, zqp_polish.c, zqp_model_run.c)
+# against known solutions, daqp_quadprog() and answers worked out by hand,
+# without R. Mull mutates those four. zuqp's other C calls R and is checked
+# by the R suite; DAQP's (src/vendor/) is upstream's, and daqp-test checks
+# it as built, not line by line.
+on:
+  # zuqp's slot in the portfolio's weekend window (ci.md): Saturday 17:xx UTC.
+  schedule:
+    - cron: "53 17 * * 6"
+  workflow_dispatch:
+
+name: mutation
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    uses: pedrobtz/r-actions/.github/workflows/mutation.yml@v1
+    with:
+      # One -c per file, as make does; -O0 from $MULL_CC is kept, since
+      # CFLAGS here has no -O. B names the build directory, which would
+      # otherwise be named for $MULL_CC's first word. The suite then runs
+      # once unmutated: mull-runner's own warm-up failure does not fail the
+      # job (pedrobtz/r-actions#135), so without this a red suite would read
+      # as every mutant killed.
+      build: >-
+        make -C ctest programs B=build/mull CC="$MULL_CC" CFLAGS="-g"
+        STD_DEFS=-D_POSIX_C_SOURCE=199309L
+        && ctest/build/mull/zqp-test
+      tests: ctest/build/mull/zqp-test
+      include: |
+        .*/src/zqp_run\.c
+        .*/src/zqp_scale\.c
+        .*/src/zqp_polish\.c
+        .*/src/zqp_model_run\.c
