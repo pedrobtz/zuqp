@@ -27,8 +27,8 @@ test_that("every exit flag maps to its status, and any other to unknown", {
 
 test_that("success is TRUE for optimal and soft_optimal only, without binaries", {
   statuses <- design_statuses()
-  # D18: optimal_inexact counts only with binary constraints, which arrive in
-  # Stage 5; constrained_point and feasible never count.
+  # D18: optimal_inexact counts only with binary constraints (test-binary.R
+  # has them); constrained_point and feasible never count.
   p <- box_problem()
   for (i in seq_len(nrow(statuses))) {
     code <- statuses$code[[i]]

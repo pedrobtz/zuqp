@@ -2,7 +2,9 @@
 # shared correctness rules), on each path that reaches it: the symmetry
 # tolerance (design section 8), the finite-bound cap (section 6), the
 # large-problem warning and the dimension limits (section 11), and
-# iter_limit (section 11).
+# iter_limit (section 11). Stage 5's: the count of binary bounds and rows
+# (D17), and the limits of a branch and bound, time_limit, iter_limit per
+# relaxation and the pruning tolerances (D19).
 
 test_that("H is symmetric enough up to 1e-10 of its largest entry, and no further", {
   # A power of two as the scale keeps every product exact.
@@ -274,4 +276,160 @@ test_that("qp_solve_quadprog() limits Amat's entries and the constraints as qp_s
   expect_error(at(1, big), "int indices", class = "zuqp_invalid_argument")
   # The message describes Amat as solve.QP() lays it out.
   expect_error(at(1, big), "`Amat` is 1 by 2147483647")
+})
+
+test_that("binary bounds and rows are at most n together, in qp_solve() and qp_model()", {
+  # n = 3, three rows: counts of 2, 3 and 4 by every mix of the two
+  # arguments, as indices and as logical vectors.
+  args <- list(
+    H = diag(3),
+    f = c(-0.2, -0.7, -0.4),
+    A = diag(3) + 0.5,
+    bl = c(0, 0, 0),
+    bu = c(2, 2, 2),
+    lower = 0,
+    upper = 1
+  )
+  counts <- list(
+    list(count = 2, binary = 1:2),
+    list(count = 2, binary_rows = c(TRUE, FALSE, TRUE)),
+    list(count = 3, binary = 1:3),
+    list(count = 3, binary = 2, binary_rows = c(1, 3)),
+    list(count = 3, binary_rows = 1:3),
+    list(count = 4, binary = 1:3, binary_rows = 1),
+    list(count = 4, binary = c(TRUE, TRUE, FALSE), binary_rows = 2:3)
+  )
+  got <- character()
+  for (k in counts) {
+    a <- c(args, k[setdiff(names(k), "count")])
+    for (fun in c("qp_solve", "qp_model")) {
+      got <- c(got, outcome_class(do.call(fun, a)))
+    }
+  }
+  # At n the branch and bound runs: every binary on a side.
+  res <- do.call(qp_solve, c(args, list(binary = 1:3)))
+  expect_identical(
+    list(got = got, success = res$success, sides = all(res$x %in% c(0, 1))),
+    list(
+      got = rep(c("taken", "zuqp_invalid_argument"), c(2 * 5, 2 * 2)),
+      success = TRUE,
+      sides = TRUE
+    )
+  )
+})
+
+test_that("time_limit stops a branch and bound with its incumbent, feasible", {
+  # The knapsack of test-binary.R, optimum 309 in 43 nodes. DAQP reads its
+  # timer every 32 nodes (bnb.c), so a limit no solve meets stops it at
+  # node 32, by when it has an incumbent: feasible, no success (D18), a
+  # point that fits, no better than the optimum.
+  w <- c(23, 31, 29, 44, 53, 38, 63, 85, 89, 82)
+  profit <- c(92, 57, 49, 68, 60, 43, 67, 84, 87, 72)
+  knap <- function(s) {
+    qp_solve(NULL, -profit, A = matrix(w, 1), bl = -Inf, bu = 165, binary = 1:10, settings = s)
+  }
+  full <- knap(qp_settings())
+  res <- knap(qp_settings(time_limit = 1e-12))
+  expect_identical(
+    list(
+      full = list(full$value, full$nodes > 32L),
+      status = res$status,
+      success = res$success,
+      nodes = res$nodes,
+      binary = all(res$x %in% c(0, 1)),
+      fits = sum(w * res$x) <= 165,
+      value = res$value == -sum(profit * res$x) && res$value >= -309,
+      duals = res$duals
+    ),
+    list(
+      full = list(-309, TRUE),
+      status = "feasible",
+      success = FALSE,
+      nodes = 32L,
+      binary = TRUE,
+      fits = TRUE,
+      value = TRUE,
+      duals = rep(NA_real_, 11)
+    )
+  )
+})
+
+test_that("time_limit stops a branch and bound without an incumbent, time_limit", {
+  # 2 x1 + ... + 2 x9 = 9 has no binary solution, which the tree takes 503
+  # nodes to prove; stopped at node 32 it has no point.
+  k <- 9
+  parity <- function(s) {
+    qp_solve(diag(k), rep(0, k), A = matrix(2, 1, k), bl = k, bu = k, binary = 1:k, settings = s)
+  }
+  full <- parity(qp_settings())
+  res <- parity(qp_settings(time_limit = 1e-12))
+  expect_identical(
+    list(full = list(full$status, full$nodes > 32L), status = res$status, nodes = res$nodes, x = res$x),
+    list(full = list("infeasible", TRUE), status = "time_limit", nodes = 32L, x = rep(NA_real_, k))
+  )
+})
+
+test_that("iter_limit bounds each relaxation, not the tree", {
+  # D19: a tree whose relaxations each take at most 2 iterations finishes
+  # with iter_limit = 3 (k + 1, above), though it takes 11 in all; at 2 the
+  # root itself stops.
+  withr::local_seed(3)
+  n <- 8
+  M <- matrix(stats::rnorm(n * n), n)
+  H <- crossprod(M) + diag(n)
+  f <- 3 * stats::rnorm(n)
+  at <- function(limit) {
+    qp_solve(H, f, lower = -1, upper = 1, binary = 1:n, settings = qp_settings(iter_limit = limit))
+  }
+  full <- at(10000)
+  res <- at(3)
+  root <- at(2)
+  expect_identical(
+    list(
+      full = full$status,
+      same = identical(untimed(res), untimed(full)),
+      tree = c(res$iterations > 3L, res$nodes > 1L),
+      root = list(root$status, root$nodes)
+    ),
+    list(full = "optimal", same = TRUE, tree = c(TRUE, TRUE), root = list("iteration_limit", 1L))
+  )
+})
+
+test_that("the pruning tolerances trade the optimum for nodes, within themselves", {
+  # The knapsack again (optimum -309 in 43 nodes). fval_bound below the
+  # optimum prunes every solution; above it keeps the optimum. abs_subopt
+  # and rel_subopt stop at an incumbent within them of the optimum, in
+  # fewer nodes, and call it optimal.
+  w <- c(23, 31, 29, 44, 53, 38, 63, 85, 89, 82)
+  profit <- c(92, 57, 49, 68, 60, 43, 67, 84, 87, 72)
+  knap <- function(...) {
+    qp_solve(
+      NULL,
+      -profit,
+      A = matrix(w, 1),
+      bl = -Inf,
+      bu = 165,
+      binary = 1:10,
+      settings = qp_settings(...)
+    )
+  }
+  bad <- character()
+  if (!identical(knap(fval_bound = -310)$status, "infeasible")) bad <- c(bad, "fval_bound below")
+  if (!identical(knap(fval_bound = -308)$value, -309)) bad <- c(bad, "fval_bound above")
+  for (tol in list(list(abs_subopt = 50), list(rel_subopt = 0.2), list(rel_subopt = 0.05))) {
+    res <- do.call(knap, tol)
+    loss <- res$value + 309
+    allowed <- if (is.null(tol$abs_subopt)) tol$rel_subopt * 309 else tol$abs_subopt
+    if (
+      !identical(res$status, "optimal") ||
+        !all(res$x %in% c(0, 1)) ||
+        sum(w * res$x) > 165 ||
+        loss < 0 ||
+        loss > allowed ||
+        res$nodes >= 43L
+    ) {
+      bad <- c(bad, sprintf("%s: %s, %g in %d nodes", toString(tol), res$status, res$value, res$nodes))
+    }
+  }
+  expect_identical(bad, character())
 })
