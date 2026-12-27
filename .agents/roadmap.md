@@ -19,7 +19,7 @@ adds the closing stages every package in the portfolio has.
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | [#25](https://github.com/pedrobtz/zuqp/pull/25) | 2026-12-26 |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | [#27](https://github.com/pedrobtz/zuqp/pull/27) | 2026-12-27 |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | [#28](https://github.com/pedrobtz/zuqp/pull/28) | 2026-12-27 |
-| 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | | |
+| 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | | 2026-12-27 |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | | |
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | |
@@ -418,6 +418,38 @@ every sequence of calls.
 
 **Design.** [§7](design.md#7-warm-starts-and-models) and
 [§12](design.md#12-memory-model), D7, D12, D19 and D22.
+
+**Done.** 2026-12-27. The decisions the stage settled, and the warm and
+cold iteration counts it measured, are dated in design §7 and §10.
+Deviations, each dated 2026-12-27:
+
+- The model is two C files, as Stage 1 asked for code that calls
+  `daqp_update_ldp()`: `src/zqp_model_run.c` holds every DAQP call and
+  includes no R header, and `src/zqp_model.c` the R side, the external
+  pointer and its finalizer.
+- Warm equals cold compares the multipliers and the value too, to 1e-8,
+  and checks the warm solve's KKT residuals; and the updates of the
+  rows' sides are a kind of their own, apart from the bounds.
+- The sequences include an update DAQP refuses with a flag other than
+  −1 (`nonconvex`, from a singular `H` with `eps_prox = 0`), a problem
+  DAQP finds infeasible at setup, and the refusals of dimensions and
+  values, each with the model checked against its control afterwards.
+- The unwind guard raises an R error inside `qp_update()` from a mocked
+  helper, after `f` has passed its check and before the bounds have, so
+  an update that wrote `f` first fails it. In C every refusal comes
+  before the first write to the model, and nothing from that write to
+  DAQP's flag calls R; the refusal tests check the model after each of
+  C's refusals.
+- The fork guard runs on Linux and macOS through
+  `parallel::mcparallel()`; Windows has no `fork()`.
+- The owner guard counts the models made and freed in C, through a
+  test-only entry point (`zqp_test_model_counts`), as well as running
+  under valgrind and AddressSanitizer; a second test-only entry point
+  (`zqp_test_foreign_pointer`) makes a pointer of another tag for the
+  forged-model test.
+- `qp_model()`'s large-problem warning and dimension refusal are
+  straddled as `qp_solve()`'s are, with the model's C replaced by a
+  recorder.
 
 ## Stage 5 — Semidefinite problems and binary constraints
 

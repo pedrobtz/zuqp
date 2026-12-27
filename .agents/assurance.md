@@ -20,6 +20,8 @@ columns as they are.
   the rows of one-shot solves, duals, statuses, settings, the problem
   mapping and the inputs, and the limits it adds, on 2026-12-27. Stage 3
   (#8) filled the quadprog interface and `meq` rows on 2026-12-27.
+  Stage 4 (#9) filled the warm-started models and the `qp_model()`
+  workspace rows on 2026-12-27.
 
 ## Kinds
 
@@ -65,7 +67,7 @@ One row per boundary the package crosses. An oracle knows the answer:
 | inputs (`Matrix`, integer, recycled, shaped) | equivalent inputs compared with the double base-matrix input; `solve.QP()` on `nearPD()`'s result; a hostile session | `test-input.R` |
 | refusals | the design's list of invalid inputs (§6, §10), each with its class | `test-validate.R`; `test-conditions.R` |
 | quadprog interface (`qp_solve_quadprog()`) | `solve.QP()` on the same arguments: its result's names, types and lengths; solution, value, unconstrained solution, `Lagrangian` (equalities up to sign) and `iact` on random problems and `?solve.QP`'s example; stopping on exactly the problems it calls inconsistent; the KKT conditions of quadprog's own problem from the arguments alone; the differences design §5 lists, each against what `solve.QP()` does | `test-quadprog.R`; `helper-quadprog.R` (`quadprog_kkt()`, tested in `test-helpers.R`) |
-| warm-started models | cold solves of the same problems | gap #9 |
+| warm-started models (`qp_model()`, `qp_update()`, `qp_solve_model()`) | a cold `qp_solve()` of the same problem after every update, of each kind and of all at once: `x`, value and multipliers to 1e-8 and the status, with the scaled KKT residuals of the warm solve; `qp_solve()`'s result for the first solve, its names and its refusals, class and message | `test-model.R`; `test-model-state.R`; `helper-model.R` (`warm_cold_diff()`, `random_update()`, tested in `test-helpers.R`) |
 | semidefinite problems and LPs | zuactglm's brute-force inner-problem oracle; LPs with published optima | gap #10 |
 | binary constraints | brute-force enumeration of the binaries | gap #10 |
 | standard QP test set | Maros–Mészáros objectives from `00README.QP`, with scaled KKT residuals | gap #11 |
@@ -78,9 +80,11 @@ the test of its out-of-order use (abort then read, use after end, use
 after free). The guard columns name the test, or say why the guard
 cannot apply.
 
-| Object                 | Sequences | Fork   | Unwind | Owner  |
-| ---------------------- | --------- | ------ | ------ | ------ |
-| `qp_model()` workspace | gap #9    | gap #9 | gap #9 | gap #9 |
+<!-- markdownlint-disable MD013 -->
+| Object | Sequences | Fork | Unwind | Owner |
+| ------ | --------- | ---- | ------ | ----- |
+| `qp_model()` workspace | `test-model-state.R`: each sequence against its documented terminal state, the cold solve of the problem the model holds: after `infeasible`, an iteration limit, an update DAQP refuses (D19) and one it refuses at setup, a refused equality change, `H` on an LP model, an update of a model made with `f = NULL`, a refusal of dimensions or values; a model restored by `readRDS()` and a forged one (`zuqp_invalid_model`); copies sharing the workspace | `test-model-state.R`: a forked child's updates and solves leave the parent's model as it was (fork); not on Windows, which has no `fork()` | `test-model-state.R`: an R error inside qp_update() leaves the model as it was (unwind) | `test-model-state.R`: a model is freed once, when its last copy is collected (owner), counted in C, and under valgrind and AddressSanitizer in the full profile |
+<!-- markdownlint-enable MD013 -->
 
 ## Limits
 
@@ -92,8 +96,8 @@ One row per limit the package enforces. "Straddled by" is the test of
 | ----- | ---- | ------------ |
 | finite bound magnitude | `DAQP_INF`, `1e30`, on `lower`, `upper`, `bl` and `bu` at both signs | `test-limits.R`: a finite side below 1e30 is taken, at 1e30 or above refused |
 | symmetry of `H` | `max(abs(H - t(H)))` over `max(abs(H))`, `1e-10`, at three scales | `test-limits.R`: H is symmetric enough up to 1e-10 |
-| large-problem warning | variables, 5000, from `zqp_prepare()`, `qp_solve()` and `qp_solve_quadprog()` | `test-limits.R`: zuqp_large_problem is warned above 5000; qp_solve_quadprog() warns above 5000 |
-| dimensions | variables, 46339; `n * nrow(A)` and `n + nrow(A)`, `INT_MAX` (zuqp#26), in R and in C, and on `Amat` for `qp_solve_quadprog()` | `test-limits.R`: n is at most 46339, A's entries and the constraints, qp_solve_quadprog() refuses n past 46339, qp_solve_quadprog() limits Amat's entries; `test-conditions.R`: C refuses n past 46339 |
+| large-problem warning | variables, 5000, from `zqp_prepare()`, `qp_solve()`, `qp_solve_quadprog()` and `qp_model()` | `test-limits.R`: zuqp_large_problem is warned above 5000; qp_solve_quadprog() warns above 5000; `test-model-state.R`: qp_model() warns above 5000 variables and refuses past 46339, as qp_solve() |
+| dimensions | variables, 46339; `n * nrow(A)` and `n + nrow(A)`, `INT_MAX` (zuqp#26), in R and in C, and on `Amat` for `qp_solve_quadprog()`; variables for `qp_model()` | `test-limits.R`: n is at most 46339, A's entries and the constraints, qp_solve_quadprog() refuses n past 46339, qp_solve_quadprog() limits Amat's entries; `test-conditions.R`: C refuses n past 46339; `test-model-state.R`: qp_model() warns above 5000 variables and refuses past 46339, as qp_solve() |
 | `iter_limit` | iterations, a solve's own count `k` (stops at `k - 1` and `k`, solves at `k + 1`) | `test-limits.R`: iter_limit stops a solve at its own count |
 | `meq` | equality columns of `Amat`, `0` to `q` (`-1`, `0`, …, `q`, `q + 1`; `NA`, `Inf`, `2^31`, a fraction) | `test-quadprog.R`: meq takes 0 to q, and q + 1 is refused |
 | binary constraints | count, `n` | gap #10 |

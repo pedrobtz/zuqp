@@ -468,6 +468,41 @@ or `load()` has a null pointer and raises `zuqp_invalid_model` (a
 created with `f = NULL` passes a zero vector to DAQP, so later `f`
 updates take effect: a DAQP model set up with a null `f` ignores them.
 
+Decided 2026-12-27 (Stage 4), each from what the stage's tests showed:
+
+- A model's setup passes `setup_daqp_main()` no mask: not
+  `DAQP_UPDATE_unconstrained`, whose check resets the working set when
+  the unconstrained optimum is feasible, and not `DAQP_UPDATE_eliminate`,
+  as above. `qp.sense` is zuqp's packed sense for the setup and
+  `work.sense` from then on (D12).
+- A setup DAQP finds infeasible (−1, as `0·x = 1`) still makes a model,
+  as it is a status (D19): its solves report `infeasible`, and the next
+  update sets it up again with the problem it now holds. Any other
+  negative setup flag is a `zuqp_setup_error`, from `qp_model()` as from
+  `qp_solve()`, and from the update that sets up a model again.
+- zuqp's own refusals (dimensions, values, a changed equality status,
+  `H` on an LP model) are all checked, in R or in C, before any of the
+  model's arrays is written, so a refused `qp_update()` leaves the
+  model exactly as it was. Once DAQP has the update, its flag decides:
+  −1 is silent, and the solves report `infeasible`; another negative
+  flag raises `zuqp_setup_error` after the model has taken the update,
+  and its solves report that status until an update DAQP accepts.
+- The model list holds only the pointer and `x`'s names. Dimensions,
+  the LP flag and the equality pattern are read from C, so no copy of
+  the list can disagree with the workspace.
+- A solve's `setup_time` is 0, as `qp_model()` did the setup, unless
+  the solve itself set up a model whose setup had failed.
+- After `fork()` the child has its own copy of the model's memory, so
+  its updates leave the parent's model as it was; there is no PID check,
+  as a child's model is a working copy, not a stale handle. Windows has
+  no `fork()`.
+- Measured 2026-12-27, recorded rather than asserted: on random strictly
+  convex problems with `n = 30`, 20 rows and 2 equalities, 20 problems
+  of 10 updates each, a warm solve took on average 4.2 iterations
+  against a cold solve's 26.2 after an update of `f`, 4.7 against 26.6
+  for the rows' sides, 15.0 against 26.6 for the bounds, 10.3 against
+  27.5 for `A` and 22.2 against 26.7 for `H`.
+
 Typical loop:
 
 ```r
@@ -604,6 +639,11 @@ status, not a `zuqp_setup_error` (D19). Solve outcomes are statuses,
 not conditions (§5). Decided 2026-12-27 (Stage 3):
 `qp_solve_quadprog()` raises a plain `zuqp_error`, naming the status,
 for an outcome that is neither a solution nor `infeasible` (§5).
+Decided 2026-12-27 (Stage 4): `zuqp_invalid_model` also covers a list of
+class `zuqp_model` that does not hold a model's pointer, checked in C by
+the pointer's tag; anything not of that class is a plain
+`zuqp_invalid_argument`. An update DAQP refuses with a flag other than −1
+is a `zuqp_setup_error` too, raised after the model has taken it (§7).
 
 Warnings inherit `zuqp_warning`, as zuprima's do, so `zuqp_error` is the
 root of errors only (D22); `zuqp_large_problem` (§11) is one.
