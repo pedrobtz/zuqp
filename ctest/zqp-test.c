@@ -288,6 +288,31 @@ static void run_reduced(const char *g) {
     outcome_free(&out);
   }
 
+  /* An LP with the equality x1 + x2 = 1 in [0, 1]^2, min x1: x = (0, 1).
+   * An LP has a proximal term on every variable, so n_prox is the number of
+   * variables of the problem DAQP solved (D19): 2 as it stands, and 1 once
+   * the equality is eliminated, where the outer workspace still counts 2. */
+  {
+    double fe[2] = {1, 0}, Ae[2] = {1, 1}, loe[3] = {0, 0, 1}, upe[3] = {1, 1, 1};
+    int sensee[3] = {0, 0, DAQP_ACTIVE + DAQP_IMMUTABLE};
+    double sole[2] = {0, 1};
+    for (policy = DAQP_EQ_REDUCTION_OFF; policy <= DAQP_EQ_REDUCTION_ON;
+         policy += 2) {
+      const int on = policy == DAQP_EQ_REDUCTION_ON;
+      problem_of(&p, 2, 3, NULL, fe, Ae, loe, upe, sensee);
+      p.settings.eq_reduction = policy;
+      outcome_alloc(&out, 2, 3);
+      zqp_run_once(&p, &out);
+      check(out.exitflag == DAQP_EXIT_OPTIMAL &&
+                max_abs_diff(out.x, sole, 2) <= want(1e-9),
+            g, "an LP with an equality: x");
+      check(out.reduced == on && out.n_prox == (on ? 1 : 2), g,
+            on ? "an LP with an equality, eliminated: n_prox 1, of the reduced LP"
+               : "an LP with an equality: n_prox 2");
+      outcome_free(&out);
+    }
+  }
+
   problem_of(&p, 2, 3, NULL, flp, Alp, lolp, uplp, senselp);
   outcome_alloc(&out, 2, 3);
   zqp_run_once(&p, &out);
@@ -784,7 +809,9 @@ static zqp_model *model_from(const zqp_test_qp *t, const char *g) {
 static int test_model(void) {
   const char *g = "model";
   int start = failures, k, count = 0;
+  int warm_starts = 0, warm_iterations = 0, cold_iterations = 0;
   zqp_rng rng;
+  char msg[160];
 
   zqp_rng_seed(&rng, 20261230);
   for (k = 0; k < 20; k++) {
@@ -829,12 +856,47 @@ static int test_model(void) {
     for (i = 0; i < (t.m - t.n) * t.n; i++) mdl->p.A[i] *= 1.1;
     check(zqp_model_update(mdl, DAQP_UPDATE_M) >= 0, g, "update A");
     warm_is_cold(mdl, g, "after A");
+    /* H and f both doubled: the same solution, so a warm start from the
+     * last working set (D12: the problem's sense is the workspace's) needs
+     * at most one iteration, where a cold solve needs one per active
+     * constraint. Counted over the models and asserted after the loop:
+     * on a degenerate problem the last working set may not be one DAQP
+     * can restart from. */
+    {
+      zqp_problem cold;
+      zqp_outcome warm, ref;
+      for (i = 0; i < t.n * t.n; i++) mdl->p.H[i] *= 2;
+      for (i = 0; i < t.n; i++) mdl->p.f[i] *= 2;
+      check(zqp_model_update(mdl, DAQP_UPDATE_Rinv | DAQP_UPDATE_v) >= 0, g,
+            "update H and f");
+      outcome_alloc(&warm, t.n, t.m);
+      outcome_alloc(&ref, t.n, t.m);
+      zqp_model_solve(mdl, &warm);
+      cold = mdl->p;
+      zqp_run_once(&cold, &ref);
+      check(warm.exitflag == ref.exitflag &&
+                max_abs_diff(warm.x, ref.x, t.n) <= 1e-9,
+            g, "H and f doubled: warm as cold");
+      warm_starts += warm.iterations <= 1;
+      warm_iterations += warm.iterations;
+      cold_iterations += ref.iterations;
+      outcome_free(&warm);
+      outcome_free(&ref);
+    }
     solves = mdl->solves;
-    check(solves == 5, g, "five solves counted");
+    check(solves == 6, g, "six solves counted");
     zqp_model_free(mdl);
     zqp_free_test_qp(&t);
     count++;
   }
+
+  snprintf(msg, sizeof(msg),
+           "H and f doubled: %d of %d warm solves in at most one iteration;"
+           " %d iterations warm, %d cold",
+           warm_starts, count, warm_iterations, cold_iterations);
+  check(warm_starts >= (perturb ? count + 1 : count * 3 / 4) &&
+            4 * warm_iterations < cold_iterations,
+        g, msg);
 
   /* A setup DAQP refuses: 0'x = 1. The model is made, not ready; its solve
    * redoes the setup and reports the flag; an update that makes the row
@@ -932,9 +994,9 @@ static int test_model(void) {
       mdl = zqp_model_alloc();
       made = mdl != NULL && zqp_model_init(mdl, &src);
       if (fail_at <= 7) {
-        char msg[96];
-        snprintf(msg, sizeof(msg), "allocation %d fails", fail_at);
-        check(made == (perturb ? 1 : 0), g, msg);
+        char amsg[96];
+        snprintf(amsg, sizeof(amsg), "allocation %d fails", fail_at);
+        check(made == (perturb ? 1 : 0), g, amsg);
         check((fail_at == 1) == (mdl == NULL), g,
               "the first allocation is the model's");
       } else {
