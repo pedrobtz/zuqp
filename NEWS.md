@@ -64,8 +64,10 @@
   test suite solves 27 small problems: the 26 of CUTE origin, whose SIF
   files are BSD-licensed, and QPTEST. CI solves the 72 dense problems.
   Every problem must reach the set's published objective and pass a check
-  of its KKT conditions. At DAQP v0.12.1, 70 of the 72 do. DAQP calls
-  QCAPRI and QFORPLAN infeasible (#18). Measured timings against
+  of its KKT conditions. At DAQP v0.12.1, 71 of the 72 do on x86_64
+  Linux. DAQP calls QFORPLAN infeasible everywhere. It also calls QCAPRI
+  infeasible on macOS arm64, where Apple clang's FMA contraction changes
+  its arithmetic (#18). Measured timings against
   quadprog, osqp and qpOASES are in the design; small one-shot solves are
   slower than `solve.QP()`, by the R wrapper's overhead (#33).
 

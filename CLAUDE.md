@@ -142,7 +142,8 @@ To be written as stages land; see design §4. So far:
   - `ci-tier.R` converts and solves the 72 dense problems for
     `maros-meszaros.yaml`. `opt.csv` holds `00README.QP`'s OPT column,
     and `expected-failures.csv` the problems that must fail, each
-    with its issue.
+    with its issue and a `fails_on` pattern on `R.version$platform`
+    (QCAPRI fails only on macOS arm64).
 - `tools/run-benchmarks` measures design §15's targets against
   `quadprog`, `osqp` and `ROI.plugin.qpoases`, against the installed
   zuqp. It prints Markdown and asserts no timing.

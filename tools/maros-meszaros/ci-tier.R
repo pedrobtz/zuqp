@@ -15,8 +15,10 @@
 # 00README.QP's OPT column (tools/maros-meszaros/opt.csv; 0 for HS268 and
 # S268, as in the CRAN tier), and its scaled KKT residuals, computed by
 # tests/testthat/helper-kkt.R with none of zuqp's code, are within 1e-6. A
-# problem on expected-failures.csv must fail, and the issue there says why;
-# one that passes fails the run, so the list cannot go stale. The table goes
+# problem on expected-failures.csv must fail on the platforms its `fails_on`
+# matches (a regular expression on R.version$platform), and the issue there
+# says why; one that passes there fails the run, so the list cannot go
+# stale, and elsewhere it must pass like any other problem. The table goes
 # to <summary.md> (the job summary in CI) and to standard output; the exit
 # status is 1 when any outcome is unexpected.
 suppressPackageStartupMessages({
@@ -136,7 +138,8 @@ for (path in paths) {
     }
   }
   passed <- length(why) == 0
-  xfail <- p$name %in% expected$name
+  entry <- expected[expected$name == p$name, ]
+  xfail <- nrow(entry) == 1 && grepl(entry$fails_on, R.version$platform)
   outcome <- if (passed && !xfail) {
     "pass"
   } else if (!passed && xfail) {
@@ -159,7 +162,7 @@ for (path in paths) {
     detail = paste(
       c(
         why,
-        if (xfail) sprintf("#%s", expected$issue[expected$name == p$name])
+        if (nrow(entry)) sprintf("#%s", entry$issue)
       ),
       collapse = "; "
     ),

@@ -621,6 +621,12 @@ dated in design §14 and §15. Deviations, each dated 2026-12-27:
 - **"Infeasible bounds" is two tests.** Crossed bounds are refused as
   `zuqp_invalid_argument` (design §6). Bounds that each hold, but that
   no row can meet, give the `infeasible` status.
+- **QCAPRI's outcome depends on the platform (#18).** The roadmap starts
+  the expected-failure list "at QCAPRI and QFORPLAN", but CI's x86_64
+  Linux solves QCAPRI. So do macOS arm64 builds made with
+  `-ffp-contract=off`; Apple clang's default FMA contraction is what
+  makes DAQP call it infeasible there. QCAPRI is expected to fail only on
+  `aarch64-apple-darwin`, and QFORPLAN everywhere.
 - **Two of §15's targets are not met (#33).** Single solves are slower
   than `solve.QP()` below `n = 50`, and the wrapper's overhead at
   `n = 10` is 109 µs against the 20 µs target. The warm-start target,

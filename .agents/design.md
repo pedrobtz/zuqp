@@ -885,9 +885,17 @@ an R error cannot leave DAQP memory behind.
     - The job reads the `.mat` files with R.matlab and SparseM, which
       are installed only there. R.matlab's `Matrix` class refuses files
       whose row indices are unsorted.
-    - At v0.12.1, 70 pass and QCAPRI and QFORPLAN fail as expected
-      (#18). An expected failure that passes fails the job, so the list
-      cannot go stale.
+    - At v0.12.1, QFORPLAN fails everywhere (#18). QCAPRI's outcome
+      depends on the platform.
+      - On macOS arm64, Apple clang's default FMA contraction makes DAQP
+        call it infeasible.
+      - Built with `-ffp-contract=off`, the same Mac solves it, and so
+        does CI's x86_64 Linux. Both reach OPT to 4e-9.
+      - So `expected-failures.csv` gives each entry a `fails_on` pattern
+        on `R.version$platform`: a problem must fail where its pattern
+        matches and pass elsewhere. An expected failure that passes
+        fails the job, so the list cannot go stale.
+    - On CI's Linux 71 of the 72 pass; on macOS arm64, 70.
 - **Warm starts**: a model updated `k` times gives the same `x` as `k`
   cold solves, with fewer iterations (recorded, not asserted); an
   update of `H` keeps the active set (the sense-aliasing contract of
