@@ -40,7 +40,9 @@ Scaffolded 2026-10-13 with `create-pkg.sh` (C via `use_c()`). Stage 0
 symbols, and the r-actions callers. Stage 1 (#6, 2026-12-26) vendored DAQP
 v0.12.1 and added `zuqp_info()` and `ctest/`. Stage 2 (#7, 2026-12-27)
 added `qp_solve()`, `qp_settings()` and the `zuqp_result` print method.
-Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`.
+Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`. Stage 4 (#9,
+2026-12-27) added the warm-started models: `qp_model()`, `qp_update()`,
+`qp_solve_model()` and the `zuqp_model` print method.
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -102,6 +104,17 @@ To be written as stages land; see design §4. So far:
   always, `utils.h` (`daqp_update_ldp()`, and `<windows.h>` under
   `PROFILING`) only where `ZQP_DAQP_UTILS` is defined first, which a file
   that includes R's headers must not do (design §9).
+- A model (design §7, §12) is two files. `src/zqp_model_run.c` holds
+  every DAQP call a model makes (setup, `daqp_update_ldp()`, solve, free)
+  and, like `zqp_run.c`, includes no R header; it defines
+  `ZQP_DAQP_UTILS` for `daqp_update_ldp()`. `src/zqp_model.c` is the R
+  side: the external pointer, tagged `zuqp_model`, made with its
+  finalizer before the model is allocated, so an R error cannot leave a
+  model unowned; and `qp_update()`'s checks, all before the first write
+  to the model. `zqp_test_model_counts` (models made and freed) and
+  `zqp_test_foreign_pointer` (a pointer of another tag) are test-only
+  entry points. `R/model.R` validates as `zqp_prepare()` does and keeps
+  only the pointer and `x`'s names in the list.
 - `R/qp-solve-quadprog.R` is `qp_solve_quadprog()`: quadprog's
   arguments checked under their own names, then `zqp_prepare()` and the
   one-shot solve, then quadprog's list. It is R only.
@@ -167,7 +180,11 @@ made-up DAQP outcome (`made_up_result()`), and a solve that keeps DAQP's
 unsnapped point (`solve_raw()`). `helper-quadprog.R` holds
 `test-quadprog.R`'s oracles: the KKT conditions of quadprog's own problem
 (`quadprog_kkt()`), problems in `solve.QP()`'s terms and inconsistent
-ones. Test files define nothing at file scope:
+ones. `helper-model.R` holds the model tests' oracle, a cold `qp_solve()`
+of the problem the model holds after each update (`warm_cold_diff()`,
+with `updated()` and `random_update()`, tested in `test-helpers.R`), and
+twin models, one a control, for the guards. Test files define nothing at
+file scope:
 `devtools::test(shuffle = TRUE)` runs their top level out of order.
 
 ## Continuous integration
