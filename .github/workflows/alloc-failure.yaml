@@ -26,7 +26,10 @@ jobs:
   # allocate with malloc() and check none of them (design section 11): a
   # failed one is a null pointer DAQP writes through, which no change zuqp
   # can make outside DAQP handles, and design section 11 puts it out of
-  # scope, as for every vendored C library in the family. zuqp's own C
+  # scope, as for every vendored C library in the family. Swept on
+  # 2026-12-27 with nothing exempt, 93 of 1,380 positions crashed and three
+  # solved at a wrong point, which is #38: a null work->v makes DAQP ignore
+  # f. zuqp's own C
   # allocates through R (R_alloc(), R's vectors), from libR, so those are
   # still counted and failed, and they are what this sweep is for: an R
   # error that unwinds out of zuqp's C must leave nothing DAQP owns behind
@@ -44,8 +47,11 @@ jobs:
       run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R
       exempt-callers: "zuqp.so"
       # R's own failures: "cannot allocate vector", "cannot allocate memory
-      # block" from R_alloc(), "memory exhausted", "could not allocate".
-      expect-pattern: "cannot allocate|could not allocate|memory exhausted|Out of memory"
+      # block" from R_alloc(), "memory exhausted", "could not allocate";
+      # strerror()'s "Cannot allocate memory" when R cannot open the
+      # package's lazy-load database, and capture.output()'s "allocation of
+      # text connection failed".
+      expect-pattern: "[Cc]annot allocate|could not allocate|memory exhausted|Out of memory|allocation of .* failed"
       # Every failure past the floor is inside a call to zuqp, which the
       # exercise names.
       target-pattern: "zuqp alloc-exercise failed in"
