@@ -199,3 +199,289 @@ test_that("random_update() keeps x0 feasible, infinite sides infinite and equali
     )
   }
 })
+
+test_that("inner_oracle() gives the closed form of a separable problem", {
+  # With a diagonal H each coordinate is soft-thresholded, then clipped:
+  # b_j = clip(sign(g_j) max(|g_j| - lasso_j, 0) / (h_j + ridge_j), lo, hi).
+  h <- c(2, 1, 4, 0.5)
+  g <- c(3, -0.5, -6, 1)
+  lasso <- c(1, 1, 0.5, 0)
+  ridge <- c(0, 0.5, 0, 0.5)
+  lo <- c(-Inf, -1, -1, 0)
+  hi <- c(0.75, Inf, Inf, Inf)
+  want <- sign(g) * pmax(abs(g) - lasso, 0) / (h + ridge)
+  want <- pmin(pmax(want, lo), hi)
+  ora <- inner_oracle(diag(h), g, lasso, ridge, lo, hi)
+  expect_identical(
+    list(err = max(abs(ora$beta - want)) < 1e-14, want = want),
+    list(err = TRUE, want = c(0.75, 0, -1, 1))
+  )
+})
+
+test_that("inner_split() is the inner problem: the same objective and box", {
+  withr::local_seed(29)
+  case <- inner_cases()[[3]]
+  k <- length(case$g)
+  b <- stats::runif(k, pmax(case$lo, -3), pmin(case$hi, 3))
+  z <- c(pmax(b, 0), pmax(-b, 0))
+  bad <- character()
+  for (scale in c(1, 1e-3)) {
+    p <- inner_split(case, scale)
+    split <- 0.5 * sum(z * (p$H %*% z)) + sum(p$f * z)
+    inner <- 0.5 *
+      sum(b * (case$H %*% b)) -
+      sum(case$g * b) +
+      sum(case$la * abs(b)) +
+      0.5 * sum(case$ri * b^2)
+    if (abs(split - scale * inner) > 1e-12 * max(1, abs(scale * inner))) {
+      bad <- c(bad, "objective")
+    }
+    # z is within the bounds form's box, and the rows form's rows hold.
+    if (!all(z >= p$lower & z <= p$upper)) {
+      bad <- c(bad, "box")
+    }
+    q <- inner_split(case, scale, rows = TRUE)
+    if (max(abs(as.vector(q$A %*% z) - b)) > 1e-15) bad <- c(bad, "rows")
+  }
+  if (!identical(inner_beta(z), b)) {
+    bad <- c(bad, "inner_beta")
+  }
+  expect_identical(bad, character())
+})
+
+test_that("lp_vertex_optimum() finds the published optimum, and NULL when infeasible", {
+  wyndor <- qp_problem(
+    NULL,
+    -c(3, 5),
+    A = rbind(c(1, 0), c(0, 2), c(3, 2)),
+    bl = -Inf,
+    bu = c(4, 12, 18),
+    lower = 0
+  )
+  v <- lp_vertex_optimum(wyndor)
+  none <- qp_problem(
+    NULL,
+    c(1, 1),
+    A = matrix(c(1, 1), 1),
+    bl = 3,
+    bu = Inf,
+    lower = 0,
+    upper = 1
+  )
+  expect_identical(
+    list(
+      x = rel_err(v$x, c(2, 6)) < 1e-12,
+      value = rel_err(v$value, -36) < 1e-12,
+      none = lp_vertex_optimum(none)
+    ),
+    list(x = TRUE, value = TRUE, none = NULL)
+  )
+})
+
+test_that("psd_known_qp() is a KKT point by construction, with a singular H", {
+  withr::local_seed(31)
+  p <- psd_known_qp(n = 6, rank = 3, r = 3, n_active = 3)
+  k <- kkt_residuals(p, p$x0, p$duals0)
+  expect_identical(
+    list(
+      kkt = max(unlist(k)) < 1e-14,
+      rank = qr(p$H)$rank,
+      active = sum(p$duals0 != 0),
+      value = p$value == 0.5 * sum(p$x0 * (p$H %*% p$x0)) + sum(p$f * p$x0)
+    ),
+    list(kkt = TRUE, rank = 3L, active = 3L, value = TRUE)
+  )
+})
+
+test_that("enumerate_binaries() finds a hand-worked optimum, its ties, and NULL", {
+  # min 1/2 |x|^2 - 0.3 x1 - 0.8 x2 over {0, 1}^2: (0, 1), -0.3. With
+  # f = -(0.5, 0.5) the four corners tie at 0. The {0, 1} default where
+  # neither bound is given; a binary row, x1 + x2 in {1, 4} with f = -(1,
+  # 1): (0.5, 0.5), -0.75, where the row as an interval would give (1, 1),
+  # -1. And no assignment feasible: x1 in {0, 1} with x1 >= 2 by a row.
+  p <- qp_problem(diag(2), c(-0.3, -0.8), lower = 0, upper = 1)
+  ora <- enumerate_binaries(p, 1:2, leaf = quadprog_leaf)
+  tie <- p
+  tie$f <- c(-0.5, -0.5)
+  q <- qp_problem(diag(2), c(-0.3, -0.8))
+  r <- qp_problem(diag(2), c(-1, -1), A = matrix(1, 1, 2), bl = 1, bu = 4)
+  s <- qp_problem(
+    diag(1),
+    0,
+    A = matrix(1),
+    bl = 2,
+    bu = Inf,
+    lower = 0,
+    upper = 1
+  )
+  got <- list(
+    x = round(ora$x, 12),
+    value = round(ora$value, 12),
+    ties = ora$ties,
+    tie = enumerate_binaries(tie, 1:2, leaf = quadprog_leaf)$ties,
+    default = round(enumerate_binaries(q, 1:2, leaf = quadprog_leaf)$value, 12),
+    row = round(
+      enumerate_binaries(r, binary_rows = 1, leaf = quadprog_leaf)$value,
+      12
+    ),
+    none = enumerate_binaries(s, 1, leaf = quadprog_leaf)
+  )
+  expect_identical(
+    got,
+    list(
+      x = c(0, 1),
+      value = -0.3,
+      ties = 1L,
+      tie = 4L,
+      default = -0.3,
+      row = -0.75,
+      none = NULL
+    )
+  )
+})
+
+test_that("the leaves are NULL when infeasible, and kkt_leaf() takes nothing on trust", {
+  infeasible <- qp_problem(
+    diag(2),
+    c(0, 0),
+    lower = c(1, 0),
+    upper = c(1, 1),
+    A = matrix(1, 1, 2),
+    bl = 3,
+    bu = 3
+  )
+  # An outcome that is neither a solution nor infeasible is an error.
+  unbounded <- qp_problem(NULL, c(-1, 0), lower = 0)
+  err <- stop_of(kkt_leaf(unbounded))
+  expect_identical(
+    list(
+      quadprog = quadprog_leaf(infeasible),
+      kkt = kkt_leaf(infeasible),
+      lp = lp_leaf(utils::modifyList(infeasible, list(H = NULL))),
+      unbounded = grepl("unbounded", conditionMessage(err), fixed = TRUE)
+    ),
+    list(quadprog = NULL, kkt = NULL, lp = NULL, unbounded = TRUE)
+  )
+})
+
+test_that("random_miqp() is feasible at x0, its binaries on their sides", {
+  withr::local_seed(37)
+  bad <- character()
+  for (rank in c(5, 2)) {
+    p <- random_miqp(n = 5, nb = 3, r = 2, rank = rank)
+    b <- p$binary
+    at <- as.vector(p$A %*% p$x0)
+    ok <- c(
+      sides = all(p$x0[b] == p$lower[b] | p$x0[b] == p$upper[b]),
+      box = all(p$x0 >= p$lower & p$x0 <= p$upper),
+      rows = all(at >= p$bl & at <= p$bu),
+      rank = identical(qr(p$H)$rank, as.integer(rank))
+    )
+    if (!all(ok)) bad <- c(bad, paste(rank, names(ok)[!ok]))
+  }
+  p <- random_miqp(n = 4, nb = 2, r = 1, zero_one = TRUE)
+  if (!identical(c(p$lower[1:2], p$upper[1:2]), c(0, 0, 1, 1))) {
+    bad <- c(bad, "zero_one")
+  }
+  expect_identical(bad, character())
+})
+
+test_that("the helpers pass binary as given, not binary_rows in its place", {
+  # problem$binary would match binary_rows partially when there is no
+  # binary: the helpers read problem[["binary"]].
+  p <- qp_problem(
+    diag(2),
+    c(1, 1),
+    A = matrix(1, 1, 2),
+    bl = 0,
+    bu = 1,
+    lower = 0,
+    upper = 1
+  )
+  p$binary_rows <- 1L
+  expect_identical(
+    list(
+      daqp_view(p)$sense,
+      solve_binary(p)$status,
+      solve_raw(p)$status,
+      qp_solve_model(model_binary(p))$status
+    ),
+    list(c(0L, 0L, 16L), "optimal", "optimal", "optimal")
+  )
+})
+
+test_that("binary_diff() is empty for the enumerated optimum and names each difference", {
+  p <- qp_problem(diag(2), c(-0.3, -0.8), lower = 0, upper = 1)
+  ora <- enumerate_binaries(p, 1:2, leaf = quadprog_leaf)
+  good <- list(x = c(0, 1), value = -0.3, success = TRUE, status = "optimal")
+  diff_of <- function(...) {
+    binary_diff(utils::modifyList(good, list(...)), ora, p$lower, p$upper, 1:2)
+  }
+  expect_identical(
+    list(
+      good = diff_of(),
+      status = diff_of(success = FALSE, status = "infeasible"),
+      value = grepl("^value", diff_of(value = -0.2)),
+      x = any(grepl("^x off", diff_of(x = c(1, 0)))),
+      sides = diff_of(x = c(0, 1 - 1e-9))
+    ),
+    list(
+      good = character(),
+      status = "status infeasible",
+      value = TRUE,
+      x = TRUE,
+      sides = "a binary off its sides"
+    )
+  )
+})
+
+test_that("inner_diff() is empty for the oracle's own answer and names each difference", {
+  case <- inner_cases()[[4]]
+  ora <- inner_oracle(case$H, case$g, case$la, case$ri, case$lo, case$hi)
+  # A zero at the lower bound 0 moved off it: both patterns change.
+  zero <- which(ora$beta == 0 & case$lo == 0)[[1]]
+  b <- ora$beta
+  b[zero] <- 1e-12
+  expect_identical(
+    list(
+      own = inner_diff(ora$beta, case, ora),
+      moved = inner_diff(b, case, ora),
+      off = any(grepl("^b off", inner_diff(ora$beta + 1e-6, case, ora)))
+    ),
+    list(
+      own = character(),
+      moved = c("zero pattern", "lower-bound pattern"),
+      off = TRUE
+    )
+  )
+})
+
+test_that("outcome_class() and kkt_diff() report what they are given", {
+  p <- qp_problem(
+    diag(2),
+    c(-2, -2),
+    A = matrix(1, 1, 2),
+    bu = 1,
+    lower = c(0.75, -Inf)
+  )
+  good <- list(x = c(0.75, 0.25), duals = c(-0.5, 0, 1.75), success = TRUE)
+  expect_identical(
+    list(
+      taken = outcome_class(1),
+      refused = outcome_class(qp_settings(iter_limit = 0)),
+      kkt = kkt_diff(p, good),
+      wrong = any(grepl(
+        "^stationarity",
+        kkt_diff(p, utils::modifyList(good, list(duals = c(0.5, 0, 1.75))))
+      )),
+      failed = kkt_diff(p, list(success = FALSE, status = "infeasible"))
+    ),
+    list(
+      taken = "taken",
+      refused = "zuqp_invalid_argument",
+      kkt = character(),
+      wrong = TRUE,
+      failed = "status infeasible"
+    )
+  )
+})

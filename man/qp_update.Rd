@@ -49,8 +49,9 @@ The model is changed in place, and every copy of it sees the change.
 
 The arguments are checked as \code{\link[=qp_solve]{qp_solve()}} checks them, and against the
 model: \code{H} and \code{A} must keep their dimensions, the vectors their lengths,
-every bound and row its equality status (equal sides or not), and a model
-made with \code{H = NULL} takes no \code{H}. A refusal is an error of class
+every bound and row its equality status (equal sides or not), every
+binary bound and row both its sides finite, and a model made with
+\code{H = NULL} takes no \code{H}. A refusal is an error of class
 \code{zuqp_invalid_argument}, raised before anything reaches the model, which
 is left exactly as it was, whichever argument was at fault.
 }

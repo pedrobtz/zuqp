@@ -20,7 +20,7 @@ adds the closing stages every package in the portfolio has.
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | [#27](https://github.com/pedrobtz/zuqp/pull/27) | 2026-12-27 |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | [#28](https://github.com/pedrobtz/zuqp/pull/28) | 2026-12-27 |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | [#29](https://github.com/pedrobtz/zuqp/pull/29) | 2026-12-27 |
-| 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | | |
+| 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | [#30](https://github.com/pedrobtz/zuqp/pull/30) | 2026-12-27 |
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | | |
 | 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | | |
@@ -511,6 +511,43 @@ models.
 **Design.** [§2](design.md#2-scope), [§6](design.md#6-problem-mapping),
 [§8](design.md#8-numerical-policy) and [§11](design.md#11-limits),
 D17, D19 and D20.
+
+**Done.** 2026-12-27. The decisions the stage settled (the `polish`
+field, the binaries' indices and defaults, the polish algorithm, the
+binary snap) and what it measured (`eps_prox`, the unbounded LP, the
+branch-and-bound limits) are dated in design §5, §6, §8 and §11.
+Deviations, each dated 2026-12-27:
+
+- The inner problems are solved in two forms. With the box as bounds on
+  `p` and `q`, the coefficients meet 1e-9 and the zero and bound
+  patterns are exact, at scales 1e-3, 1 and 1e3. With the box as rows
+  of `A` beside `p, q >= 0`, the coefficients meet 1e-9 at 1e-3 and 1e3,
+  but the patterns are not asserted: rows are not snapped (D20).
+- "Without polish, `x` exactly on its active bounds" is checked at scale
+  1 with `primal_tol = 1e-12`, together with DAQP's own point missing
+  some of those bounds, so the test sees the snap do the work; and the
+  same file checks that without polish some case misses 1e-9 at scale
+  1e-3, which is why polish exists.
+- The binary MIQPs with a singular `H` compare the value only, to 1e-6,
+  as `x` is not unique there.
+- Beyond the list: polish kept and refused on made-up outcomes, one per
+  check it makes; `eps_prox`'s three meanings by hand; LPs as models,
+  warm against cold; QPs with a singular `H` built from their KKT
+  conditions; the binaries snapped to their sides after a branch and
+  bound, at `primal_tol` and past it; the pruning tolerances against
+  the knapsack's optimum; polish's sign and rank tolerances at their
+  limits and either side; and `binary` and `binary_rows` refused as
+  indices, on every kind of bad value.
+- Under gctorture the new tests collect what differs and assert once,
+  as an expectation costs 0.2 to 0.4 s at step 500, and the settings
+  refusals, which took 37 s, now do too. The eight test files the stage
+  touched took 87.2 s at step 500 locally, against 82.6 s for the six
+  of them that existed before, so the suite grew by about 5 s, and
+  `quick-step` stays at its default.
+- A test helper read `problem$binary`, which matched `binary_rows`
+  partially when no `binary` was given, and made the binary-rows
+  enumeration look like a DAQP defect; the helpers read
+  `problem[["binary"]]` now, with a test of their own.
 
 ## Stage 6 — Test sets, edge cases and benchmarks
 

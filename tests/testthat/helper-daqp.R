@@ -11,19 +11,23 @@ prepared <- function(problem) {
     problem$bl,
     problem$bu,
     problem$lower,
-    problem$upper
+    problem$upper,
+    binary = problem[["binary"]],
+    binary_rows = problem[["binary_rows"]]
   )
 }
 
 # qp_solve() with the attribute "daqp": DAQP's unsnapped x, the sides of the
 # working set (`lower`), whether equality elimination ran (`reduced`),
-# `n_prox`, and the setup's flag (src/zqp_result.c).
+# `n_prox`, the setup's flag, and whether a polish was kept (`polished`)
+# (src/zqp_result.c). The problem's `binary` and `binary_rows` are passed on.
 solve_raw <- function(problem, settings = qp_settings()) {
   zqp_call_solve(prepared(problem), settings, raw = TRUE)
 }
 
 # The DAQPProblem src/zqp_pack.c builds: n, m, ms, H, f, A (row-major, flat),
-# blower, bupper, sense, and the settings as DAQP reads them.
+# blower, bupper, sense, the settings as DAQP reads them, and zuqp's own
+# has_binary and polish.
 daqp_view <- function(problem, settings = qp_settings()) {
   p <- prepared(problem)
   .Call(
@@ -35,13 +39,15 @@ daqp_view <- function(problem, settings = qp_settings()) {
     p$bu,
     p$lower,
     p$upper,
+    p[["binary"]],
     settings
   )
 }
 
 # A zuqp_result built by src/zqp_result.c from a made-up outcome of DAQP's:
 # exit flag `code`, point `x`, multipliers `lam`, the working set `active`
-# with its sides `lower`, and `n_prox`.
+# with its sides `lower`, and `n_prox`, for the problem with its binaries
+# and `settings` (polish among them).
 made_up_result <- function(
   problem,
   code,
@@ -49,13 +55,14 @@ made_up_result <- function(
   lam = NULL,
   active = NULL,
   lower = NULL,
-  n_prox = 0L
+  n_prox = 0L,
+  settings = qp_settings()
 ) {
   p <- prepared(problem)
   m <- length(p$lower) + length(p$bl)
   .Call(
     zqp_test_result,
-    list(p$H, p$f, p$A, p$bl, p$bu, p$lower, p$upper, qp_settings()),
+    list(p$H, p$f, p$A, p$bl, p$bu, p$lower, p$upper, p[["binary"]], settings),
     list(
       as.integer(code),
       as.double(x),

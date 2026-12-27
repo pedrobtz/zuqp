@@ -1,21 +1,25 @@
 # qp_settings() (design section 5): every field of DAQPSettings at the pin,
-# under DAQP's name and default. The oracles are DAQP's own
-# daqp_default_settings(), read through C (zqp_default_settings), and the
-# struct in types.h; what reaches DAQP is read back from the struct C fills
-# (zqp_settings_roundtrip).
+# under DAQP's name and default, then zuqp's own `polish` (D20). The oracles
+# are DAQP's own daqp_default_settings(), read through C
+# (zqp_default_settings), and the struct in types.h; what reaches DAQP is
+# read back from the struct C fills (zqp_settings_roundtrip), and `polish`
+# from the problem C packs (zqp_test_pack).
 
-test_that("qp_settings() is daqp_default_settings(), all 19 fields", {
+test_that("qp_settings() is daqp_default_settings(), all 19 fields, then polish", {
   daqp <- .Call(zqp_default_settings)
   expect_length(daqp, 19)
   ours <- qp_settings()
   expect_s3_class(ours, "zuqp_settings")
-  expect_identical(unclass(ours), daqp)
+  expect_identical(names(ours), c(names(daqp), "polish"))
+  expect_identical(unclass(ours)[names(daqp)], daqp)
   # And so are the types: integer for DAQP's int fields, double for the
   # rest.
   expect_identical(
-    vapply(ours, typeof, ""),
+    vapply(ours, typeof, "")[names(daqp)],
     vapply(daqp, typeof, "")
   )
+  # zuqp's own setting is off unless asked for.
+  expect_identical(ours$polish, FALSE)
 })
 
 test_that("the fields are DAQPSettings's, in its order", {
@@ -41,9 +45,9 @@ test_that("the fields are DAQPSettings's, in its order", {
   decl <- decl[lengths(decl) == 3]
   fields <- vapply(decl, `[[`, "", 3)
   types <- vapply(decl, `[[`, "", 2)
-  expect_identical(names(qp_settings()), fields)
+  expect_identical(names(qp_settings()), c(fields, "polish"))
   expect_identical(
-    unname(vapply(qp_settings(), typeof, "")),
+    unname(vapply(qp_settings()[fields], typeof, "")),
     ifelse(types == "int", "integer", "double")
   )
 })
@@ -69,10 +73,12 @@ test_that("every field reaches DAQP as given", {
     time_limit = 3.25,
     w_soft = 4.25,
     eq_reduction = 1,
-    presolve = 0
+    presolve = 0,
+    polish = TRUE
   )
   back <- .Call(zqp_settings_roundtrip, given)
-  expect_identical(back, unclass(given))
+  expect_identical(back, unclass(given)[names(back)])
+  expect_identical(names(back), setdiff(names(given), "polish"))
   expect_identical(back$primal_tol, 1.5e-7)
   expect_identical(back$iter_limit, 12345L)
   expect_identical(back$eq_reduction, 1L)
@@ -80,6 +86,12 @@ test_that("every field reaches DAQP as given", {
   defaults <- .Call(zqp_default_settings)
   for (name in names(defaults)) {
     expect_false(identical(back[[name]], defaults[[name]]), label = name)
+  }
+  # polish is zuqp's, not DAQP's: it reaches the problem C packs.
+  p <- valid_args()
+  for (polish in c(TRUE, FALSE)) {
+    v <- daqp_view(p, settings = qp_settings(polish = polish))
+    expect_identical(v$polish, polish)
   }
 })
 
@@ -135,8 +147,10 @@ test_that("whole-number fields take doubles and become integers", {
 })
 
 test_that("each field refuses what is not one number of its kind", {
-  # Every field: NA, a string, a logical (presolve aside), two numbers, none,
-  # a list and a classed number.
+  # Every field: NA, a string, a logical (presolve and polish aside), two
+  # numbers, none, a list and a classed number; polish, which is TRUE or
+  # FALSE, refuses a number and two logicals too.
+  got <- character()
   for (name in names(qp_settings())) {
     bad <- list(
       NA,
@@ -148,19 +162,30 @@ test_that("each field refuses what is not one number of its kind", {
       list(1),
       as.difftime(1, units = "secs")
     )
-    if (name != "presolve") {
+    if (!name %in% c("presolve", "polish")) {
       bad <- c(bad, list(TRUE))
+    }
+    if (name == "polish") {
+      bad <- c(
+        bad,
+        list(1, 0L, c(TRUE, FALSE), logical(), structure(TRUE, class = "x"))
+      )
     }
     for (value in bad) {
       args <- list(value)
       names(args) <- name
-      expect_error(
-        do.call(qp_settings, args),
-        class = "zuqp_invalid_argument",
-        label = paste(name, "=", deparse(value))
-      )
+      got[[paste(name, "=", deparse(value))]] <- outcome_class(do.call(
+        qp_settings,
+        args
+      ))
     }
   }
+  # One comparison for all of them: cheaper under gctorture than one
+  # expectation each.
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
 })
 
 test_that("each field refuses values outside its range", {
@@ -185,18 +210,23 @@ test_that("each field refuses values outside its range", {
     eq_reduction = list(2, -2, 0.5, Inf),
     presolve = list(2, -1, 0.5)
   )
-  expect_setequal(names(refused), names(qp_settings()))
+  # polish has no range: TRUE and FALSE are its only values (above).
+  expect_setequal(names(refused), setdiff(names(qp_settings()), "polish"))
+  got <- character()
   for (name in names(refused)) {
     for (value in refused[[name]]) {
       args <- list(value)
       names(args) <- name
-      expect_error(
-        do.call(qp_settings, args),
-        class = "zuqp_invalid_argument",
-        label = paste(name, "=", value)
-      )
+      got[[paste(name, "=", value)]] <- outcome_class(do.call(
+        qp_settings,
+        args
+      ))
     }
   }
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
   # The range's own ends are accepted.
   expect_identical(qp_settings(primal_tol = 0)$primal_tol, 0)
   expect_identical(qp_settings(iter_limit = 1)$iter_limit, 1L)
@@ -214,6 +244,19 @@ test_that("qp_solve() checks settings again after they are changed", {
   )
   s <- qp_settings()
   s$primal_tol <- NA
+  expect_error(
+    qp_solve(diag(2), c(1, 1), settings = s),
+    class = "zuqp_invalid_argument"
+  )
+  # zuqp's own field too: changed to NA, or taken out.
+  s <- qp_settings()
+  s$polish <- NA
+  expect_error(
+    qp_solve(diag(2), c(1, 1), settings = s),
+    class = "zuqp_invalid_argument"
+  )
+  s <- qp_settings()
+  s$polish <- NULL
   expect_error(
     qp_solve(diag(2), c(1, 1), settings = s),
     class = "zuqp_invalid_argument"

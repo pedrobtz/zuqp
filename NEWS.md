@@ -15,7 +15,7 @@
   to every bound in the final working set.
 
 * `qp_settings()` takes all 19 of DAQP's settings, under DAQP's names and
-  with its defaults (#7).
+  with its defaults (#7), and `polish`, zuqp's own (#10).
 
 * `qp_solve_quadprog()` takes `quadprog::solve.QP()`'s arguments and
   returns its list, so code written for quadprog moves over with a rename
@@ -37,6 +37,25 @@
   DAQP refuses is formed again before each solve, so the solve reports
   on the updated problem. A model restored by `readRDS()` is an error of
   class `zuqp_invalid_model`.
+
+* `qp_solve()` and `qp_model()` take binary constraints (#10): `binary`
+  names variables and `binary_rows` rows of `A`, by index or as a logical
+  vector, and each takes one of its two sides, `{0, 1}` for a variable
+  with no bounds, by DAQP's branch and bound. `H` may be singular, or
+  `NULL` for a mixed-integer LP. Both sides must be finite, and together
+  they name at most `n` bounds and rows; a model keeps its binary set and
+  takes updates of the sides. After a branch and bound `duals` and
+  `active` are `NA`, `optimal_inexact` counts as a `success`, a limit
+  reached with an integer-feasible point is the status `feasible`, and
+  each binary is set exactly to its side.
+
+* `qp_settings(polish = TRUE)`, zuqp's own setting, solves the final
+  working set of a semidefinite problem or an LP again with the original
+  `H`, and keeps the result only when it is feasible, its multipliers
+  have the right signs and its KKT residual is no larger (#10). On
+  zuactglm's split-form lasso problems it gives the coefficients to 1e-9
+  where DAQP's proximal stop test leaves them further off. `eps_prox`'s
+  three meanings (automatic, forced, off) are documented as measured.
 
 * Invalid input is an error of class `zuqp_invalid_argument`, and a setup
   DAQP refuses for a reason other than infeasibility one of class

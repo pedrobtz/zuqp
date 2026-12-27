@@ -42,7 +42,9 @@ v0.12.1 and added `zuqp_info()` and `ctest/`. Stage 2 (#7, 2026-12-27)
 added `qp_solve()`, `qp_settings()` and the `zuqp_result` print method.
 Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`. Stage 4 (#9,
 2026-12-27) added the warm-started models: `qp_model()`, `qp_update()`,
-`qp_solve_model()` and the `zuqp_model` print method.
+`qp_solve_model()` and the `zuqp_model` print method. Stage 5 (#10,
+2026-12-27) added binary constraints (`binary`, `binary_rows`) and the
+`polish` setting, and tested semidefinite problems and LPs.
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -89,11 +91,18 @@ To be written as stages land; see design §4. So far:
   `zqp_run.c` then owns DAQP's memory from setup to free and includes no
   R header (an `#error` enforces it), so nothing in it can longjmp; only
   then does `zqp_result.c` build the R list: statuses, `success`, the
-  snap, `duals` and `active`. `zqp.h` is the plain-C struct between them,
-  `zqp_r.h` the declarations of the files that use R.
+  snap (the binaries' too, after a branch and bound), `duals` and
+  `active`, and the polish when asked. `zqp_polish.c` is the polish
+  (design §8, D20), plain C that calls neither R nor DAQP, given work
+  arrays `zqp_result.c` takes from `R_alloc()`. `zqp.h` is the plain-C
+  struct between them, `zqp_r.h` the declarations of the files that use
+  R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
-  it, under the names its caller's arguments have (`labels`),
-  `R/settings.R` the 19 settings, `R/conditions.R` holds the classed
+  it, under the names its caller's arguments have (`labels`), the
+  binaries among them (`zqp_binaries()`: the `{0, 1}` default, finite
+  sides, the count); `R/settings.R` the 19 settings and zuqp's `polish`,
+  which C reads beside the problem rather than into `DAQPSettings`;
+  `R/conditions.R` holds the classed
   conditions, and `R/result.R` the `format()` and `print()` methods.
 - `src/Makevars` and `Makevars.win` (alike but for a comment) set
   `-DPROFILING`, DAQP's include path and `PKG_CFLAGS = $(C_VISIBILITY)`,
@@ -183,8 +192,13 @@ unsnapped point (`solve_raw()`). `helper-quadprog.R` holds
 ones. `helper-model.R` holds the model tests' oracle, a cold `qp_solve()`
 of the problem the model holds after each update (`warm_cold_diff()`,
 with `updated()` and `random_update()`, tested in `test-helpers.R`), and
-twin models, one a control, for the guards. Test files define nothing at
-file scope:
+twin models, one a control, for the guards. `helper-semidefinite.R`
+holds zuactglm's inner-problem cases and its brute-force oracle (ported,
+MIT, the same author), the split form, LP vertex enumeration and QPs
+built from their KKT conditions; `helper-binary.R` the enumeration of the
+binaries, its leaves and random MIQPs. Problem lists are read with
+`[["binary"]]`, never `$binary`, which would match `binary_rows`
+partially. Test files define nothing at file scope:
 `devtools::test(shuffle = TRUE)` runs their top level out of order.
 
 ## Continuous integration

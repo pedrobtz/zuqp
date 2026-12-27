@@ -2,8 +2,8 @@
 #'
 #' Every field of DAQP's `DAQPSettings` at the bundled release, under DAQP's
 #' name and with the default `daqp_default_settings()` gives it (design
-#' section 5). The first ten are the ones most problems need; the rest tune
-#' DAQP's numerics.
+#' section 5), and one setting of zuqp's own, `polish`. The first eleven are
+#' the ones most problems need; the rest tune DAQP's numerics.
 #'
 #' Three defaults differ from what a quadprog user might expect:
 #' `eps_prox = -1e-6` means *automatic* proximal regularisation of a singular
@@ -17,28 +17,57 @@
 #' gives `progress_tol` as `1e-6`; the code uses `1e-14`
 #' ([zuqp#21](https://github.com/pedrobtz/zuqp/issues/21)).
 #'
+#' @section Semidefinite problems and polish:
+#' A singular `H`, and a linear program (`H = NULL`), are solved by
+#' proximal-point iterations, which DAQP stops on an absolute test: on a
+#' problem whose terms are small the solution can be further from the optimum
+#' than `primal_tol`. `polish = TRUE` then solves the KKT system of the final
+#' working set once more, with the original `H`: the free variables and the
+#' multipliers of the active rows, with every active bound held at its side.
+#' The polished point replaces DAQP's only when it is still feasible to
+#' within `primal_tol`, its multipliers have their sides' signs, and its KKT
+#' residual is no larger; otherwise the result is DAQP's own. It is applied
+#' to every successful solve without binary constraints, costs time cubic in
+#' the number of free variables and active rows, and is never applied after
+#' a branch and bound, whose final working set is not the solution's (D16,
+#' D20).
+#'
 #' @param primal_tol Tolerance on constraint violation: a constraint is
 #'   satisfied when it is violated by at most this much. A number, at
 #'   least 0.
 #' @param dual_tol Tolerance on the sign of a multiplier. A number, at
 #'   least 0.
 #' @param iter_limit The iteration at which a solve stops with status
-#'   `"iteration_limit"`. A whole number from 1 to `.Machine$integer.max`.
+#'   `"iteration_limit"`; in a branch and bound it bounds each relaxation,
+#'   not the tree. A whole number from 1 to `.Machine$integer.max`.
 #' @param time_limit Seconds after which a solve stops with status
-#'   `"time_limit"`, checked every 32 iterations; `0` or `Inf` for no limit.
-#'   A number, at least 0.
+#'   `"time_limit"`, checked every 32 iterations, and in a branch and bound
+#'   every 32 nodes, where a limit reached with an integer-feasible point is
+#'   the status `"feasible"`; `0` or `Inf` for no limit. A number, at least
+#'   0.
 #' @param eps_prox Proximal regularisation of a singular `H`: negative for
-#'   automatic, with `abs(eps_prox)` as its size; `0` for none; positive to
-#'   regularise every solve. A finite number.
+#'   automatic, with `abs(eps_prox)` as its size, which regularises a
+#'   singular `H` only; `0` for none, so that a singular `H` is refused at
+#'   setup (`zuqp_setup_error`, status `"nonconvex"`); positive to
+#'   regularise every solve, a positive definite `H` included. A linear
+#'   program is always solved by proximal-point iterations. A finite
+#'   number.
 #' @param eq_reduction Elimination of equality constraints before the
 #'   solve: `0` when DAQP judges it worthwhile, `1` always, `-1` never.
 #' @param rel_subopt,abs_subopt Relative and absolute suboptimality a
-#'   branch and bound may accept when it prunes. Numbers, at least 0.
+#'   branch and bound may accept when it prunes: it stops at a point within
+#'   them of the optimum, in fewer nodes, and reports it `"optimal"`.
+#'   Numbers, at least 0.
 #' @param fval_bound An upper bound on the objective: a solve whose
-#'   objective passes it stops as `"infeasible"`. A number or `Inf`, which is
-#'   taken as DAQP's infinity, `1e30`.
+#'   objective passes it stops as `"infeasible"`, and a branch and bound
+#'   prunes every node above it. A number or `Inf`, which is taken as
+#'   DAQP's infinity, `1e30`.
 #' @param presolve Whether to presolve a problem with binary constraints: `1`
-#'   or `TRUE`, `0` or `FALSE`.
+#'   or `TRUE`, `0` or `FALSE`. A model with binary constraints is presolved
+#'   again at each update.
+#' @param polish zuqp's own: whether to polish a solution by solving the KKT
+#'   system of its working set with the original `H` (see "Semidefinite
+#'   problems and polish"). `TRUE` or `FALSE`.
 #' @param zero_tol What DAQP treats as zero. A number, at least 0.
 #' @param pivot_tol,sing_tol,refactor_tol Pivot thresholds of DAQP's LDL
 #'   factorisation: below `pivot_tol` a constraint may be swapped out, below
@@ -54,13 +83,15 @@
 #'   which zuqp does not yet expose: `rho_soft` a number above 0, `w_soft` at
 #'   least 0.
 #'
-#' @returns A list of class `zuqp_settings` with the 19 fields in
-#'   `DAQPSettings`'s order: integers for `cycle_tol`, `iter_limit`,
-#'   `eq_reduction` and `presolve`, doubles for the rest.
+#' @returns A list of class `zuqp_settings`: the 19 fields in
+#'   `DAQPSettings`'s order, integers for `cycle_tol`, `iter_limit`,
+#'   `eq_reduction` and `presolve` and doubles for the rest, then `polish`, a
+#'   logical.
 #' @export
 #' @examples
 #' qp_settings()$primal_tol
 #' qp_settings(iter_limit = 50, time_limit = Inf)$time_limit
+#' qp_settings(primal_tol = 1e-12, polish = TRUE)$polish
 qp_settings <- function(
   primal_tol = 1e-6,
   dual_tol = 1e-12,
@@ -72,6 +103,7 @@ qp_settings <- function(
   abs_subopt = 0,
   fval_bound = 1e30,
   presolve = 1L,
+  polish = FALSE,
   zero_tol = 1e-11,
   pivot_tol = 1e-8,
   progress_tol = 1e-14,
@@ -102,7 +134,8 @@ qp_settings <- function(
       time_limit = time_limit,
       w_soft = w_soft,
       eq_reduction = eq_reduction,
-      presolve = presolve
+      presolve = presolve,
+      polish = polish
     ),
     call = sys.call()
   )
@@ -136,14 +169,20 @@ zqp_setting_kinds <- c(
   presolve = "flag"
 )
 
+# The fields of a zuqp_settings list: DAQPSettings's, then zuqp's own
+# `polish`, which is not DAQP's (design section 5, D20), so src/zqp_pack.c
+# reads it apart from the table of DAQP's fields.
+zqp_settings_names <- c(names(zqp_setting_kinds), "polish")
+
 # DAQP's infinity, DAQP_INF in constants.h.
 zqp_daqp_inf <- 1e30
 
-# `values`, a list named as zqp_setting_kinds, checked and given the types C
-# reads: an integer for the counts and choices, a double for the rest.
+# `values`, a list named as zqp_settings_names, checked and given the types C
+# reads: an integer for the counts and choices, a double for the rest, and a
+# logical for `polish`.
 zqp_check_settings <- function(values, call = NULL) {
-  out <- vector("list", length(zqp_setting_kinds))
-  names(out) <- names(zqp_setting_kinds)
+  out <- vector("list", length(zqp_settings_names))
+  names(out) <- zqp_settings_names
   for (name in names(zqp_setting_kinds)) {
     out[[name]] <- zqp_check_setting(
       values[[name]],
@@ -152,6 +191,16 @@ zqp_check_settings <- function(values, call = NULL) {
       call
     )
   }
+  polish <- values[["polish"]]
+  if (
+    !is.logical(polish) ||
+      is.object(polish) ||
+      length(polish) != 1 ||
+      is.na(polish)
+  ) {
+    zqp_invalid("`polish` must be TRUE or FALSE.", call = call)
+  }
+  out[["polish"]] <- as.vector(polish)
   class(out) <- "zuqp_settings"
   out
 }

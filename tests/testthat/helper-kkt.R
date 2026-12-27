@@ -110,3 +110,23 @@ stationarity <- function(problem, res) {
   }
   g
 }
+
+# The KKT residuals of `res` that are out of tolerance, as text, character()
+# when none is: expect_kkt()'s test, for loops that collect and assert once.
+kkt_diff <- function(problem, res, tol = 1e-8, primal_tol = 1e-6) {
+  if (!isTRUE(res$success)) {
+    return(sprintf("status %s", res$status))
+  }
+  k <- kkt_residuals(problem, res$x, res$duals)
+  out <- character()
+  if (k$stationarity > tol) {
+    out <- c(out, sprintf("stationarity %g", k$stationarity))
+  }
+  if (k$infeasibility > primal_tol) {
+    out <- c(out, sprintf("infeasibility %g", k$infeasibility))
+  }
+  if (k$complementarity > tol) {
+    out <- c(out, sprintf("complementarity %g", k$complementarity))
+  }
+  out
+}

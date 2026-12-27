@@ -113,3 +113,11 @@ solve_with <- function(name, value, ...) {
 untimed <- function(res) {
   res[setdiff(names(res), c("solve_time", "setup_time"))]
 }
+
+# What evaluating `expr` comes to, as a string, for tests that collect many
+# outcomes and assert once (cheaper under gctorture than one expectation
+# each): "taken" if it returns, else the first class of its error.
+outcome_class <- function(expr) {
+  e <- stop_of(expr)
+  if (is.null(e)) "taken" else class(e)[[1]]
+}

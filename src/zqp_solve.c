@@ -9,14 +9,14 @@
 #include "zqp_r.h"
 
 SEXP zqp_solve_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
-                    SEXP s_lower, SEXP s_upper, SEXP s_settings,
-                    SEXP s_raw) {
+                    SEXP s_lower, SEXP s_upper, SEXP s_binary,
+                    SEXP s_settings, SEXP s_raw) {
   zqp_problem p;
   zqp_outcome out;
   char message[200];
 
-  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_settings,
-                   &p);
+  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
+                   s_settings, &p);
   zqp_alloc_outcome(&p, &out);
 
   zqp_run_once(&p, &out);
@@ -29,5 +29,5 @@ SEXP zqp_solve_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
              zqp_status_name(out.setup_flag), out.setup_flag);
     zqp_raise("zuqp_setup_error", message);
   }
-  return zqp_result(&p, &out, 0, Rf_asLogical(s_raw) == TRUE);
+  return zqp_result(&p, &out, Rf_asLogical(s_raw) == TRUE);
 }

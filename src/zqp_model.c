@@ -73,7 +73,8 @@ static void setup_error(const char *what, int flag, const char *after) {
 
 /* qp_model(): the arguments as zqp_prepare() left them. */
 SEXP zqp_model_new_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
-                        SEXP s_lower, SEXP s_upper, SEXP s_settings) {
+                        SEXP s_lower, SEXP s_upper, SEXP s_binary,
+                        SEXP s_settings) {
   zqp_problem packed;
   zqp_model *mdl;
   SEXP ptr;
@@ -81,8 +82,8 @@ SEXP zqp_model_new_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
 
   /* Checked and packed into R_alloc() buffers as for qp_solve(): any error
    * here comes before native memory exists. */
-  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_settings,
-                   &packed);
+  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
+                   s_settings, &packed);
 
   /* The owner first, with its finalizer: both allocate, and may raise. */
   ptr = PROTECT(R_MakeExternalPtr(NULL, model_tag(), R_NilValue));
@@ -156,8 +157,9 @@ static void overlay(double *to, SEXP given, int first, int count) {
 }
 
 /* The checks of the sides that need the model's current ones too: a lower
- * side above its upper, and an equality made an inequality or the reverse
- * (design section 7). `lo` and `up` hold the sides after the update. */
+ * side above its upper, an equality made an inequality or the reverse
+ * (design section 7), and an infinite side on a binary bound or row, which
+ * DAQP would relax (D17). `lo` and `up` hold the sides after the update. */
 static void check_sides(const zqp_model *mdl, const double *lo,
                         const double *up) {
   const zqp_problem *p = &mdl->p;
@@ -169,6 +171,13 @@ static void check_sides(const zqp_model *mdl, const double *lo,
     const char *lo_name = bound ? "lower" : "bl";
     const char *up_name = bound ? "upper" : "bu";
     const int was_equality = (p->sense[i] & DAQP_IMMUTABLE) != 0;
+    if ((p->sense[i] & DAQP_BINARY) && (lo[i] <= -DAQP_INF || up[i] >= DAQP_INF)) {
+      snprintf(message, sizeof(message),
+               "The update would give binary %s %d an infinite side: it "
+               "takes `%s` or `%s`, so both must be finite.",
+               bound ? "variable" : "row", k, lo_name, up_name);
+      zqp_raise("zuqp_invalid_argument", message);
+    }
     if (lo[i] > up[i]) {
       side_text(a, sizeof(a), lo[i]);
       side_text(b, sizeof(b), up[i]);
@@ -284,7 +293,7 @@ SEXP zqp_model_solve_call(SEXP ptr, SEXP s_raw) {
   /* The outcome's buffers before DAQP runs, the result after it. */
   zqp_alloc_outcome(&mdl->p, &out);
   zqp_model_solve(mdl, &out);
-  return zqp_result(&mdl->p, &out, 0, raw);
+  return zqp_result(&mdl->p, &out, raw);
 }
 
 /* What format() shows, or NULL for anything that is not a live model (a

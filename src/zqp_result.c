@@ -4,6 +4,7 @@
  * for any other (D19); success (D18); duals and active from the final
  * working set, NA without success (D16); x snapped to the active bounds
  * (D20); regularised from the problem DAQP solved (D19). */
+#include <math.h>
 #include <string.h>
 
 #include "zqp_r.h"
@@ -75,9 +76,9 @@ static const char *field_names[] = {
     "setup_time", "code"};
 #define ZQP_N_RESULT 12
 
-SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int has_binary,
-                int raw) {
+SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   const int n = p->n, m = p->m, code = out->exitflag;
+  const int has_binary = p->has_binary;
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
   const int has_x = code > 0;
@@ -91,14 +92,14 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int has_binary,
   /* What DAQP itself left, before the snap, for the tests: its point, the
    * side of each constraint in the working set, and how it solved. */
   if (raw) {
-    const char *daqp_names[] = {"x", "lower", "reduced", "n_prox",
-                                "setup_flag"};
+    const char *daqp_names[] = {"x",          "lower",   "reduced",
+                                "n_prox",     "setup_flag", "polished"};
     SEXP v, dn;
-    daqp = PROTECT(Rf_allocVector(VECSXP, 5));
+    daqp = PROTECT(Rf_allocVector(VECSXP, 6));
     nprotect++;
-    dn = PROTECT(Rf_allocVector(STRSXP, 5));
+    dn = PROTECT(Rf_allocVector(STRSXP, 6));
     nprotect++;
-    for (i = 0; i < 5; i++) SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
+    for (i = 0; i < 6; i++) SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
     Rf_setAttrib(daqp, R_NamesSymbol, dn);
     v = Rf_allocVector(REALSXP, n);
     SET_VECTOR_ELT(daqp, 0, v);
@@ -123,6 +124,34 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int has_binary,
       }
     }
   }
+
+  /* After branch and bound the final working set is not the incumbent's
+   * (bnb.c cleans it down to the equalities), so the snap above misses the
+   * binaries. Each binary bound that is within primal_tol of one of its
+   * sides is set to that side (D20). */
+  if (has_x && has_binary) {
+    const double tol = p->settings.primal_tol;
+    for (i = 0; i < n; i++) {
+      if (!(p->sense[i] & DAQP_BINARY)) continue;
+      if (fabs(out->x[i] - p->blower[i]) <= tol)
+        out->x[i] = p->blower[i];
+      else if (fabs(out->x[i] - p->bupper[i]) <= tol)
+        out->x[i] = p->bupper[i];
+    }
+  }
+
+  /* Polish (D20), when asked, on a solution whose working set is its own:
+   * a success, and no branch and bound, which leaves the last node's. The
+   * work arrays are R's, freed when the .Call returns. */
+  out->polished = 0;
+  if (p->polish && success && !has_binary) {
+    const double nw = zqp_polish_work_size(p, out);
+    const double niw = zqp_polish_iwork_size(p, out);
+    double *work = (double *)R_alloc((size_t)nw, sizeof(double));
+    int *iwork = (int *)R_alloc((size_t)niw, sizeof(int));
+    zqp_polish(p, out, work, iwork);
+  }
+  if (raw) SET_VECTOR_ELT(daqp, 5, Rf_ScalarLogical(out->polished));
 
   res = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RESULT));
   nprotect++;
@@ -164,22 +193,24 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int has_binary,
   return res;
 }
 
-/* A result from a made-up outcome, for test-status.R and test-duals.R:
- * every flag, the unknown fallback and the snap, through the same code as
- * a solve. `s_problem` is the list of zqp_pack_problem()'s arguments;
+/* A result from a made-up outcome, for test-status.R, test-duals.R and
+ * test-semidefinite.R: every flag, the unknown fallback, the snap and the
+ * polish, through the same code as a solve. `s_problem` is the list of
+ * zqp_pack_problem()'s arguments, binary and the settings included;
  * `s_outcome` is list(code, x, lam, active, lower, n_prox). */
 SEXP zqp_test_result_call(SEXP s_problem, SEXP s_outcome) {
   zqp_problem p;
   zqp_outcome out;
   SEXP v;
   int i;
-  if (TYPEOF(s_problem) != VECSXP || XLENGTH(s_problem) != 8 ||
+  if (TYPEOF(s_problem) != VECSXP || XLENGTH(s_problem) != 9 ||
       TYPEOF(s_outcome) != VECSXP || XLENGTH(s_outcome) != 6)
     zqp_raise("zuqp_internal_error", "zqp_test_result: malformed arguments");
   zqp_pack_problem(VECTOR_ELT(s_problem, 0), VECTOR_ELT(s_problem, 1),
                    VECTOR_ELT(s_problem, 2), VECTOR_ELT(s_problem, 3),
                    VECTOR_ELT(s_problem, 4), VECTOR_ELT(s_problem, 5),
-                   VECTOR_ELT(s_problem, 6), VECTOR_ELT(s_problem, 7), &p);
+                   VECTOR_ELT(s_problem, 6), VECTOR_ELT(s_problem, 7),
+                   VECTOR_ELT(s_problem, 8), &p);
   zqp_alloc_outcome(&p, &out);
   out.exitflag = Rf_asInteger(VECTOR_ELT(s_outcome, 0));
   out.setup_flag = 1;
@@ -200,5 +231,5 @@ SEXP zqp_test_result_call(SEXP s_problem, SEXP s_outcome) {
     zqp_raise("zuqp_internal_error", "zqp_test_result: lower");
   for (i = 0; i < p.m; i++) out.lower[i] = LOGICAL(v)[i] == TRUE;
   out.n_prox = Rf_asInteger(VECTOR_ELT(s_outcome, 5));
-  return zqp_result(&p, &out, 0, 1);
+  return zqp_result(&p, &out, 1);
 }

@@ -262,6 +262,12 @@ take whole doubles and become integers; `presolve` takes `TRUE` and
 `FALSE`; `qp_solve()` checks a settings list again, so a field changed
 after `qp_settings()` is refused or converted as there.
 
+Decided 2026-12-27 (Stage 5): `polish` is the twentieth field, after
+DAQP's 19, `TRUE` or `FALSE` and nothing else (a number, `NA` and a
+classed logical are refused), and C reads it beside the problem rather
+than into `DAQPSettings`, which has no such field. A settings list
+without it is refused, as one without a DAQP field is.
+
 **Result** (a list of class `zuqp_result`, the shape `zuprima` shares):
 
 | Field | Meaning |
@@ -392,6 +398,26 @@ off-by-`n` index would silently hit the wrong constraint (D17).
 `x_i ∈ {0, 1}` is the bound case and the documented example. Both sides
 of every binary bound or row must be finite: DAQP relaxes an infinite
 side and reports `optimal`, so zuqp refuses it (§10).
+
+Decided 2026-12-27 (Stage 5), where the rules above were silent:
+
+- `binary` and `binary_rows` take indices (whole numbers, from 1 to `n`
+  or `nrow(A)`, each at most once) or a logical vector of full length
+  without `NA`; `NULL` and an empty set are no binaries, and the result
+  then has duals. A classed vector, a matrix and an index given when `A`
+  has no rows are refused: an index repeated or out of range would
+  otherwise name a constraint the user did not mean.
+- The `{0, 1}` default applies to a binary variable whose bounds are
+  both infinite; one infinite bound with the other finite is refused, as
+  it has no second value to take.
+- A binary bound or row whose sides are equal has one value: it is an
+  equality, `sense = 5`, not `5 + 16`, so it opens no branch. It still
+  counts towards `n`, in R and in C, so the limit does not depend on the
+  sides; a problem whose binaries are all equalities runs no branch and
+  bound and has duals.
+- A model keeps its binary set and checks that each update leaves both
+  sides of every binary bound and row finite, in C before anything is
+  written (§7, §10).
 
 **Inputs** (D22):
 
@@ -548,8 +574,57 @@ for (t in seq_len(T)) {
   it the worst error was 4.4e-13 on 185 problems at four scales. It was
   tested on working sets of bounds only. zuactglm's inner problem uses
   the split form β = p − q with `qp_settings(primal_tol = 1e-12,
-  polish = TRUE)`.
-- An unbounded LP returns `unbounded` after one iteration.
+  polish = TRUE)`. Measured 2026-12-27 (Stage 5): on an LP the same test
+  stops at a point that is not optimal once the costs are near `1e-6`,
+  and at the first proximal step below `1e-7`, with exit flag 1
+  (zuqp#31); polish cannot help, as the working set is wrong.
+- An unbounded LP returns `unbounded`. Measured 2026-12-27 (Stage 5):
+  after three iterations, not one, on `min -x1` s.t. `x1 - x2 <= 1`,
+  `x >= 0`, with `x` `NA`.
+- `eps_prox`'s three meanings, measured 2026-12-27 (Stage 5): negative
+  regularises a singular `H` only (`regularised` is `FALSE` for a
+  positive definite one); positive regularises every solve, a positive
+  definite `H` included, and then stops on the same absolute test (2.5e-7
+  off on a one-dimensional singular problem); `0` regularises nothing,
+  and a singular `H` is a `zuqp_setup_error` (`nonconvex`). An LP is
+  solved by proximal-point iterations whatever `eps_prox` is, `0`
+  included: `setup_daqp_ldp()` marks every direction proximal.
+- Polish, decided 2026-12-27 (Stage 5). It solves the KKT system of
+  DAQP's final working set, the free variables and the active rows'
+  multipliers, with every active bound at its side, as a correction to
+  DAQP's point, by LU with complete pivoting (`src/zqp_polish.c`, plain
+  C): a singular block, as the split form's `[K -K; -K K]` always is,
+  keeps DAQP's values in the directions without a pivot (a pivot at
+  most `1e-12` of the first is none). One correction step solves the
+  linear system up to rounding: three more steps of refinement, tried
+  first, changed no test's outcome and no Hilbert system's error up to
+  `n = 12`, so there are none. The bounds'
+  multipliers come from stationarity. The polished point is kept only if
+  its scaled KKT residual is no larger than DAQP's, it is feasible to
+  within `primal_tol` (or no less feasible than DAQP's), and every
+  inequality's multiplier has its side's sign to `1e-9` of the
+  gradient's scale (the largest term the gradient sums, and 1; at least
+  `dual_tol`); otherwise the result is DAQP's, snapped. Where DAQP's
+  point is already exact to rounding, as on the published LPs, which of
+  the two is kept turns on the last bit and differs between platforms. Both tolerances
+  are straddled in `test-semidefinite.R`. A working
+  set that holds an infinite side is not polished at all. It runs only
+  on a success without binaries, after the snap; each of the four checks
+  has a made-up outcome that it alone refuses. Measured on zuactglm's
+  five inner cases in the bounds form at scales `1e-3`, 1 and `1e3`:
+  coefficients to `1e-9` and the zero and bound patterns exact, where
+  without polish the worst error at `1e-3` is above `1e-9`. With the box
+  as rows of `A` the coefficients meet `1e-9` too, but the patterns are
+  not exact, since rows are not snapped; and where the working set's
+  matrix is rank-deficient and degenerate (case 3 at scale `1e6`, three
+  bounds and a row) polish declines and DAQP's point, already within
+  `1e-9`, stands.
+- After a branch and bound, decided 2026-12-27 (Stage 5): bnb.c leaves
+  only the equalities in the working set, not the incumbent's, so the
+  snap above does nothing for the binaries. zuqp sets each binary bound
+  within `primal_tol` of one of its sides to that side; DAQP's binaries
+  were off by up to 1e-10 on the knapsack and 1e-15 on random MIQPs.
+  Binary rows are not moved, as `x` would have to move to meet them.
 - Tolerances are DAQP's defaults, exposed in `qp_settings()` with
   DAQP's names (§5).
 
@@ -677,8 +752,23 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   limit (D19). `rel_subopt`, `abs_subopt` and `fval_bound` prune the
   tree and are the documented way to trade optimality for time; a limit
   reached with an incumbent returns `feasible`, not an error.
+  Measured 2026-12-27 (Stage 5): bnb.c reads its timer every 32 nodes,
+  the first time at node 32, so a branch and bound shorter than that
+  never stops on time; a knapsack stopped there with an incumbent
+  (`feasible`) and an infeasible parity problem without one
+  (`time_limit`, no point). With `iter_limit = 3` a tree of 9 nodes and
+  11 iterations finished as without a limit, and with 2 its root
+  stopped. A solution within `abs_subopt` or `rel_subopt` of the optimum
+  is reported `optimal`, in fewer nodes (the knapsack: 309 in 43 nodes,
+  277 in 9 with `abs_subopt = 50`); `fval_bound` at or below the
+  optimum prunes it, and the result is `infeasible`. On an LP's
+  proximal path `iter_limit` counts the inner iterations of every
+  proximal step, so the smallest limit that solves is not monotone (the
+  knapsack's root solved at 11 and 13 but not at 12 or 14).
 - Binary constraints: `length(binary) + length(binary_rows)` at most
-  `n` (D17).
+  `n` (D17). Decided 2026-12-27 (Stage 5): the count is of bounds and
+  rows named, equal-sided ones included (§6), checked in R as a
+  `zuqp_invalid_argument` and again in C.
 - Memory: DAQP allocates with `malloc` and does not check for failure.
   zuqp validates sizes before setup; an allocation failure inside DAQP
   is out of scope, as it is for every vendored C library in the family.
@@ -758,6 +848,10 @@ an R error cannot leave DAQP memory behind.
 - **Limits**: `time_limit` stops a branch and bound and returns
   `feasible` with an incumbent or `time_limit` without; `iter_limit`
   returns `iteration_limit` on a problem without binaries.
+- **Semidefinite accuracy** (Stage 5): zuactglm's inner-problem cases in
+  the split form, against a port of its brute-force oracle (MIT, the
+  same author), with LPs of published optimum and QPs built from their
+  KKT conditions.
 - **Mapping tests**: duals' signs and order against the stationarity
   identity of §5, `active` as the final working set, `NA` duals and
   `active` when `success` is `FALSE` and after branch and bound (D16),

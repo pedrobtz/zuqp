@@ -62,6 +62,56 @@ test_that("equal sides are an equality, sense 5, on a bound or a row", {
   expect_identical(v$sense, c(0L, 5L, 0L, 5L, 0L))
 })
 
+test_that("binary is sense 16 on bounds, binary_rows on rows, 0 and 1 by default", {
+  # Design section 6 and D17: DAQP_BINARY from constants.h on the bound
+  # rows 1..n and on the general rows after them; a binary with neither
+  # bound given takes 0 and 1; equal sides are an equality, sense 5, which
+  # is what a binary with one value is (the binary row 2 here).
+  p <- qp_problem(
+    diag(4),
+    rep(1, 4),
+    A = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1)),
+    bl = c(-1, 0),
+    bu = c(1, 0),
+    lower = c(-2, -Inf, 0.5, 0),
+    upper = c(3, Inf, 0.5, 1)
+  )
+  p$binary <- 1:2
+  p$binary_rows <- 1:2
+  v <- daqp_view(p)
+  # The same as logical vectors; and without binaries, no flag.
+  logical_form <- p
+  logical_form$binary <- c(TRUE, TRUE, FALSE, FALSE)
+  logical_form$binary_rows <- c(TRUE, TRUE)
+  none <- p
+  none$binary <- NULL
+  none$binary_rows <- NULL
+  w <- daqp_view(none)
+  # Binaries that are all equalities leave no branch and bound.
+  q <- qp_problem(diag(2), c(1, 1), lower = c(0.5, 1), upper = c(0.5, 1))
+  q$binary <- 1:2
+  expect_identical(
+    list(
+      sense = v$sense,
+      blower = v$blower,
+      bupper = v$bupper,
+      has_binary = v$has_binary,
+      logical_form = daqp_view(logical_form)$sense,
+      none = list(w$sense, w$has_binary),
+      equalities = daqp_view(q)$has_binary
+    ),
+    list(
+      sense = c(16L, 16L, 5L, 0L, 16L, 5L),
+      blower = c(-2, 0, 0.5, 0, -1, 0),
+      bupper = c(3, 1, 0.5, 1, 1, 0),
+      has_binary = TRUE,
+      logical_form = c(16L, 16L, 5L, 0L, 16L, 5L),
+      none = list(c(0L, 0L, 5L, 0L, 0L, 5L), FALSE),
+      equalities = FALSE
+    )
+  )
+})
+
 test_that("f = NULL is a zero vector, never a null pointer", {
   v <- daqp_view(qp_problem(diag(2), NULL, lower = 1))
   expect_identical(v$f, c(0, 0))
