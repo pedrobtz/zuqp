@@ -193,3 +193,85 @@ test_that("iter_limit stops a solve at its own count, and one more lets it finis
   # The smallest limit, 1, stops at once.
   expect_identical(at(1L)$status, "iteration_limit")
 })
+
+test_that("qp_solve_quadprog() refuses n past 46339 before anything is made dense", {
+  # qp_solve_quadprog() checks Amat's dimensions before it transposes Amat,
+  # and zqp_prepare() checks them again before converting; reaching the
+  # conversion means the checks passed, so a recorder stands in for it.
+  skip_if_not_installed("Matrix")
+  reached <- function(x, name, call) {
+    stop(structure(
+      class = c("zuqp_test_converted", "error", "condition"),
+      list(message = "converted", call = NULL)
+    ))
+  }
+  local_mocked_bindings(zqp_finite_matrix = reached)
+  one_column <- function(n) {
+    methods::new(
+      "dgTMatrix",
+      i = 0L,
+      j = 0L,
+      x = 1,
+      Dim = as.integer(c(n, 1))
+    )
+  }
+  at <- function(n) {
+    qp_solve_quadprog(Matrix::Diagonal(n), rep(0, n), one_column(n), 0)
+  }
+  for (n in c(46338, 46339)) {
+    expect_error(
+      expect_warning(at(n), class = "zuqp_large_problem"),
+      class = "zuqp_test_converted",
+      label = n
+    )
+  }
+  expect_error(at(46340), "46339", class = "zuqp_invalid_argument")
+})
+
+test_that("qp_solve_quadprog() warns above 5000 variables, not at it", {
+  skip_if_not_installed("Matrix")
+  local_mocked_bindings(
+    zqp_finite_matrix = function(x, name, call) stop("converted")
+  )
+  at <- function(n) {
+    A <- methods::new("dgTMatrix", i = 0L, j = 0L, x = 1, Dim = as.integer(c(n, 1)))
+    qp_solve_quadprog(Matrix::Diagonal(n), rep(0, n), A, 0)
+  }
+  for (n in c(4999, 5000)) {
+    expect_no_warning(expect_error(at(n), "converted"))
+  }
+  expect_warning(expect_error(at(5001), "converted"), class = "zuqp_large_problem")
+})
+
+test_that("qp_solve_quadprog() limits Amat's entries and the constraints as qp_solve() does", {
+  # At the limit and below it the dimensions pass, and bvec's length is
+  # what refuses (a bvec of length q would take 8 GB); past it the
+  # dimensions are refused first. Amat is sparse, in triplet form, with one
+  # entry, so nothing of its size is made.
+  skip_if_not_installed("Matrix")
+  big <- .Machine$integer.max
+  wide <- function(rows, cols) {
+    methods::new(
+      "dgTMatrix",
+      i = 0L,
+      j = 0L,
+      x = 1,
+      Dim = as.integer(c(rows, cols))
+    )
+  }
+  at <- function(n, q) {
+    qp_solve_quadprog(diag(n), rep(0, n), wide(n, q), 0)
+  }
+  # n * q entries, with n = 2.
+  for (q in c((big - 3) / 2, (big - 1) / 2)) {
+    expect_error(at(2, q), "`bvec` must have length", class = "zuqp_invalid_argument")
+  }
+  expect_error(at(2, (big + 1) / 2), "int indices", class = "zuqp_invalid_argument")
+  # n + q constraints, with n = 1.
+  for (q in c(big - 2, big - 1)) {
+    expect_error(at(1, q), "`bvec` must have length", class = "zuqp_invalid_argument")
+  }
+  expect_error(at(1, big), "int indices", class = "zuqp_invalid_argument")
+  # The message describes Amat as solve.QP() lays it out.
+  expect_error(at(1, big), "`Amat` is 1 by 2147483647")
+})

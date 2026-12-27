@@ -1,0 +1,533 @@
+# qp_solve_quadprog() against quadprog::solve.QP() (roadmap Stage 3, design
+# section 5, D5 and D16): the same arguments give the same list, field for
+# field, within 1e-8 relative; it stops where solve.QP() stops; and every
+# solution it returns passes the KKT conditions of quadprog's own problem,
+# computed from the arguments alone (helper-quadprog.R). The deliberate
+# differences design section 5 lists are tested as differences.
+
+test_that("the result has solve.QP()'s names, types and lengths", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261229)
+  problems <- list(quadprog_example())
+  for (i in 1:40) {
+    n <- sample(2:12, 1)
+    problems[[length(problems) + 1]] <- random_quadprog(
+      n,
+      sample(0:12, 1),
+      n_eq = sample(0:min(2, n - 1), 1)
+    )
+  }
+  # Nothing active, and no constraints at all.
+  problems[[length(problems) + 1]] <- list(
+    Dmat = diag(2),
+    dvec = c(1, 1),
+    Amat = diag(2),
+    bvec = c(-5, -5),
+    meq = 0
+  )
+  problems[[length(problems) + 1]] <- list(
+    Dmat = diag(2),
+    dvec = c(1, 1),
+    Amat = matrix(0, 2, 0),
+    bvec = numeric(0),
+    meq = 0
+  )
+  for (i in seq_along(problems)) {
+    qp <- problems[[i]]
+    expect_identical(
+      quadprog_shape(call_quadprog(qp_solve_quadprog, qp)),
+      quadprog_shape(call_quadprog(quadprog::solve.QP, qp)),
+      label = paste("problem", i)
+    )
+  }
+  # Names on the inputs reach neither solution: quadprog's are unnamed.
+  qp <- quadprog_example()
+  dimnames(qp$Dmat) <- list(c("a", "b", "c"), c("a", "b", "c"))
+  names(qp$dvec) <- c("a", "b", "c")
+  res <- call_quadprog(qp_solve_quadprog, qp)
+  expect_identical(
+    quadprog_shape(res),
+    quadprog_shape(call_quadprog(quadprog::solve.QP, qp))
+  )
+  expect_null(names(res$solution))
+  expect_null(names(res$unconstrained.solution))
+})
+
+test_that("solution, value, unconstrained.solution, Lagrangian and iact match solve.QP()", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261230)
+  for (i in 1:150) {
+    n <- sample(2:25, 1)
+    r <- sample(0:30, 1)
+    qp <- random_quadprog(n, r, n_eq = sample(0:min(3, r, n - 1), 1))
+    res <- call_quadprog(qp_solve_quadprog, qp)
+    sol <- call_quadprog(quadprog::solve.QP, qp)
+    label <- sprintf("problem %d (n = %d, %d columns)", i, n, ncol(qp$Amat))
+    expect_lte(rel_err(res$solution, sol$solution), 1e-8, label = label)
+    expect_lte(rel_err(res$value, sol$value), 1e-8, label = label)
+    expect_lte(
+      rel_err(res$unconstrained.solution, sol$unconstrained.solution),
+      1e-8,
+      label = label
+    )
+    # Inequalities' multipliers as they are; the equalities' up to sign,
+    # since quadprog's own sign for those is arbitrary (D16).
+    ineq <- seq_along(sol$Lagrangian) > qp$meq
+    expect_lte(
+      rel_err(res$Lagrangian[ineq], sol$Lagrangian[ineq]),
+      1e-8,
+      label = label
+    )
+    expect_lte(
+      rel_err(res$Lagrangian[!ineq], abs(sol$Lagrangian[!ineq])),
+      1e-8,
+      label = label
+    )
+    # iact in ascending order, quadprog's in the order it added them.
+    expect_identical(res$iact, sort(sol$iact), label = label)
+    expect_identical(res$iterations[[2]], NA_integer_, label = label)
+    expect_gte(res$iterations[[1]], 1L, label = label)
+    expect_quadprog_kkt(qp, res, label = label)
+  }
+})
+
+test_that("?solve.QP's example gives quadprog's answer", {
+  skip_if_not_installed("quadprog")
+  qp <- quadprog_example()
+  res <- call_quadprog(qp_solve_quadprog, qp)
+  sol <- call_quadprog(quadprog::solve.QP, qp)
+  expect_lte(rel_err(res$solution, sol$solution), 1e-8)
+  expect_lte(rel_err(res$value, sol$value), 1e-8)
+  expect_identical(res$unconstrained.solution, c(0, 5, 0))
+  expect_lte(rel_err(res$Lagrangian, sol$Lagrangian), 1e-8)
+  # The help page's solution: the second and third columns active.
+  expect_identical(sort(sol$iact), 2:3)
+  expect_identical(res$iact, 2:3)
+  expect_quadprog_kkt(qp, res)
+  # And the solution by hand: x = (10, 22, 44) / 21, value -50 / 21.
+  expect_lte(rel_err(res$solution, c(10, 22, 44) / 21), 1e-12)
+  expect_lte(rel_err(res$value, -50 / 21), 1e-12)
+})
+
+test_that("iact is 0L when no constraint is active, and NA without constraints, as in solve.QP()", {
+  skip_if_not_installed("quadprog")
+  qp <- list(
+    Dmat = diag(2),
+    dvec = c(1, 1),
+    Amat = diag(2),
+    bvec = c(-5, -5),
+    meq = 0
+  )
+  res <- call_quadprog(qp_solve_quadprog, qp)
+  expect_identical(res$iact, 0L)
+  expect_identical(call_quadprog(quadprog::solve.QP, qp)$iact, 0L)
+  expect_identical(res$Lagrangian, c(0, 0))
+  expect_identical(res$solution, c(1, 1))
+  # With no columns, quadprog's iact[1:0] of a zero-length vector is NA.
+  qp$Amat <- matrix(0, 2, 0)
+  qp$bvec <- numeric(0)
+  res <- call_quadprog(qp_solve_quadprog, qp)
+  sol <- call_quadprog(quadprog::solve.QP, qp)
+  expect_identical(sol$iact, NA_integer_)
+  expect_identical(res$iact, NA_integer_)
+  expect_identical(res$Lagrangian, numeric(0))
+  expect_identical(res$solution, c(1, 1))
+  # bvec may be left out, or NULL, when Amat has no columns.
+  expect_identical(qp_solve_quadprog(diag(2), c(1, 1), qp$Amat), res)
+  expect_identical(qp_solve_quadprog(diag(2), c(1, 1), qp$Amat, NULL), res)
+})
+
+test_that("zuqp_infeasible is raised exactly where solve.QP() stops on inconsistent constraints", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20261231)
+  stopped <- 0
+  for (i in 1:120) {
+    n <- sample(2:12, 1)
+    r <- sample(0:12, 1)
+    qp <- random_quadprog(n, r, n_eq = sample(0:min(2, r, n - 1), 1))
+    kind <- i %% 3
+    if (kind > 0) {
+      qp <- make_infeasible(qp, equality = kind == 2)
+    }
+    zu <- stop_of(call_quadprog(qp_solve_quadprog, qp))
+    ref <- stop_of(call_quadprog(quadprog::solve.QP, qp))
+    label <- sprintf("problem %d (kind %d)", i, kind)
+    expect_identical(is.null(zu), is.null(ref), label = label)
+    if (!is.null(ref)) {
+      stopped <- stopped + 1
+      expect_match(conditionMessage(ref), "inconsistent", label = label)
+      expect_s3_class(zu, "zuqp_infeasible")
+      expect_identical(
+        class(zu),
+        c("zuqp_infeasible", "zuqp_error", "error", "condition")
+      )
+    }
+  }
+  # Both kinds of contradiction were made, and only they stop.
+  expect_identical(stopped, 80)
+  # 0'x >= 1, which DAQP's setup finds: a zero column, as an inequality and
+  # as an equality.
+  for (meq in 0:1) {
+    args <- list(diag(2), c(1, 1), cbind(0, diag(2)), c(1, 0, 0), meq)
+    expect_error(do.call(quadprog::solve.QP, args), "inconsistent")
+    expect_error(do.call(qp_solve_quadprog, args), class = "zuqp_infeasible")
+  }
+  # The condition names the function and says why.
+  cnd <- stop_of(qp_solve_quadprog(diag(1), 1, cbind(1, -1), c(1, 0)))
+  expect_identical(cnd$call[[1]], quote(qp_solve_quadprog))
+  expect_match(conditionMessage(cnd), "inconsistent")
+})
+
+test_that("meq takes 0 to q, and q + 1 is refused as solve.QP() refuses it", {
+  skip_if_not_installed("quadprog")
+  withr::local_seed(20270101)
+  # q equalities: Amat's three columns through x0, with n = 5.
+  x0 <- stats::rnorm(5)
+  Amat <- matrix(stats::rnorm(15), 5)
+  qp <- list(
+    Dmat = crossprod(matrix(stats::rnorm(25), 5)) + diag(5),
+    dvec = stats::rnorm(5),
+    Amat = Amat,
+    bvec = as.vector(crossprod(Amat, x0)) - c(0, 0.5, 0.5)
+  )
+  for (meq in 0:3) {
+    qp$meq <- meq
+    res <- call_quadprog(qp_solve_quadprog, qp)
+    sol <- call_quadprog(quadprog::solve.QP, qp)
+    expect_lte(rel_err(res$solution, sol$solution), 1e-8, label = meq)
+    expect_lte(rel_err(res$value, sol$value), 1e-8, label = meq)
+    # Every equality is active.
+    expect_true(all(seq_len(meq) %in% res$iact), label = meq)
+    expect_quadprog_kkt(qp, res, label = meq)
+  }
+  # A whole double and an integer are the same meq.
+  qp$meq <- 2
+  res <- call_quadprog(qp_solve_quadprog, qp)
+  qp$meq <- 2L
+  expect_identical(call_quadprog(qp_solve_quadprog, qp), res)
+  # q + 1 and -1: solve.QP() stops, zuqp refuses.
+  for (meq in c(-1, 4)) {
+    qp$meq <- meq
+    expect_error(call_quadprog(quadprog::solve.QP, qp), "meq is invalid")
+    expect_error(
+      call_quadprog(qp_solve_quadprog, qp),
+      class = "zuqp_invalid_argument",
+      label = meq
+    )
+  }
+  # Not a single whole number from 0 to q.
+  for (meq in list(NA, NA_real_, Inf, -Inf, 2^31, "1", c(1, 1), NULL)) {
+    qp$meq <- meq
+    expect_error(
+      call_quadprog(qp_solve_quadprog, qp),
+      "`meq` must be",
+      class = "zuqp_invalid_argument",
+      label = deparse(meq)
+    )
+  }
+})
+
+test_that("inputs solve.QP() accepts give solve.QP()'s answer", {
+  skip_if_not_installed("quadprog")
+  skip_if_not_installed("Matrix")
+  withr::local_seed(20270102)
+  qp <- random_quadprog(6, 5, n_eq = 1)
+  base <- call_quadprog(qp_solve_quadprog, qp)
+  expect_lte(
+    rel_err(base$solution, call_quadprog(quadprog::solve.QP, qp)$solution),
+    1e-8
+  )
+  same <- function(changed, label) {
+    expect_identical(call_quadprog(qp_solve_quadprog, changed), base,
+      label = label
+    )
+    expect_lte(
+      rel_err(
+        call_quadprog(quadprog::solve.QP, changed)$solution,
+        base$solution
+      ),
+      1e-8,
+      label = label
+    )
+  }
+  # A Matrix Dmat and a sparse Matrix Amat.
+  changed <- qp
+  changed$Dmat <- Matrix::Matrix(qp$Dmat)
+  same(changed, "Matrix Dmat")
+  changed <- qp
+  changed$Amat <- Matrix::Matrix(qp$Amat, sparse = TRUE)
+  same(changed, "sparse Amat")
+  # dvec and bvec as one-column matrices, as D %*% x gives.
+  changed <- qp
+  changed$dvec <- matrix(qp$dvec)
+  changed$bvec <- matrix(qp$bvec, nrow = 1)
+  same(changed, "matrix dvec and bvec")
+  # Dimnames and names, which neither solution keeps.
+  changed <- qp
+  dimnames(changed$Dmat) <- list(letters[1:6], letters[1:6])
+  dimnames(changed$Amat) <- list(letters[1:6], NULL)
+  names(changed$dvec) <- letters[1:6]
+  names(changed$bvec) <- paste0("c", seq_along(qp$bvec))
+  same(changed, "names")
+
+  # Integer data: the same problem as its doubles.
+  int <- list(
+    Dmat = matrix(c(4L, 1L, 1L, 3L), 2),
+    dvec = c(1L, 2L),
+    Amat = matrix(c(1L, 1L, -1L, 0L), 2),
+    bvec = c(1L, -2L),
+    meq = 1L
+  )
+  dbl <- lapply(int, function(v) {
+    storage.mode(v) <- "double"
+    v
+  })
+  expect_identical(
+    call_quadprog(qp_solve_quadprog, int),
+    call_quadprog(qp_solve_quadprog, dbl)
+  )
+  expect_lte(
+    rel_err(
+      call_quadprog(qp_solve_quadprog, int)$solution,
+      call_quadprog(quadprog::solve.QP, int)$solution
+    ),
+    1e-8
+  )
+
+  # nearPD()'s result, as solve.QP() takes it (D22).
+  near <- Matrix::nearPD(matrix(c(1, 0.9, 0.7, 0.9, 1, 0.9, 0.7, 0.9, 1), 3))
+  args <- list(near$mat, c(1, 2, 3), diag(3), c(0, 0, 0))
+  res <- do.call(qp_solve_quadprog, args)
+  sol <- do.call(quadprog::solve.QP, args)
+  expect_lte(rel_err(res$solution, sol$solution), 1e-8)
+  expect_lte(rel_err(res$value, sol$value), 1e-8)
+  expect_lte(
+    rel_err(res$unconstrained.solution, sol$unconstrained.solution),
+    1e-8
+  )
+
+  # bvec left out is zeros, as in solve.QP().
+  args <- list(diag(2), c(-1, 3), diag(2))
+  res <- do.call(qp_solve_quadprog, args)
+  expect_identical(res, qp_solve_quadprog(diag(2), c(-1, 3), diag(2), c(0, 0)))
+  expect_identical(res$solution, c(0, 3))
+  expect_lte(
+    rel_err(res$solution, do.call(quadprog::solve.QP, args)$solution),
+    1e-8
+  )
+})
+
+test_that("the arguments solve.QP() refuses are zuqp_invalid_argument, naming the argument", {
+  skip_if_not_installed("quadprog")
+  ok <- list(
+    Dmat = diag(2),
+    dvec = c(1, 1),
+    Amat = diag(2),
+    bvec = c(0, 0),
+    meq = 0
+  )
+  with_arg <- function(name, value) {
+    args <- ok
+    args[name] <- list(value)
+    args
+  }
+  cases <- list(
+    list("Dmat", matrix(1, 2, 3), "`Dmat` must be square"),
+    list("Dmat", NULL, "`Dmat` must be a numeric matrix"),
+    list("Dmat", c(1, 0, 0, 1), "`Dmat` must be a numeric matrix"),
+    list("Dmat", matrix(c(1, NA, NA, 1), 2), "`Dmat` must be finite"),
+    list("Dmat", matrix(c(1, 0, 0, Inf), 2), "`Dmat` must be finite"),
+    list("dvec", c(1, 1, 1), "`dvec` must have length 2"),
+    list("dvec", c(1, NA), "`dvec` must be finite"),
+    list("dvec", c(1, Inf), "`dvec` must be finite"),
+    list("Amat", diag(3), "`Amat` must have 2 rows"),
+    list("Amat", c(1, 1), "`Amat` must be a numeric matrix"),
+    list("Amat", matrix(c(1, NA, 0, 1), 2), "`Amat` must be finite"),
+    list("bvec", 0, "`bvec` must have length 2"),
+    list("bvec", c(0, 0, 0), "`bvec` must have length 2"),
+    list("bvec", c(0, NA), "`bvec` has NA or NaN"),
+    list("bvec", c(0, NaN), "`bvec` has NA or NaN"),
+    list("bvec", c(0, Inf), "`bvec` cannot be Inf")
+  )
+  for (case in cases) {
+    args <- with_arg(case[[1]], case[[2]])
+    label <- paste(case[[1]], deparse(case[[2]]))
+    expect_error(do.call(quadprog::solve.QP, args), label = label)
+    expect_error(
+      do.call(qp_solve_quadprog, args),
+      case[[3]],
+      fixed = TRUE,
+      class = "zuqp_invalid_argument",
+      label = label
+    )
+  }
+  # A data frame for either matrix.
+  for (name in c("Dmat", "Amat")) {
+    args <- with_arg(name, as.data.frame(ok[[name]]))
+    expect_error(do.call(quadprog::solve.QP, args), label = name)
+    expect_error(
+      do.call(qp_solve_quadprog, args),
+      sprintf("`%s` must be a matrix, not a data frame", name),
+      class = "zuqp_invalid_argument"
+    )
+  }
+  # Amat left out.
+  expect_error(quadprog::solve.QP(diag(2), c(1, 1)))
+  expect_error(
+    qp_solve_quadprog(diag(2), c(1, 1)),
+    "`Amat` is missing",
+    class = "zuqp_invalid_argument"
+  )
+  # An equality at -Inf, which no point meets.
+  expect_error(
+    qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(-Inf, 0), meq = 1),
+    "`bvec` cannot be -Inf",
+    class = "zuqp_invalid_argument"
+  )
+  # The condition's call is the user's.
+  cnd <- stop_of(qp_solve_quadprog(diag(2), c(1, 1, 1), diag(2)))
+  expect_identical(cnd$call[[1]], quote(qp_solve_quadprog))
+})
+
+test_that("the differences from solve.QP() that design section 5 lists hold", {
+  skip_if_not_installed("quadprog")
+  # Dmat is checked for symmetry (design section 8), where solve.QP() reads
+  # its upper triangle only.
+  asym <- matrix(c(2, 0, 1, 2), 2)
+  expect_identical(
+    quadprog::solve.QP(asym, c(1, 1), diag(2), c(0, 0))$solution,
+    quadprog::solve.QP(matrix(c(2, 1, 1, 2), 2), c(1, 1), diag(2), c(0, 0))$solution
+  )
+  expect_error(
+    qp_solve_quadprog(asym, c(1, 1), diag(2), c(0, 0)),
+    "`Dmat` must be symmetric",
+    class = "zuqp_invalid_argument"
+  )
+  # A logical matrix is refused (D22); solve.QP() takes it as 0 and 1.
+  expect_no_error(quadprog::solve.QP(diag(2) > 0, c(1, 1), diag(2), c(0, 0)))
+  expect_error(
+    qp_solve_quadprog(diag(2) > 0, c(1, 1), diag(2), c(0, 0)),
+    "`Dmat` must be numeric",
+    class = "zuqp_invalid_argument"
+  )
+  # A fractional or logical meq is refused; solve.QP() truncates it.
+  for (meq in list(0.5, TRUE)) {
+    expect_no_error(quadprog::solve.QP(diag(2), c(1, 1), diag(2), c(0, 0), meq))
+    expect_error(
+      qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(0, 0), meq),
+      "`meq` must be",
+      class = "zuqp_invalid_argument"
+    )
+  }
+  # An inequality at -Inf bounds nothing; solve.QP() refuses the Inf.
+  expect_error(quadprog::solve.QP(diag(2), c(1, 1), diag(2), c(-Inf, 0)))
+  res <- qp_solve_quadprog(diag(2), c(1, -1), diag(2), c(-Inf, 0))
+  expect_identical(res$solution, c(1, 0))
+  expect_identical(res$iact, 2L)
+  expect_identical(
+    res[c("solution", "value")],
+    qp_solve_quadprog(diag(2), c(1, -1), diag(2)[, 2, drop = FALSE], 0)[
+      c("solution", "value")
+    ]
+  )
+  # Character data is refused; solve.QP() converts it with as.double().
+  expect_no_error(quadprog::solve.QP(diag(2), c("1", "1"), diag(2), c(0, 0)))
+  expect_error(
+    qp_solve_quadprog(diag(2), c("1", "1"), diag(2), c(0, 0)),
+    "`dvec` must be a numeric vector",
+    class = "zuqp_invalid_argument"
+  )
+  # A Dmat that is not positive definite: solve.QP() stops on each. zuqp
+  # stops with a zuqp_setup_error when it is indefinite (design section 8)
+  # ...
+  for (D in list(diag(c(1, -1)), diag(c(1, 0)))) {
+    expect_error(
+      quadprog::solve.QP(D, c(1, 1), diag(2), c(0, 0)),
+      "not positive definite"
+    )
+  }
+  expect_error(
+    qp_solve_quadprog(diag(c(1, -1)), c(1, 1), diag(2), c(0, 0)),
+    "nonconvex",
+    class = "zuqp_setup_error"
+  )
+  # ... and solves a semidefinite problem with a solution, which has no
+  # unique unconstrained solution: that field is NA.
+  D <- diag(c(1, 0))
+  res <- qp_solve_quadprog(D, c(1, -1), diag(2), c(0, 0))
+  expect_lte(rel_err(res$solution, c(1, 0)), 1e-6)
+  expect_identical(res$unconstrained.solution, c(NA_real_, NA_real_))
+  qp <- list(Dmat = D, dvec = c(1, -1), Amat = diag(2), bvec = c(0, 0), meq = 0)
+  expect_quadprog_kkt(qp, res, tol = 1e-6)
+  # With no solution, it stops with a plain zuqp_error naming the status.
+  cnd <- stop_of(qp_solve_quadprog(D, c(1, 1), diag(2), c(0, 0)))
+  expect_identical(class(cnd), c("zuqp_error", "error", "condition"))
+  expect_match(conditionMessage(cnd), "unbounded", fixed = TRUE)
+  # There is no `factorized`: a call that passes R^-1 is refused, never
+  # solved as if it were D.
+  D <- matrix(c(4, 2, 2, 3), 2)
+  Rinv <- solve(chol(D))
+  expect_error(
+    qp_solve_quadprog(Rinv, c(1, 1), diag(2), c(0.5, 0), factorized = TRUE),
+    "unused argument"
+  )
+  expect_lte(
+    rel_err(
+      qp_solve_quadprog(D, c(1, 1), diag(2), c(0.5, 0))$solution,
+      quadprog::solve.QP(Rinv, c(1, 1), diag(2), c(0.5, 0), factorized = TRUE)$solution
+    ),
+    1e-8
+  )
+})
+
+test_that("every status but success and infeasible is a zuqp_error naming it", {
+  # Each of DAQP's exit flags, made up through the test-only C entry point
+  # (helper-daqp.R), so the statuses no real problem reaches are covered.
+  p <- qp_problem(diag(2), c(-1, -1), A = diag(2), bl = c(0, 0))
+  statuses <- design_statuses()
+  for (i in seq_len(nrow(statuses))) {
+    code <- statuses$code[[i]]
+    made <- made_up_result(p, code, x = c(1, 1))
+    local_mocked_bindings(
+      zqp_call_solve = function(problem, settings, raw = FALSE) made
+    )
+    cnd <- stop_of(qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(0, 0)))
+    label <- statuses$status[[i]]
+    if (isTRUE(made$success)) {
+      expect_null(cnd, label = label)
+    } else if (identical(made$status, "infeasible")) {
+      expect_s3_class(cnd, "zuqp_infeasible")
+    } else {
+      expect_identical(
+        class(cnd),
+        c("zuqp_error", "error", "condition"),
+        label = label
+      )
+      expect_match(
+        conditionMessage(cnd),
+        sprintf("%s (DAQP exit flag %d)", made$status, code),
+        fixed = TRUE,
+        label = label
+      )
+    }
+  }
+})
+
+test_that("a hostile session solves the same problem the same", {
+  withr::local_seed(8)
+  qp <- random_quadprog(8, 5, n_eq = 2)
+  before <- call_quadprog(qp_solve_quadprog, qp)
+  msg <- conditionMessage(stop_of(
+    qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(0, 0), meq = 2.5)
+  ))
+  withr::local_locale(c(LC_COLLATE = "C", LC_CTYPE = "C"))
+  withr::local_options(OutDec = ",", scipen = -5, digits = 3)
+  expect_identical(call_quadprog(qp_solve_quadprog, qp), before)
+  expect_identical(
+    conditionMessage(stop_of(
+      qp_solve_quadprog(diag(2), c(1, 1), diag(2), c(0, 0), meq = 2.5)
+    )),
+    msg
+  )
+  expect_match(msg, "2.5", fixed = TRUE)
+})
