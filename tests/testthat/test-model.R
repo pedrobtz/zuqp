@@ -119,6 +119,13 @@ test_that("a model's x is named as qp_solve() names it, whatever f's names", {
   qp_update(m, f = c(p = -2, q = -2))
   expect_named(qp_solve_model(m)$x, c("u", "v"))
   expect_null(names(qp_solve_model(qp_model(diag(2), c(-1, -1)))$x))
+  # Repeated and non-ASCII names arrive as qp_solve() gives them.
+  f <- stats::setNames(c(-1, -1), c("w\u00e9", "w\u00e9"))
+  expect_identical(
+    names(qp_solve_model(qp_model(diag(2), f))$x),
+    names(qp_solve(diag(2), f)$x)
+  )
+  expect_identical(names(qp_solve_model(qp_model(diag(2), f))$x), names(f))
 })
 
 test_that("a model's result has qp_solve()'s fields, types and lengths", {
