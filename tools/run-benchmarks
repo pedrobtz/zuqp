@@ -1,0 +1,316 @@
+#!/usr/bin/env Rscript
+# The performance targets of design section 15, measured and recorded, never
+# asserted (roadmap Stage 6). Run from the package root against the installed
+# zuqp, so DAQP is compiled exactly as the package compiles it:
+#
+#   R CMD INSTALL . && tools/run-benchmarks [--quick]
+#
+# It prints a Markdown report: the machine, R and the packages' versions,
+# then
+#
+#   1. single solves of random dense, strictly convex problems with n
+#      variables, n / 2 two-sided rows and a box, n = 10 to 500: qp_solve(),
+#      quadprog::solve.QP(), osqp::solve_osqp() (eps_abs = eps_rel = 1e-8,
+#      polishing) and qpOASES through ROI.plugin.qpoases; the median time of
+#      each, and the largest objective difference from solve.QP(), so that a
+#      fast wrong answer shows;
+#   2. a rolling sequence of 1,000 problems that differ only in f, n = 50:
+#      one qp_model() updated and solved 1,000 times, against 1,000 calls of
+#      solve.QP() and of qp_solve();
+#   3. the R wrapper's overhead at n = 10: qp_solve()'s median time less the
+#      median of the setup and solve times DAQP itself reports;
+#   4. a binary model's warm sequence (recorded, not targeted: presolve
+#      reruns on every update, design section 15).
+#
+# --quick runs fewer sizes and shorter sequences, to check the script.
+# osqp and ROI.plugin.qpoases are optional: a solver that is not installed
+# gets an empty column.
+suppressPackageStartupMessages({
+  library(zuqp)
+  library(bench)
+})
+
+quick <- "--quick" %in% commandArgs(trailingOnly = TRUE)
+sizes <- if (quick) c(10, 50) else c(10, 20, 50, 100, 200, 500)
+n_seq <- if (quick) 100L else 1000L
+has_osqp <- requireNamespace("osqp", quietly = TRUE)
+has_qpoases <- requireNamespace("ROI.plugin.qpoases", quietly = TRUE) &&
+  requireNamespace("ROI", quietly = TRUE)
+set.seed(20261227)
+
+# A random strictly convex problem with a known feasible point x0: n
+# variables, r two-sided rows about A x0 and a box about x0.
+random_problem <- function(n, r) {
+  M <- matrix(stats::rnorm(n * n), n)
+  H <- crossprod(M) / n + diag(n)
+  H[upper.tri(H)] <- t(H)[upper.tri(H)]
+  x0 <- stats::rnorm(n)
+  A <- matrix(stats::rnorm(r * n), r)
+  Ax0 <- as.vector(A %*% x0)
+  list(
+    H = H,
+    f = 3 * stats::rnorm(n),
+    A = A,
+    bl = Ax0 - stats::runif(r, 0.1, 1),
+    bu = Ax0 + stats::runif(r, 0.1, 1),
+    lower = x0 - stats::runif(n, 0.5, 2),
+    upper = x0 + stats::runif(n, 0.5, 2)
+  )
+}
+
+# solve.QP()'s arguments: Amat's columns are a'x >= b, the rows' and the
+# bounds' lower sides, then their upper sides negated.
+quadprog_args <- function(p) {
+  n <- length(p$f)
+  rows <- rbind(p$A, diag(n))
+  lo <- c(p$bl, p$lower)
+  up <- c(p$bu, p$upper)
+  list(
+    Dmat = p$H,
+    dvec = -p$f,
+    Amat = t(rbind(rows, -rows)),
+    bvec = c(lo, -up)
+  )
+}
+
+objective <- function(p, x) sum(x * (p$H %*% x)) / 2 + sum(p$f * x)
+
+solve_zuqp <- function(p) {
+  qp_solve(p$H, p$f, A = p$A, bl = p$bl, bu = p$bu, lower = p$lower,
+           upper = p$upper)
+}
+
+solve_quadprog <- function(p, q) {
+  quadprog::solve.QP(q$Dmat, q$dvec, q$Amat, q$bvec)
+}
+
+osqp_settings <- if (has_osqp) {
+  osqp::osqpSettings(
+    verbose = FALSE,
+    eps_abs = 1e-8,
+    eps_rel = 1e-8,
+    polishing = TRUE,
+    max_iter = 100000L
+  )
+}
+
+solve_osqp <- function(p) {
+  n <- length(p$f)
+  osqp::solve_osqp(
+    p$H,
+    p$f,
+    rbind(p$A, diag(n)),
+    c(p$bl, p$lower),
+    c(p$bu, p$upper),
+    pars = osqp_settings
+  )
+}
+
+roi_problem <- function(p) {
+  n <- length(p$f)
+  rows <- rbind(p$A, diag(n))
+  ROI::OP(
+    ROI::Q_objective(Q = p$H, L = p$f),
+    ROI::L_constraint(
+      L = rbind(rows, rows),
+      dir = c(rep(">=", nrow(rows)), rep("<=", nrow(rows))),
+      rhs = c(p$bl, p$lower, p$bu, p$upper)
+    ),
+    bounds = ROI::V_bound(
+      li = seq_len(n), lb = rep(-Inf, n), nobj = n
+    )
+  )
+}
+
+solve_qpoases <- function(op) {
+  ROI::ROI_solve(op, solver = "qpoases")
+}
+
+median_us <- function(b) as.numeric(b$median[[1]]) * 1e6
+
+# The median time of fun(), a closure, so that each iteration calls it.
+time_one <- function(fun) {
+  b <- bench::mark(fun(), check = FALSE, min_time = 0.5, max_iterations = 2000,
+                   filter_gc = FALSE)
+  median_us(b)
+}
+
+fmt_us <- function(us) {
+  ifelse(is.na(us), "",
+    ifelse(us >= 1e6, sprintf("%.2f s", us / 1e6),
+      ifelse(us >= 1e3, sprintf("%.2f ms", us / 1e3), sprintf("%.1f us", us))))
+}
+
+cat("# zuqp benchmarks\n\n")
+cat(sprintf(
+  "- %s, %s; zuqp %s with DAQP %s; quadprog %s%s%s\n",
+  R.version.string,
+  utils::sessionInfo()$running,
+  utils::packageVersion("zuqp"),
+  zuqp_info()$daqp_release,
+  utils::packageVersion("quadprog"),
+  if (has_osqp) paste0("; osqp ", utils::packageVersion("osqp")) else "",
+  if (has_qpoases) {
+    paste0("; ROI.plugin.qpoases ", utils::packageVersion("ROI.plugin.qpoases"))
+  } else {
+    ""
+  }
+))
+cat(sprintf("- %s, %s\n", Sys.info()[["machine"]], Sys.info()[["sysname"]]))
+cat(sprintf("- %s\n\n", format(Sys.time(), "%Y-%m-%d %H:%M %Z")))
+
+# 1. Single solves.
+cat("## Single solves (median time; objective gap from solve.QP())\n\n")
+cat("| n | rows | qp_solve() | solve.QP() | ratio | osqp | gap | qpOASES (ROI) | gap |\n")
+cat("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+for (n in sizes) {
+  p <- random_problem(n, n %/% 2)
+  q <- quadprog_args(p)
+  ref <- solve_quadprog(p, q)
+  z <- solve_zuqp(p)
+  stopifnot(z$success)
+  gap_z <- abs(z$value - ref$value) / max(1, abs(ref$value))
+  t_z <- time_one(function() solve_zuqp(p))
+  t_q <- time_one(function() solve_quadprog(p, q))
+  t_o <- gap_o <- NA
+  if (has_osqp) {
+    o <- solve_osqp(p)
+    gap_o <- abs(objective(p, o$x) - ref$value) / max(1, abs(ref$value))
+    t_o <- time_one(function() solve_osqp(p))
+  }
+  t_a <- gap_a <- NA
+  if (has_qpoases) {
+    op <- roi_problem(p)
+    a <- solve_qpoases(op)
+    gap_a <- abs(objective(p, ROI::solution(a)) - ref$value) /
+      max(1, abs(ref$value))
+    t_a <- time_one(function() solve_qpoases(op))
+  }
+  stopifnot(gap_z <= 1e-8)
+  cat(sprintf(
+    "| %d | %d | %s | %s | %.1fx | %s | %s | %s | %s |\n",
+    n, n %/% 2, fmt_us(t_z), fmt_us(t_q), t_q / t_z, fmt_us(t_o),
+    if (is.na(gap_o)) "" else sprintf("%.1g", gap_o),
+    fmt_us(t_a), if (is.na(gap_a)) "" else sprintf("%.1g", gap_a)
+  ))
+}
+cat(sprintf(
+  "\nqp_solve() is within 1e-8 of solve.QP()'s objective at every size (checked).\n\n"
+))
+
+# 2. A rolling sequence differing only in f.
+n <- 50
+p <- random_problem(n, n %/% 2)
+q <- quadprog_args(p)
+fs <- vector("list", n_seq)
+f <- p$f
+for (k in seq_len(n_seq)) {
+  f <- f + 0.1 * stats::rnorm(n)
+  fs[[k]] <- f
+}
+warm <- function() {
+  m <- qp_model(p$H, fs[[1]], A = p$A, bl = p$bl, bu = p$bu,
+                lower = p$lower, upper = p$upper)
+  v <- numeric(n_seq)
+  it <- 0L
+  for (k in seq_len(n_seq)) {
+    if (k > 1) qp_update(m, f = fs[[k]])
+    r <- qp_solve_model(m)
+    v[[k]] <- r$value
+    it <- it + r$iterations
+  }
+  list(v = v, iterations = it)
+}
+cold_quadprog <- function() {
+  v <- numeric(n_seq)
+  for (k in seq_len(n_seq)) {
+    v[[k]] <- quadprog::solve.QP(q$Dmat, -fs[[k]], q$Amat, q$bvec)$value
+  }
+  v
+}
+cold_zuqp <- function() {
+  v <- numeric(n_seq)
+  it <- 0L
+  for (k in seq_len(n_seq)) {
+    r <- qp_solve(p$H, fs[[k]], A = p$A, bl = p$bl, bu = p$bu,
+                  lower = p$lower, upper = p$upper)
+    v[[k]] <- r$value
+    it <- it + r$iterations
+  }
+  list(v = v, iterations = it)
+}
+w <- warm()
+cq <- cold_quadprog()
+cz <- cold_zuqp()
+stopifnot(max(abs(w$v - cq) / pmax(1, abs(cq))) <= 1e-8)
+reps <- if (quick) 3 else 5
+time_seq <- function(fun) {
+  stats::median(vapply(seq_len(reps), function(i) {
+    system.time(fun())[["elapsed"]]
+  }, 0))
+}
+t_w <- time_seq(warm)
+t_cq <- time_seq(cold_quadprog)
+t_cz <- time_seq(cold_zuqp)
+cat(sprintf("## A rolling sequence of %d problems differing in f (n = %d, %d rows)\n\n",
+            n_seq, n, n %/% 2))
+cat("| Path | Total | Per problem | Iterations per problem | Speed-up over solve.QP() |\n")
+cat("| --- | ---: | ---: | ---: | ---: |\n")
+row <- function(name, t, it) {
+  cat(sprintf("| %s | %s | %s | %s | %.1fx |\n", name, fmt_us(t * 1e6),
+              fmt_us(t * 1e6 / n_seq), if (is.na(it)) "" else sprintf("%.1f", it / n_seq),
+              t_cq / t))
+}
+row("qp_model(), qp_update(f =), qp_solve_model()", t_w, w$iterations)
+row("qp_solve(), cold", t_cz, cz$iterations)
+row("solve.QP()", t_cq, NA)
+cat("\nThe warm values equal solve.QP()'s to 1e-8 (checked).\n\n")
+
+# 3. The R wrapper's overhead at n = 10.
+p <- random_problem(10, 5)
+b <- bench::mark(solve_zuqp(p), check = FALSE, min_time = 1, filter_gc = FALSE)
+total <- median_us(b)
+inner <- stats::median(vapply(seq_len(2000), function(i) {
+  r <- solve_zuqp(p)
+  r$setup_time + r$solve_time
+}, 0)) * 1e6
+cat("## The R wrapper's overhead (n = 10, 5 rows)\n\n")
+cat("| qp_solve(), median | DAQP's setup and solve, median | Overhead |\n")
+cat("| ---: | ---: | ---: |\n")
+cat(sprintf("| %s | %s | %s |\n\n", fmt_us(total), fmt_us(inner),
+            fmt_us(total - inner)))
+
+# 4. A binary model's warm sequence, recorded only.
+n <- 12
+nb <- 4
+p <- random_problem(n, 4)
+p$lower[seq_len(nb)] <- 0
+p$upper[seq_len(nb)] <- 1
+n_bin <- if (quick) 20L else 200L
+fb <- lapply(seq_len(n_bin), function(k) p$f + stats::rnorm(n))
+bin_warm <- function() {
+  m <- qp_model(p$H, fb[[1]], A = p$A, bl = p$bl, bu = p$bu,
+                lower = p$lower, upper = p$upper, binary = seq_len(nb))
+  v <- numeric(n_bin)
+  for (k in seq_len(n_bin)) {
+    if (k > 1) qp_update(m, f = fb[[k]])
+    v[[k]] <- qp_solve_model(m)$value
+  }
+  v
+}
+bin_cold <- function() {
+  vapply(seq_len(n_bin), function(k) {
+    qp_solve(p$H, fb[[k]], A = p$A, bl = p$bl, bu = p$bu, lower = p$lower,
+             upper = p$upper, binary = seq_len(nb))$value
+  }, 0)
+}
+stopifnot(max(abs(bin_warm() - bin_cold()) / pmax(1, abs(bin_cold()))) <= 1e-8)
+t_bw <- time_seq(bin_warm)
+t_bc <- time_seq(bin_cold)
+cat(sprintf("## A binary model's warm sequence (n = %d, %d binaries, %d problems; recorded, not targeted)\n\n",
+            n, nb, n_bin))
+cat("| Path | Total | Per problem |\n| --- | ---: | ---: |\n")
+cat(sprintf("| qp_model() with binary, updated | %s | %s |\n", fmt_us(t_bw * 1e6),
+            fmt_us(t_bw * 1e6 / n_bin)))
+cat(sprintf("| qp_solve() with binary, cold | %s | %s |\n", fmt_us(t_bc * 1e6),
+            fmt_us(t_bc * 1e6 / n_bin)))
