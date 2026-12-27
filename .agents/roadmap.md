@@ -18,7 +18,7 @@ adds the closing stages every package in the portfolio has.
 | 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | [#23](https://github.com/pedrobtz/zuqp/pull/23) | 2026-12-26 |
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | [#25](https://github.com/pedrobtz/zuqp/pull/25) | 2026-12-26 |
 | 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | [#27](https://github.com/pedrobtz/zuqp/pull/27) | 2026-12-27 |
-| 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
+| 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | [#28](https://github.com/pedrobtz/zuqp/pull/28) | 2026-12-27 |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | | |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | | |
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | | |
@@ -338,6 +338,29 @@ its exact list shape, so migration is a rename.
 
 **Design.** [§5](design.md#5-public-r-api-complete-v010-surface), D5
 and D16.
+
+**Done.** 2026-12-27. The decisions the stage settled, and the
+differences from `solve.QP()` it tests as differences, are dated in
+design §5 and §10. Deviations, each dated 2026-12-27:
+
+- The limits of §11 are straddled for `qp_solve_quadprog()` too, in
+  `test-limits.R`: `n` at 46338, 46339 and 46340 and the warning at
+  4999, 5000 and 5001, with the conversion to a dense matrix replaced by
+  a recorder; `n * q` and `n + q` refused past `INT_MAX`, and at the
+  limit and below it let through to the next check, `bvec`'s length,
+  since a `bvec` of length `q` would take 8 GB.
+- `zqp_prepare()` takes the names its messages give the arguments, so
+  `qp_solve_quadprog()`'s refusals name `Dmat`, `dvec`, `Amat` and
+  `bvec`; and it warns `zuqp_large_problem` before it converts the
+  matrices rather than after.
+- The KKT conditions are checked on quadprog's own problem by a helper
+  of their own (`quadprog_kkt()`, `helper-quadprog.R`), with the
+  equalities' multipliers fitted by least squares, since their sign is
+  either; it and the infeasible-problem maker have tests in
+  `test-helpers.R`.
+- Signature unchanged: no `factorized` argument (design §5), so a
+  `factorized = TRUE` call is refused, never solved as if `R^-1` were
+  `D`.
 
 ## Stage 4 — Models and warm starts
 

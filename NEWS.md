@@ -17,6 +17,13 @@
 * `qp_settings()` takes all 19 of DAQP's settings, under DAQP's names and
   with its defaults (#7).
 
+* `qp_solve_quadprog()` takes `quadprog::solve.QP()`'s arguments and
+  returns its list, so code written for quadprog moves over with a rename
+  (#8). It stops with class `zuqp_infeasible` where `solve.QP()` stops on
+  inconsistent constraints. Its help page lists where it differs: `iact`
+  in ascending order, `NA` as the second `iterations`, no `factorized`,
+  and a semidefinite `Dmat` solved.
+
 * Invalid input is an error of class `zuqp_invalid_argument`, and a setup
   DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables
