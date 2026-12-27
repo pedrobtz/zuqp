@@ -222,3 +222,9 @@ twin_models <- function(problem, settings = qp_settings()) {
 model_counts <- function() {
   .Call(zqp_test_model_counts)
 }
+
+# Fails the k-th allocation of the next model qp_model() makes, through
+# src/zqp_model_run.c's test hook; 0 disarms it.
+fail_model_alloc <- function(k) {
+  invisible(.Call(zqp_test_model_fail_alloc, as.integer(k)))
+}
