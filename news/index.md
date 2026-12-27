@@ -84,6 +84,20 @@
   DAQP’s proximal stop test leaves them further off. `eps_prox`’s three
   meanings (automatic, forced, off) are documented as measured.
 
+- An LP whose costs are small is solved at its optimum
+  ([\#31](https://github.com/pedrobtz/zuqp/issues/31)). DAQP stops its
+  proximal iterations on an absolute test. With costs near `1e-6` and
+  below, it used to report a point that is not optimal as `"optimal"`.
+  An LP whose costs are all below 1 in size is now given to DAQP scaled
+  by a power of two, which changes no bit of `x`. `duals`, `fval_bound`
+  and `abs_subopt` stay in the units of the problem as given. An optimum
+  DAQP reaches by proximal iterations, without binary constraints, is
+  also checked against the KKT conditions relative to the problem’s
+  terms. One that fails the check, such as a semidefinite QP with small
+  costs, is `"optimal_inexact"` with `success = FALSE`, and `code`
+  stays 1. A semidefinite MIQP with small costs is not covered yet
+  ([\#35](https://github.com/pedrobtz/zuqp/issues/35)).
+
 - zuqp is tested against the Maros–Mészáros set of convex QPs
   ([\#11](https://github.com/pedrobtz/zuqp/issues/11)). The test suite
   solves 27 small problems: the 26 of CUTE origin, whose SIF files are

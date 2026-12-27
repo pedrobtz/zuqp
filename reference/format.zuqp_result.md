@@ -2,10 +2,14 @@
 
 A `zuqp_result` prints as a summary: the status, then the solution, its
 objective, how many constraints are in DAQP's final working set, the
-iterations, and whether DAQP regularised the problem. The times are left
-out, so that what prints does not change between runs. Numbers are
-formatted with [`format()`](https://rdrr.io/r/base/format.html), so R's
-`digits` and `OutDec` options apply. The result itself is the list
+iterations, and whether DAQP regularised the problem. The status names
+DAQP's exit flag when it is `"unknown"`, and when it is
+`"optimal_inexact"` because DAQP's optimum failed zuqp's KKT check (see
+[`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)).
+The times are left out, so that what prints does not change between
+runs. Numbers are formatted with
+[`format()`](https://rdrr.io/r/base/format.html), so R's `digits` and
+`OutDec` options apply. The result itself is the list
 [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
 describes.
 
