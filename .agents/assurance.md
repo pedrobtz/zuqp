@@ -105,4 +105,5 @@ One row per limit the package enforces. "Straddled by" is the test of
 | binary constraints | bounds and rows named together, `n` (`n - 1`, `n`, `n + 1` by every mix of `binary` and `binary_rows`, as indices and logical vectors), in `qp_solve()`, `qp_model()` and C | `test-limits.R`: binary bounds and rows are at most n together; `test-conditions.R`: C refuses problems R would never pass |
 | `time_limit` | seconds, `0` meaning none; read every 32 iterations, and every 32 nodes in a branch and bound | `test-limits.R`: time_limit stops a branch and bound with its incumbent (`feasible`) and without one (`time_limit`), each at node 32 of a longer tree; `test-status.R`: time_limit stops a solve |
 | `iter_limit` in a branch and bound | iterations per relaxation, not of the tree | `test-limits.R`: iter_limit bounds each relaxation (3 solves a tree of 11 iterations, 2 stops its root) |
+| polish's tolerances | a multiplier's sign, `1e-9` times the gradient's scale; a pivot, `1e-12` of the first, each at the limit and `1e-6` of it either side | `test-semidefinite.R`: polish's sign and rank tolerances hold at their limits |
 <!-- markdownlint-enable MD013 -->

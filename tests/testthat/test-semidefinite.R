@@ -24,22 +24,43 @@ test_that("the inner problems in the split form match zuactglm's oracle, with po
     for (scale in c(1e-3, 1, 1e3)) {
       res <- solve_raw(inner_split(case, scale), s)
       d <- inner_diff(inner_beta(res$x), case, ora)
-      if (!isTRUE(res$success)) d <- c(d, res$status)
-      if (!attr(res, "daqp")$polished) d <- c(d, "not polished")
+      if (!isTRUE(res$success)) {
+        d <- c(d, res$status)
+      }
+      if (!attr(res, "daqp")$polished) {
+        d <- c(d, "not polished")
+      }
       if (length(d)) {
         bad <- c(bad, sprintf("case %d at %g: %s", i, scale, toString(d)))
       }
     }
     for (scale in c(1e-3, 1e3)) {
       p <- inner_split(case, scale, rows = TRUE)
-      res <- qp_solve(p$H, p$f, A = p$A, bl = p$bl, bu = p$bu, lower = p$lower, settings = s)
+      res <- qp_solve(
+        p$H,
+        p$f,
+        A = p$A,
+        bl = p$bl,
+        bu = p$bu,
+        lower = p$lower,
+        settings = s
+      )
       err <- rel_err(inner_beta(res$x), ora$beta)
       if (!isTRUE(res$success) || err > 1e-9) {
-        bad <- c(bad, sprintf("rows, case %d at %g: %s, %g", i, scale, res$status, err))
+        bad <- c(
+          bad,
+          sprintf("rows, case %d at %g: %s, %g", i, scale, res$status, err)
+        )
       }
     }
     p <- inner_split(case, 1e-3)
-    res <- qp_solve(p$H, p$f, lower = p$lower, upper = p$upper, settings = qp_settings(primal_tol = 1e-12))
+    res <- qp_solve(
+      p$H,
+      p$f,
+      lower = p$lower,
+      upper = p$upper,
+      settings = qp_settings(primal_tol = 1e-12)
+    )
     unpolished[[i]] <- rel_err(inner_beta(res$x), ora$beta)
   }
   expect_identical(
@@ -225,10 +246,25 @@ test_that("an unbounded LP is unbounded, with no point", {
   # min -x1 s.t. x1 - x2 <= 1, x >= 0: x = (t + 1, t) for every t >= 0.
   # Bounded by a box, the same LP has its optimum at the box's corner.
   lp <- function(...) {
-    qp_solve(NULL, c(-1, 0), A = matrix(c(1, -1), 1), bl = -Inf, bu = 1, lower = 0, ...)
+    qp_solve(
+      NULL,
+      c(-1, 0),
+      A = matrix(c(1, -1), 1),
+      bl = -Inf,
+      bu = 1,
+      lower = 0,
+      ...
+    )
   }
   res <- lp()
-  m <- qp_model(NULL, c(-1, 0), A = matrix(c(1, -1), 1), bl = -Inf, bu = 1, lower = 0)
+  m <- qp_model(
+    NULL,
+    c(-1, 0),
+    A = matrix(c(1, -1), 1),
+    bl = -Inf,
+    bu = 1,
+    lower = 0
+  )
   boxed <- lp(upper = 5)
   expect_identical(
     list(
@@ -329,7 +365,10 @@ test_that("eps_prox has its three meanings", {
   # And 0 with a singular H is DAQP's nonconvex, raised at setup (§8).
   err <- stop_of(run(singular, 0))
   expect_identical(
-    list(class = class(err)[[1]], nonconvex = grepl("nonconvex", conditionMessage(err), fixed = TRUE)),
+    list(
+      class = class(err)[[1]],
+      nonconvex = grepl("nonconvex", conditionMessage(err), fixed = TRUE)
+    ),
     list(class = "zuqp_setup_error", nonconvex = TRUE)
   )
 })
@@ -354,9 +393,14 @@ test_that("polish re-solves the working set and keeps only what is better", {
     )
   }
   # Without polish only the snap applies: the bound, not x1.
-  view <- function(res) list(polished = attr(res, "daqp")$polished, x = res$x, duals = res$duals)
+  view <- function(res) {
+    list(polished = attr(res, "daqp")$polished, x = res$x, duals = res$duals)
+  }
   expect_identical(
-    list(polish = view(off(qp_settings(polish = TRUE))), none = view(off(qp_settings()))),
+    list(
+      polish = view(off(qp_settings(polish = TRUE))),
+      none = view(off(qp_settings()))
+    ),
     list(
       polish = list(polished = TRUE, x = c(1, 0), duals = c(0, -1)),
       none = list(polished = FALSE, x = c(1 + 1e-7, 0), duals = c(0, -1 + 1e-7))
@@ -460,5 +504,51 @@ test_that("polish is not tried without a success or after branch and bound", {
       inexact = list(FALSE, c(1 + 1e-7, 0)),
       binary = list(FALSE, c(1 + 1e-7, 0))
     )
+  )
+})
+
+test_that("polish's sign and rank tolerances hold at their limits", {
+  # src/zqp_polish.c: a multiplier is on the wrong side's sign past 1e-9
+  # times the gradient's scale (2 here, from H x and f), and a pivot below
+  # 1e-12 of the largest is none. Each at the limit, just inside and just
+  # past it.
+  sign_case <- function(k) {
+    # x2 >= 0 active with dual 2e-9 k, positive, the wrong sign for a lower
+    # side once it passes the tolerance 2e-9.
+    p <- qp_problem(
+      diag(c(2, 0)),
+      c(-2, -2e-9 * k),
+      lower = c(-5, 0),
+      upper = c(5, 3)
+    )
+    res <- made_up_result(
+      p,
+      1L,
+      x = c(1 + 1e-7, 0),
+      lam = c(0, 2e-9 * k),
+      active = c(FALSE, TRUE),
+      lower = c(FALSE, TRUE),
+      settings = qp_settings(polish = TRUE)
+    )
+    attr(res, "daqp")$polished
+  }
+  rank_case <- function(d) {
+    # H = diag(1, d): with d a pivot, x2 moves to its optimum 0.5; without,
+    # it stays where DAQP put it, 0.3.
+    p <- qp_problem(diag(c(1, d)), c(-1, -0.5 * d))
+    res <- made_up_result(
+      p,
+      1L,
+      x = c(1 + 1e-7, 0.3),
+      settings = qp_settings(polish = TRUE)
+    )
+    round(res$x[[2]], 9)
+  }
+  expect_identical(
+    list(
+      sign = vapply(c(1 - 1e-6, 1, 1 + 1e-6), sign_case, TRUE),
+      rank = vapply(1e-12 * c(1 + 1e-6, 1, 1 - 1e-6), rank_case, 0)
+    ),
+    list(sign = c(TRUE, TRUE, FALSE), rank = c(0.5, 0.3, 0.3))
   )
 })

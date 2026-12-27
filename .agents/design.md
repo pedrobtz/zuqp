@@ -591,13 +591,16 @@ for (t in seq_len(T)) {
   multipliers, with every active bound at its side, as a correction to
   DAQP's point, by LU with complete pivoting (`src/zqp_polish.c`, plain
   C): a singular block, as the split form's `[K -K; -K K]` always is,
-  keeps DAQP's values in the directions without a pivot, and up to
-  three refinement steps follow while the residual halves. The bounds'
+  keeps DAQP's values in the directions without a pivot (a pivot at
+  most `1e-12` of the first is none), and up to three refinement steps
+  follow while the residual halves. The bounds'
   multipliers come from stationarity. The polished point is kept only if
   its scaled KKT residual is no larger than DAQP's, it is feasible to
   within `primal_tol` (or no less feasible than DAQP's), and every
   inequality's multiplier has its side's sign to `1e-9` of the
-  gradient's scale; otherwise the result is DAQP's, snapped. A working
+  gradient's scale (the largest term the gradient sums, and 1; at least
+  `dual_tol`); otherwise the result is DAQP's, snapped. Both tolerances
+  are straddled in `test-semidefinite.R`. A working
   set that holds an infinite side is not polished at all. It runs only
   on a success without binaries, after the snap; each of the four checks
   has a made-up outcome that it alone refuses. Measured on zuactglm's
