@@ -360,7 +360,9 @@ design §5 and §10. Deviations, each dated 2026-12-27:
   `test-helpers.R`.
 - Signature unchanged: no `factorized` argument (design §5), so a
   `factorized = TRUE` call is refused, never solved as if `R^-1` were
-  `D`.
+  `D`. Superseded 2026-12-27 by a pull request outside the stages:
+  `factorized = FALSE` is now an argument, and `TRUE` takes `J = R^-1`
+  as `solve.QP()` does (design §5).
 
 ## Stage 4 — Models and warm starts
 

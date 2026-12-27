@@ -23,6 +23,7 @@
 #'
 #' * `Dmat` must be symmetric to `1e-10` relative to its largest entry, as
 #'   `H` must in [qp_solve()]; quadprog reads only its upper triangle.
+#'   With `factorized = TRUE` both read only the upper triangle.
 #' * A logical matrix and a `meq` that is not a whole number are refused;
 #'   quadprog converts them.
 #' * A `bvec` entry of `-Inf` is a column that bounds nothing; quadprog
@@ -31,7 +32,11 @@
 #'   with `unconstrained.solution` `NA`, since there is no unique one;
 #'   quadprog refuses any `Dmat` that is not positive definite. An
 #'   indefinite `Dmat` is an error of class `zuqp_setup_error`.
-#' * There is no `factorized` argument: pass `Dmat` itself.
+#' * `factorized` must be `TRUE` or `FALSE`; quadprog converts it with
+#'   `as.integer()`.
+#' * With `factorized = TRUE`, zuqp forms `D` from `Dmat` and solves it
+#'   with DAQP, so the accuracy is DAQP's on `D`, not quadprog's on its
+#'   factor: an ill-conditioned `D` loses what forming it loses.
 #'
 #' @section Errors:
 #' Where quadprog stops because the constraints are inconsistent,
@@ -43,7 +48,8 @@
 #'
 #' @param Dmat The matrix of the quadratic term, `n` by `n`, symmetric and
 #'   positive definite (or semidefinite); a numeric matrix or any `Matrix`
-#'   object, such as the result of `Matrix::nearPD()`.
+#'   object, such as the result of `Matrix::nearPD()`. With
+#'   `factorized = TRUE`, `R^-1` instead (see `factorized`).
 #' @param dvec The vector of the linear term, of length `n`; note the sign:
 #'   the objective has `- dvec' x`.
 #' @param Amat The constraint matrix, `n` by `q`, one column per constraint.
@@ -51,13 +57,21 @@
 #'   left out.
 #' @param meq The number of equalities, the first `meq` columns of `Amat`:
 #'   a whole number from 0 to `q`.
+#' @param factorized `FALSE`, or `TRUE` when `Dmat` holds `J = R^-1`,
+#'   where `D = R'R` is the matrix of the quadratic term (`R` its Cholesky
+#'   factor), as in [quadprog::solve.QP()]. Only `J`'s upper triangle and
+#'   diagonal are read, as quadprog reads them, so a `J` that is not
+#'   triangular is taken as its upper triangle. Its diagonal must be
+#'   nonzero, of either sign, and all its entries finite. zuqp forms `D`
+#'   as `crossprod(backsolve(J, diag(n)))` and solves that.
 #'
 #' @returns A list, as [quadprog::solve.QP()] returns:
 #'
 #' * `solution`: the solution, a double vector of length `n`, unnamed.
 #' * `value`: the objective at `solution`.
 #' * `unconstrained.solution`: `solve(Dmat, dvec)`, or `NA` when `Dmat` is
-#'   not positive definite.
+#'   not positive definite; with `factorized = TRUE`,
+#'   `J %*% crossprod(J, dvec)`, as quadprog forms it.
 #' * `iterations`: an integer vector, DAQP's iterations and `NA`.
 #' * `Lagrangian`: the multipliers of the `q` constraints, never negative.
 #' * `iact`: the active constraints, in ascending order; `0` when none is.
@@ -74,8 +88,19 @@
 #'
 #' # Inconsistent constraints are an error, as in quadprog.
 #' try(qp_solve_quadprog(diag(1), 1, cbind(1, -1), c(1, 0)))
-qp_solve_quadprog <- function(Dmat, dvec, Amat, bvec, meq = 0) {
+qp_solve_quadprog <- function(
+  Dmat,
+  dvec,
+  Amat,
+  bvec,
+  meq = 0,
+  factorized = FALSE
+) {
   call <- sys.call()
+  # solve.QP() takes as.integer(factorized); zuqp refuses all but a flag.
+  if (!isTRUE(factorized) && !isFALSE(factorized)) {
+    zqp_invalid("`factorized` must be TRUE or FALSE.", call = call)
+  }
   dims <- zqp_matrix_dim(Dmat, "Dmat", call)
   if (dims[[1]] != dims[[2]]) {
     zqp_invalid(
@@ -140,6 +165,12 @@ qp_solve_quadprog <- function(Dmat, dvec, Amat, bvec, meq = 0) {
     )
   }
   meq <- zqp_meq(meq, q, call)
+  if (factorized) {
+    # After zqp_check_dims(), as an Amat too large is refused first.
+    J <- zqp_factor(Dmat, call)
+    Dmat <- crossprod(backsolve(J, diag(n)))
+    J[lower.tri(J)] <- 0
+  }
 
   # quadprog's problem in qp_solve()'s terms: f = -dvec, A = t(Amat), and
   # bvec the lower side of every row, the upper side of the first meq.
@@ -202,7 +233,12 @@ qp_solve_quadprog <- function(Dmat, dvec, Amat, bvec, meq = 0) {
     # Unnamed, as quadprog's (D22): zqp_call_solve() names x from Dmat.
     solution = unname(res$x),
     value = res$value,
-    unconstrained.solution = zqp_unconstrained(problem$H, as.double(dvec)),
+    unconstrained.solution = if (factorized) {
+      # quadprog's own formula, J J' d = D^-1 d.
+      as.vector(J %*% crossprod(J, as.double(dvec)))
+    } else {
+      zqp_unconstrained(problem$H, as.double(dvec))
+    },
     iterations = c(res$iterations, NA_integer_),
     Lagrangian = abs(res$duals[rows]),
     iact = iact
@@ -235,6 +271,27 @@ zqp_meq <- function(meq, q, call) {
     )
   }
   as.integer(meq)
+}
+
+# Dmat under factorized = TRUE: J = R^-1, where D = R'R, as a double
+# matrix. Only its upper triangle and diagonal are read, as in quadprog, so
+# it need not be symmetric; every entry must be finite, as quadprog's
+# .Fortran() call requires, and the diagonal nonzero, so that J is
+# invertible. The diagonal's signs are free: J S factors the same D.
+zqp_factor <- function(Dmat, call) {
+  J <- zqp_finite_matrix(Dmat, "Dmat", call)
+  dimnames(J) <- NULL
+  zero <- which(diag(J) == 0)
+  if (length(zero) > 0) {
+    zqp_invalid(
+      sprintf(
+        "With `factorized = TRUE`, `Dmat` holds R^-1 (D = R'R) and its diagonal must be nonzero; entry %d is 0.",
+        zero[[1]]
+      ),
+      call = call
+    )
+  }
+  J
 }
 
 # solve(D, d) through D's Cholesky factor, as quadprog forms its

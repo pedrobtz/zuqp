@@ -21,8 +21,11 @@
   returns its list, so code written for quadprog moves over with a rename
   (#8). It stops with class `zuqp_infeasible` where `solve.QP()` stops on
   inconsistent constraints. Its help page lists where it differs: `iact`
-  in ascending order, `NA` as the second `iterations`, no `factorized`,
-  and a semidefinite `Dmat` solved.
+  in ascending order, `NA` as the second `iterations`, and a semidefinite
+  `Dmat` solved. `factorized = TRUE` takes `Dmat` as `R^-1`, reading its
+  upper triangle as `solve.QP()` does; zuqp forms `D` from it, so the
+  accuracy is DAQP's on `D`. `factorized` must be `TRUE` or `FALSE`
+  (#32).
 
 * `qp_model()`, `qp_update()` and `qp_solve_model()` solve a sequence of
   nearby problems warm (#9). A model keeps DAQP's workspace, and each
