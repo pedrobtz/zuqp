@@ -365,50 +365,58 @@ test_that("polish re-solves the working set and keeps only what is better", {
 })
 
 test_that("polish is refused when its point is not a solution", {
-  # The same problem with each way the working set can be wrong; each time
-  # the snapped point is kept, and its duals.
-  p <- qp_problem(
-    diag(c(2, 0)),
-    c(-2, 1),
-    A = matrix(1, 1, 2),
-    bl = -Inf,
-    bu = 1.5,
-    lower = c(0, 0),
-    upper = c(1.2, 3)
-  )
-  s <- qp_settings(polish = TRUE)
+  # One made-up outcome per check polish makes (src/zqp_polish.c), each
+  # refused by that check alone; each time DAQP's point is kept, snapped,
+  # and its duals. All have H = diag(2, 0) and f = (-2, 1), but the last.
+  H <- diag(c(2, 0))
+  f <- c(-2, 1)
   cases <- list(
     # The upper bound on x2 claimed: its dual comes out -1, the wrong sign.
     "a multiplier of the wrong sign" = list(
+      p = qp_problem(H, f, lower = c(0, 0), upper = c(1.2, 3)),
       x = c(1.2, 0.3),
-      lam = c(0, 0.5, 0),
-      active = c(FALSE, TRUE, FALSE),
-      lower = c(FALSE, FALSE, FALSE),
+      lam = c(0, 0.5),
+      active = c(FALSE, TRUE),
+      lower = c(FALSE, FALSE),
       want = c(1.2, 3)
     ),
-    # The row's upper side claimed: the polished x1 = 1.5 breaks x1 <= 1.2,
-    # which DAQP's point meets.
+    # The right working set for x2, but the polished x1 = 1 breaks
+    # x1 <= 0.8, which DAQP's point meets.
     "a constraint outside it broken" = list(
-      x = c(1.2, 0.3),
+      p = qp_problem(H, f, lower = c(0, 0), upper = c(0.8, 3)),
+      x = c(0.8, 0),
+      lam = c(0, -1),
+      active = c(FALSE, TRUE),
+      lower = c(FALSE, TRUE),
+      want = c(0.8, 0)
+    ),
+    # The row's lower side claimed, which is -Inf: polish would put x2 at
+    # -1e30, which no other check sees, as nothing else bounds it.
+    "an infinite side" = list(
+      p = qp_problem(H, f, A = matrix(1, 1, 2), bl = -Inf, bu = 1.5),
+      x = c(1.5, -2),
       lam = c(0, 0, -1),
       active = c(FALSE, FALSE, TRUE),
-      lower = c(FALSE, FALSE, FALSE),
-      want = c(1.2, 0.3)
-    ),
-    # A side DAQP holds at infinity: nothing to solve for.
-    "an infinite side" = list(
-      x = c(1, 0.5),
-      lam = c(0, 0, 0.1),
-      active = c(FALSE, FALSE, TRUE),
       lower = c(FALSE, FALSE, TRUE),
-      want = c(1, 0.5)
+      want = c(1.5, -2)
+    ),
+    # A working set whose system has no solution, H = [1 1; 1 1] with f =
+    # (-1, 1): the step polish takes leaves a larger residual than DAQP's.
+    "a larger KKT residual" = list(
+      p = qp_problem(matrix(1, 2, 2), c(-1, 1)),
+      x = c(0, 0),
+      lam = c(0, 0),
+      active = c(FALSE, FALSE),
+      lower = c(FALSE, FALSE),
+      want = c(0, 0)
     )
   )
+  s <- qp_settings(polish = TRUE)
   bad <- character()
   for (what in names(cases)) {
     k <- cases[[what]]
     res <- made_up_result(
-      p,
+      k$p,
       1L,
       x = k$x,
       lam = k$lam,
