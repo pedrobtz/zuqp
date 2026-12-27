@@ -192,7 +192,12 @@ zqp_check_settings <- function(values, call = NULL) {
     )
   }
   polish <- values[["polish"]]
-  if (!is.logical(polish) || is.object(polish) || length(polish) != 1 || is.na(polish)) {
+  if (
+    !is.logical(polish) ||
+      is.object(polish) ||
+      length(polish) != 1 ||
+      is.na(polish)
+  ) {
     zqp_invalid("`polish` must be TRUE or FALSE.", call = call)
   }
   out[["polish"]] <- as.vector(polish)

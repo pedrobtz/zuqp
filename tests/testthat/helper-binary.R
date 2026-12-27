@@ -103,7 +103,9 @@ kkt_leaf <- function(problem, tol = 1e-7) {
     stop("kkt_leaf: the leaf ended ", res$status)
   }
   k <- kkt_residuals(problem, res$x, res$duals)
-  if (k$stationarity > tol || k$complementarity > tol || k$infeasibility > tol) {
+  if (
+    k$stationarity > tol || k$complementarity > tol || k$infeasibility > tol
+  ) {
     stop("kkt_leaf: the leaf's KKT residuals are too large")
   }
   list(x = res$x, value = res$value)
@@ -184,7 +186,15 @@ model_binary <- function(problem, settings = qp_settings()) {
 # text, character() when it agrees: a success, the value to `tol` relative,
 # x to `x_tol` when the optimum is the only one, and every binary exactly on
 # one of its sides (`lower`, `upper`, after the {0, 1} default).
-binary_diff <- function(res, ora, lower, upper, binary, tol = 1e-8, x_tol = 1e-6) {
+binary_diff <- function(
+  res,
+  ora,
+  lower,
+  upper,
+  binary,
+  tol = 1e-8,
+  x_tol = 1e-6
+) {
   out <- character()
   if (!isTRUE(res$success)) {
     return(sprintf("status %s", res$status))

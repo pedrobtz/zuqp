@@ -166,17 +166,26 @@ test_that("each field refuses what is not one number of its kind", {
       bad <- c(bad, list(TRUE))
     }
     if (name == "polish") {
-      bad <- c(bad, list(1, 0L, c(TRUE, FALSE), logical(), structure(TRUE, class = "x")))
+      bad <- c(
+        bad,
+        list(1, 0L, c(TRUE, FALSE), logical(), structure(TRUE, class = "x"))
+      )
     }
     for (value in bad) {
       args <- list(value)
       names(args) <- name
-      got[[paste(name, "=", deparse(value))]] <- outcome_class(do.call(qp_settings, args))
+      got[[paste(name, "=", deparse(value))]] <- outcome_class(do.call(
+        qp_settings,
+        args
+      ))
     }
   }
   # One comparison for all of them: cheaper under gctorture than one
   # expectation each.
-  expect_identical(got, setNames(rep("zuqp_invalid_argument", length(got)), names(got)))
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
 })
 
 test_that("each field refuses values outside its range", {
@@ -208,10 +217,16 @@ test_that("each field refuses values outside its range", {
     for (value in refused[[name]]) {
       args <- list(value)
       names(args) <- name
-      got[[paste(name, "=", value)]] <- outcome_class(do.call(qp_settings, args))
+      got[[paste(name, "=", value)]] <- outcome_class(do.call(
+        qp_settings,
+        args
+      ))
     }
   }
-  expect_identical(got, setNames(rep("zuqp_invalid_argument", length(got)), names(got)))
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
   # The range's own ends are accepted.
   expect_identical(qp_settings(primal_tol = 0)$primal_tol, 0)
   expect_identical(qp_settings(iter_limit = 1)$iter_limit, 1L)

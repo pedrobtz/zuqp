@@ -119,8 +119,14 @@ kkt_diff <- function(problem, res, tol = 1e-8, primal_tol = 1e-6) {
   }
   k <- kkt_residuals(problem, res$x, res$duals)
   out <- character()
-  if (k$stationarity > tol) out <- c(out, sprintf("stationarity %g", k$stationarity))
-  if (k$infeasibility > primal_tol) out <- c(out, sprintf("infeasibility %g", k$infeasibility))
-  if (k$complementarity > tol) out <- c(out, sprintf("complementarity %g", k$complementarity))
+  if (k$stationarity > tol) {
+    out <- c(out, sprintf("stationarity %g", k$stationarity))
+  }
+  if (k$infeasibility > primal_tol) {
+    out <- c(out, sprintf("infeasibility %g", k$infeasibility))
+  }
+  if (k$complementarity > tol) {
+    out <- c(out, sprintf("complementarity %g", k$complementarity))
+  }
   out
 }

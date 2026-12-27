@@ -30,8 +30,11 @@ inner_oracle <- function(H, g, lasso, ridge, lo, hi) {
   best <- Inf
   best_beta <- rep(NA_real_, k)
   obj <- function(b) {
-    0.5 * sum(b * (H %*% b)) - sum(g * b) +
-      sum(lasso * abs(b)) + 0.5 * sum(ridge * b^2)
+    0.5 *
+      sum(b * (H %*% b)) -
+      sum(g * b) +
+      sum(lasso * abs(b)) +
+      0.5 * sum(ridge * b^2)
   }
   for (r in seq_len(nrow(grid))) {
     st <- grid[r, ]
@@ -44,7 +47,8 @@ inner_oracle <- function(H, g, lasso, ridge, lo, hi) {
       HF <- H[free, free, drop = FALSE]
       diag(HF) <- diag(HF) + ridge[free]
       # Coordinates held at a non-zero bound move to the right-hand side.
-      rhs <- g[free] - lasso[free] * s -
+      rhs <- g[free] -
+        lasso[free] * s -
         as.vector(H[free, -free, drop = FALSE] %*% beta[-free])
       beta[free] <- solve(HF, rhs)
       # pattern consistency: signs and bounds
@@ -201,7 +205,10 @@ lp_vertex_optimum <- function(problem, tol = 1e-9) {
   lo <- c(side(problem$lower, n, -Inf), side(problem$bl, r, -Inf))
   up <- c(side(problem$upper, n, Inf), side(problem$bu, r, Inf))
   # One candidate equation per finite side.
-  eq_rows <- rbind(rows[is.finite(lo), , drop = FALSE], rows[is.finite(up), , drop = FALSE])
+  eq_rows <- rbind(
+    rows[is.finite(lo), , drop = FALSE],
+    rows[is.finite(up), , drop = FALSE]
+  )
   eq_rhs <- c(lo[is.finite(lo)], up[is.finite(up)])
   best <- NULL
   if (nrow(eq_rows) < n) {
@@ -254,7 +261,8 @@ psd_known_qp <- function(n, rank, r, n_active) {
   up <- at + gap
   lo[act[!upper_side[act]]] <- at[act[!upper_side[act]]]
   up[act[upper_side[act]]] <- at[act[upper_side[act]]]
-  f <- -as.vector(H %*% x0) - duals[seq_len(n)] -
+  f <- -as.vector(H %*% x0) -
+    duals[seq_len(n)] -
     as.vector(crossprod(A, duals[n + seq_len(r)]))
   p <- qp_problem(
     H,

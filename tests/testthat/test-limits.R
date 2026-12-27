@@ -236,13 +236,22 @@ test_that("qp_solve_quadprog() warns above 5000 variables, not at it", {
     zqp_finite_matrix = function(x, name, call) stop("converted")
   )
   at <- function(n) {
-    A <- methods::new("dgTMatrix", i = 0L, j = 0L, x = 1, Dim = as.integer(c(n, 1)))
+    A <- methods::new(
+      "dgTMatrix",
+      i = 0L,
+      j = 0L,
+      x = 1,
+      Dim = as.integer(c(n, 1))
+    )
     qp_solve_quadprog(Matrix::Diagonal(n), rep(0, n), A, 0)
   }
   for (n in c(4999, 5000)) {
     expect_no_warning(expect_error(at(n), "converted"))
   }
-  expect_warning(expect_error(at(5001), "converted"), class = "zuqp_large_problem")
+  expect_warning(
+    expect_error(at(5001), "converted"),
+    class = "zuqp_large_problem"
+  )
 })
 
 test_that("qp_solve_quadprog() limits Amat's entries and the constraints as qp_solve() does", {
@@ -266,12 +275,24 @@ test_that("qp_solve_quadprog() limits Amat's entries and the constraints as qp_s
   }
   # n * q entries, with n = 2.
   for (q in c((big - 3) / 2, (big - 1) / 2)) {
-    expect_error(at(2, q), "`bvec` must have length", class = "zuqp_invalid_argument")
+    expect_error(
+      at(2, q),
+      "`bvec` must have length",
+      class = "zuqp_invalid_argument"
+    )
   }
-  expect_error(at(2, (big + 1) / 2), "int indices", class = "zuqp_invalid_argument")
+  expect_error(
+    at(2, (big + 1) / 2),
+    "int indices",
+    class = "zuqp_invalid_argument"
+  )
   # n + q constraints, with n = 1.
   for (q in c(big - 2, big - 1)) {
-    expect_error(at(1, q), "`bvec` must have length", class = "zuqp_invalid_argument")
+    expect_error(
+      at(1, q),
+      "`bvec` must have length",
+      class = "zuqp_invalid_argument"
+    )
   }
   expect_error(at(1, big), "int indices", class = "zuqp_invalid_argument")
   # The message describes Amat as solve.QP() lays it out.
@@ -326,7 +347,15 @@ test_that("time_limit stops a branch and bound with its incumbent, feasible", {
   w <- c(23, 31, 29, 44, 53, 38, 63, 85, 89, 82)
   profit <- c(92, 57, 49, 68, 60, 43, 67, 84, 87, 72)
   knap <- function(s) {
-    qp_solve(NULL, -profit, A = matrix(w, 1), bl = -Inf, bu = 165, binary = 1:10, settings = s)
+    qp_solve(
+      NULL,
+      -profit,
+      A = matrix(w, 1),
+      bl = -Inf,
+      bu = 165,
+      binary = 1:10,
+      settings = s
+    )
   }
   full <- knap(qp_settings())
   res <- knap(qp_settings(time_limit = 1e-12))
@@ -359,13 +388,31 @@ test_that("time_limit stops a branch and bound without an incumbent, time_limit"
   # nodes to prove; stopped at node 32 it has no point.
   k <- 9
   parity <- function(s) {
-    qp_solve(diag(k), rep(0, k), A = matrix(2, 1, k), bl = k, bu = k, binary = 1:k, settings = s)
+    qp_solve(
+      diag(k),
+      rep(0, k),
+      A = matrix(2, 1, k),
+      bl = k,
+      bu = k,
+      binary = 1:k,
+      settings = s
+    )
   }
   full <- parity(qp_settings())
   res <- parity(qp_settings(time_limit = 1e-12))
   expect_identical(
-    list(full = list(full$status, full$nodes > 32L), status = res$status, nodes = res$nodes, x = res$x),
-    list(full = list("infeasible", TRUE), status = "time_limit", nodes = 32L, x = rep(NA_real_, k))
+    list(
+      full = list(full$status, full$nodes > 32L),
+      status = res$status,
+      nodes = res$nodes,
+      x = res$x
+    ),
+    list(
+      full = list("infeasible", TRUE),
+      status = "time_limit",
+      nodes = 32L,
+      x = rep(NA_real_, k)
+    )
   )
 })
 
@@ -379,7 +426,14 @@ test_that("iter_limit bounds each relaxation, not the tree", {
   H <- crossprod(M) + diag(n)
   f <- 3 * stats::rnorm(n)
   at <- function(limit) {
-    qp_solve(H, f, lower = -1, upper = 1, binary = 1:n, settings = qp_settings(iter_limit = limit))
+    qp_solve(
+      H,
+      f,
+      lower = -1,
+      upper = 1,
+      binary = 1:n,
+      settings = qp_settings(iter_limit = limit)
+    )
   }
   full <- at(10000)
   res <- at(3)
@@ -391,7 +445,12 @@ test_that("iter_limit bounds each relaxation, not the tree", {
       tree = c(res$iterations > 3L, res$nodes > 1L),
       root = list(root$status, root$nodes)
     ),
-    list(full = "optimal", same = TRUE, tree = c(TRUE, TRUE), root = list("iteration_limit", 1L))
+    list(
+      full = "optimal",
+      same = TRUE,
+      tree = c(TRUE, TRUE),
+      root = list("iteration_limit", 1L)
+    )
   )
 })
 
@@ -414,12 +473,24 @@ test_that("the pruning tolerances trade the optimum for nodes, within themselves
     )
   }
   bad <- character()
-  if (!identical(knap(fval_bound = -310)$status, "infeasible")) bad <- c(bad, "fval_bound below")
-  if (!identical(knap(fval_bound = -308)$value, -309)) bad <- c(bad, "fval_bound above")
-  for (tol in list(list(abs_subopt = 50), list(rel_subopt = 0.2), list(rel_subopt = 0.05))) {
+  if (!identical(knap(fval_bound = -310)$status, "infeasible")) {
+    bad <- c(bad, "fval_bound below")
+  }
+  if (!identical(knap(fval_bound = -308)$value, -309)) {
+    bad <- c(bad, "fval_bound above")
+  }
+  for (tol in list(
+    list(abs_subopt = 50),
+    list(rel_subopt = 0.2),
+    list(rel_subopt = 0.05)
+  )) {
     res <- do.call(knap, tol)
     loss <- res$value + 309
-    allowed <- if (is.null(tol$abs_subopt)) tol$rel_subopt * 309 else tol$abs_subopt
+    allowed <- if (is.null(tol$abs_subopt)) {
+      tol$rel_subopt * 309
+    } else {
+      tol$abs_subopt
+    }
     if (
       !identical(res$status, "optimal") ||
         !all(res$x %in% c(0, 1)) ||
@@ -428,7 +499,16 @@ test_that("the pruning tolerances trade the optimum for nodes, within themselves
         loss > allowed ||
         res$nodes >= 43L
     ) {
-      bad <- c(bad, sprintf("%s: %s, %g in %d nodes", toString(tol), res$status, res$value, res$nodes))
+      bad <- c(
+        bad,
+        sprintf(
+          "%s: %s, %g in %d nodes",
+          toString(tol),
+          res$status,
+          res$value,
+          res$nodes
+        )
+      )
     }
   }
   expect_identical(bad, character())

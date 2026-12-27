@@ -14,7 +14,9 @@ test_that("MIQPs with a positive definite H reach the enumerated optimum", {
     ora <- enumerate_binaries(p, p$binary, leaf = quadprog_leaf)
     res <- solve_binary(p)
     d <- binary_diff(res, ora, p$lower, p$upper, p$binary)
-    if (!identical(res$status, "optimal")) d <- c(d, res$status)
+    if (!identical(res$status, "optimal")) {
+      d <- c(d, res$status)
+    }
     if (length(d)) bad <- c(bad, sprintf("problem %d: %s", j, toString(d)))
   }
   expect_identical(bad, character())
@@ -31,8 +33,18 @@ test_that("MIQPs with a singular H reach the enumerated optimum's value", {
     p <- random_miqp(n = 5, nb = 3, r = 2, rank = 2)
     ora <- enumerate_binaries(p, p$binary, leaf = kkt_leaf)
     res <- solve_binary(p)
-    d <- binary_diff(res, ora, p$lower, p$upper, p$binary, tol = 1e-6, x_tol = Inf)
-    if (!res$regularised) d <- c(d, "not regularised")
+    d <- binary_diff(
+      res,
+      ora,
+      p$lower,
+      p$upper,
+      p$binary,
+      tol = 1e-6,
+      x_tol = Inf
+    )
+    if (!res$regularised) {
+      d <- c(d, "not regularised")
+    }
     if (length(d)) bad <- c(bad, sprintf("problem %d: %s", j, toString(d)))
   }
   expect_identical(bad, character())
@@ -47,7 +59,14 @@ test_that("a knapsack reaches its known optimum", {
   subsets <- as.matrix(expand.grid(rep(list(0:1), 10)))
   fits <- as.vector(subsets %*% w) <= 165
   best <- max(as.vector(subsets %*% profit)[fits])
-  res <- qp_solve(NULL, -profit, A = matrix(w, 1), bl = -Inf, bu = 165, binary = 1:10)
+  res <- qp_solve(
+    NULL,
+    -profit,
+    A = matrix(w, 1),
+    bl = -Inf,
+    bu = 165,
+    binary = 1:10
+  )
   expect_identical(
     list(
       best = best,
@@ -84,7 +103,9 @@ test_that("binaries with no bounds take 0 and 1", {
     b <- untimed(solve_binary(free))
     ora <- enumerate_binaries(free, free$binary, leaf = quadprog_leaf)
     d <- binary_diff(b, ora, p$lower, p$upper, p$binary)
-    if (!identical(a, b)) d <- c(d, "not the 0, 1 problem's result")
+    if (!identical(a, b)) {
+      d <- c(d, "not the 0, 1 problem's result")
+    }
     if (length(d)) bad <- c(bad, sprintf("problem %d: %s", j, toString(d)))
   }
   # A logical binary is the same set as its indices.
@@ -106,12 +127,18 @@ test_that("binary rows take one of their sides", {
     p <- random_miqp(n = 4, nb = 0, r = 3)
     p$binary <- NULL
     p$binary_rows <- c(1L, 3L)
-    ora <- enumerate_binaries(p, binary_rows = p$binary_rows, leaf = quadprog_leaf)
+    ora <- enumerate_binaries(
+      p,
+      binary_rows = p$binary_rows,
+      leaf = quadprog_leaf
+    )
     res <- solve_binary(p)
     d <- binary_diff(res, ora, p$lower, p$upper, integer())
     at <- as.vector(p$A %*% res$x)[p$binary_rows]
     gap <- pmin(abs(at - p$bl[p$binary_rows]), abs(at - p$bu[p$binary_rows]))
-    if (isTRUE(res$success) && max(gap) > 1e-6) d <- c(d, "a row between its sides")
+    if (isTRUE(res$success) && max(gap) > 1e-6) {
+      d <- c(d, "a row between its sides")
+    }
     if (length(d)) bad <- c(bad, sprintf("problem %d: %s", j, toString(d)))
   }
   # A binary bound and a binary row together.
@@ -119,7 +146,9 @@ test_that("binary rows take one of their sides", {
   p$binary_rows <- 2L
   ora <- enumerate_binaries(p, p$binary, p$binary_rows, leaf = quadprog_leaf)
   d <- binary_diff(solve_binary(p), ora, p$lower, p$upper, p$binary)
-  if (length(d)) bad <- c(bad, sprintf("bound and row: %s", toString(d)))
+  if (length(d)) {
+    bad <- c(bad, sprintf("bound and row: %s", toString(d)))
+  }
   expect_identical(bad, character())
 })
 
@@ -134,7 +163,9 @@ test_that("an MILP reaches the enumerated optimum", {
     ora <- enumerate_binaries(p, p$binary, leaf = lp_leaf)
     res <- solve_binary(p)
     d <- binary_diff(res, ora, p$lower, p$upper, p$binary, x_tol = 1e-6)
-    if (!res$regularised) d <- c(d, "not regularised")
+    if (!res$regularised) {
+      d <- c(d, "not regularised")
+    }
     if (length(d)) bad <- c(bad, sprintf("problem %d: %s", j, toString(d)))
   }
   expect_identical(bad, character())
@@ -155,8 +186,14 @@ test_that("a binary model after updates of the sides is the enumerated optimum",
   for (j in 1:5) {
     changes <- switch(
       j %% 3 + 1,
-      list(lower = p$lower - stats::runif(5, 0, 0.5), upper = p$upper + stats::runif(5, 0, 0.5)),
-      list(bl = p$bl - stats::runif(2, 0, 0.5), bu = p$bu + stats::runif(2, 0, 0.5)),
+      list(
+        lower = p$lower - stats::runif(5, 0, 0.5),
+        upper = p$upper + stats::runif(5, 0, 0.5)
+      ),
+      list(
+        bl = p$bl - stats::runif(2, 0, 0.5),
+        bu = p$bu + stats::runif(2, 0, 0.5)
+      ),
       list(f = 5 * stats::rnorm(5))
     )
     update_with(m, changes)
@@ -165,7 +202,9 @@ test_that("a binary model after updates of the sides is the enumerated optimum",
     warm <- qp_solve_model(m)
     cold <- solve_binary(p, s)
     d <- binary_diff(warm, ora, p$lower, p$upper, p$binary)
-    if (rel_err(warm$value, cold$value) > 1e-8) d <- c(d, "not the cold value")
+    if (rel_err(warm$value, cold$value) > 1e-8) {
+      d <- c(d, "not the cold value")
+    }
     if (length(d)) bad <- c(bad, sprintf("update %d: %s", j, toString(d)))
   }
   expect_identical(bad, character())
@@ -204,9 +243,15 @@ test_that("an infinite side on a binary bound or row is refused", {
     "f and bu Inf" = list(f = c(5, 5), bu = Inf)
   )
   for (what in names(updates)) {
-    got[[paste("qp_update", what)]] <- outcome_class(update_with(m, updates[[what]]))
+    got[[paste("qp_update", what)]] <- outcome_class(update_with(
+      m,
+      updates[[what]]
+    ))
   }
-  expect_identical(got, setNames(rep("zuqp_invalid_argument", length(got)), names(got)))
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
   expect_identical(untimed(qp_solve_model(m)), untimed(qp_solve_model(control)))
   # The variable that is not binary may still lose a side.
   qp_update(m, upper = c(2, Inf))
@@ -228,11 +273,20 @@ test_that("after branch and bound duals and active are NA, and success follows D
     list(
       solve = res[c("status", "x", "duals", "active")],
       success = vapply(made, `[[`, TRUE, "success"),
-      no_duals = vapply(made, function(r) all(is.na(r$duals)) && all(is.na(r$active)), TRUE),
+      no_duals = vapply(
+        made,
+        function(r) all(is.na(r$duals)) && all(is.na(r$active)),
+        TRUE
+      ),
       without = made_up_result(box_problem(), 4L, x = c(0.5, 1))$success
     ),
     list(
-      solve = list(status = "optimal", x = c(0, 1), duals = rep(NA_real_, 2), active = rep(NA, 2)),
+      solve = list(
+        status = "optimal",
+        x = c(0, 1),
+        duals = rep(NA_real_, 2),
+        active = rep(NA, 2)
+      ),
       success = c(TRUE, TRUE, FALSE, TRUE, FALSE, FALSE),
       no_duals = rep(TRUE, 6),
       without = FALSE
@@ -248,7 +302,9 @@ test_that("each binary within primal_tol of a side is snapped to it", {
   q$binary <- 1L
   tol <- 2^-20
   s <- qp_settings(primal_tol = tol)
-  snapped <- function(x, settings = s) made_up_result(q, 1L, x = x, settings = settings)$x
+  snapped <- function(x, settings = s) {
+    made_up_result(q, 1L, x = x, settings = settings)$x
+  }
   # And a solve's binaries are on their sides exactly (the knapsack above
   # too).
   withr::local_seed(67)
@@ -318,13 +374,20 @@ test_that("binary and binary_rows refuse what is not a set of indices", {
   got[["no rows"]] <- outcome_class(
     qp_solve(diag(2), c(1, 1), lower = 0, upper = 1, binary_rows = 1)
   )
-  expect_identical(got, setNames(rep("zuqp_invalid_argument", length(got)), names(got)))
+  expect_identical(
+    got,
+    setNames(rep("zuqp_invalid_argument", length(got)), names(got))
+  )
   # Empty sets are no binaries: a plain solve, with duals. And the binary
   # set is fixed for a model's life: qp_update() has no argument for it,
   # which is R's own unused-argument error.
   duals <- vapply(
     list(integer(), logical(2), NULL),
-    function(none) !anyNA(qp_solve(diag(2), c(-1, -1), lower = 0, upper = 2, binary = none)$duals),
+    function(none) {
+      !anyNA(
+        qp_solve(diag(2), c(-1, -1), lower = 0, upper = 2, binary = none)$duals
+      )
+    },
     TRUE
   )
   m <- qp_model(diag(2), c(-1, -1), lower = 0, upper = 1, binary = 1)

@@ -109,7 +109,10 @@ test_that("C refuses problems R would never pass", {
   }
   expect_identical(pack()$m, 3L)
   # The binaries and polish as R passes them are taken.
-  v <- pack(binary = c(TRUE, FALSE, TRUE), settings = qp_settings(polish = TRUE))
+  v <- pack(
+    binary = c(TRUE, FALSE, TRUE),
+    settings = qp_settings(polish = TRUE)
+  )
   expect_identical(v$sense, c(16L, 0L, 16L))
   expect_true(v$has_binary)
   expect_true(v$polish)
