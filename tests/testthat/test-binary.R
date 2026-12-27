@@ -331,11 +331,30 @@ test_that("each binary within primal_tol of a side is snapped to it", {
 })
 
 test_that("binary sides that are equal make an equality", {
-  # sense 5, not 16 (test-mapping.R); the solve holds it.
+  # sense 5, not 16 (test-mapping.R): the solve holds it, and when every
+  # binary is an equality there is no branch and bound, so there are duals
+  # (design section 6), the analytic ones of H x + f + duals = 0.
   p <- qp_problem(diag(2), c(-1, -1), lower = c(0.5, 0), upper = c(0.5, 1))
   p$binary <- 1:2
-  res <- solve_binary(p)
-  expect_identical(res[c("success", "x")], list(success = TRUE, x = c(0.5, 1)))
+  both <- solve_binary(p)
+  p$upper <- c(0.5, 2)
+  p$binary <- 1L
+  one <- solve_binary(p)
+  expect_identical(
+    list(
+      both = c(both[c("success", "x")], duals = list(is.na(both$duals))),
+      one = one[c("success", "x", "duals", "active")]
+    ),
+    list(
+      both = list(success = TRUE, x = c(0.5, 1), duals = c(TRUE, TRUE)),
+      one = list(
+        success = TRUE,
+        x = c(0.5, 1),
+        duals = c(0.5, 0),
+        active = c(TRUE, FALSE)
+      )
+    )
+  )
 })
 
 test_that("binary and binary_rows refuse what is not a set of indices", {
