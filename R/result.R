@@ -2,7 +2,10 @@
 #'
 #' A `zuqp_result` prints as a summary: the status, then the solution, its
 #' objective, how many constraints are in DAQP's final working set, the
-#' iterations, and whether DAQP regularised the problem. The times are left
+#' iterations, and whether DAQP regularised the problem. The status names
+#' DAQP's exit flag when it is `"unknown"`, and when it is
+#' `"optimal_inexact"` because DAQP's optimum failed zuqp's KKT check (see
+#' [qp_solve()]). The times are left
 #' out, so that what prints does not change between runs. Numbers are
 #' formatted with [format()], so R's `digits` and `OutDec` options apply.
 #' The result itself is the list [qp_solve()] describes.
@@ -28,6 +31,10 @@ format.zuqp_result <- function(
   status <- x$status
   if (identical(status, "unknown")) {
     status <- sprintf("unknown (DAQP exit flag %d)", x$code)
+  }
+  # D23: DAQP called it optimal, and zuqp's KKT check did not.
+  if (identical(status, "optimal_inexact") && identical(x$code, 1L)) {
+    status <- "optimal_inexact (DAQP exit flag 1, failed zuqp's KKT check)"
   }
   m <- length(x$active)
   fields <- c(

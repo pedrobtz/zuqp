@@ -295,6 +295,12 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
 
   zqp_pack_settings(s_settings, &p->settings);
   p->polish = pack_polish(s_settings);
+
+  /* D23: an LP with small costs is given to DAQP scaled, with the bound and
+   * tolerance in the objective's units scaled with it (zqp_scale.c). */
+  p->user_fval_bound = p->settings.fval_bound;
+  p->user_abs_subopt = p->settings.abs_subopt;
+  zqp_scale_costs(p);
 }
 
 void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
@@ -313,22 +319,24 @@ void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
 }
 
 /* The problem as DAQP would be given it, for test-mapping.R: what crosses
- * the boundary, read on DAQP's side of it. */
+ * the boundary, read on DAQP's side of it, f and the settings scaled (D23)
+ * and the exponent they were scaled by. */
 SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
                         SEXP s_lower, SEXP s_upper, SEXP s_binary,
                         SEXP s_settings) {
   zqp_problem p;
   const char *names[] = {"n",      "m",      "ms",    "H",
                          "f",      "A",      "blower", "bupper",
-                         "sense",  "settings", "has_binary", "polish"};
+                         "sense",  "settings", "has_binary", "polish",
+                         "f_exp"};
   SEXP out, nms, v;
   int i, r;
   zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
                    s_settings, &p);
   r = p.m - p.n;
-  out = PROTECT(Rf_allocVector(VECSXP, 12));
-  nms = PROTECT(Rf_allocVector(STRSXP, 12));
-  for (i = 0; i < 12; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
+  out = PROTECT(Rf_allocVector(VECSXP, 13));
+  nms = PROTECT(Rf_allocVector(STRSXP, 13));
+  for (i = 0; i < 13; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
   Rf_setAttrib(out, R_NamesSymbol, nms);
   SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(p.n));
   SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(p.m));
@@ -357,6 +365,7 @@ SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   SET_VECTOR_ELT(out, 9, zqp_settings_list(&p.settings));
   SET_VECTOR_ELT(out, 10, Rf_ScalarLogical(p.has_binary));
   SET_VECTOR_ELT(out, 11, Rf_ScalarLogical(p.polish));
+  SET_VECTOR_ELT(out, 12, Rf_ScalarInteger(p.f_exp));
   UNPROTECT(2);
   return out;
 }

@@ -51,7 +51,8 @@ none; named from \code{colnames(H)}, else \code{names(f)}.
 \code{"cycling"}, \code{"optimal_inexact"}, \code{"nonconvex"},
 \code{"overdetermined_initial"}, \code{"feasible"}, \code{"soft_optimal"},
 \code{"constrained_point"}, \code{"unsupported"}, or \code{"unknown"} for an exit flag
-this version of zuqp does not know.
+this version of zuqp does not know. \code{"optimal_inexact"} is DAQP's, or
+zuqp's when DAQP's optimum fails its KKT check (see "Exactness").
 \item \code{success}: \code{TRUE} for \code{"optimal"} and \code{"soft_optimal"}, and for
 \code{"optimal_inexact"} on a problem with binary constraints, where a
 singular \code{H} makes it routine; \code{FALSE} otherwise, \code{"feasible"}
@@ -117,6 +118,20 @@ a linear program is solved by proximal-point iterations, whose stop test
 is absolute, so a problem whose terms are small can be further from its
 optimum than the tolerances suggest; \code{qp_settings(polish = TRUE)} solves
 the final working set again with the original \code{H}.
+
+Small costs are where that test fails outright (D23). A linear program
+whose costs are all below 1 in size is given to DAQP with \code{f} times the
+power of two that puts \code{max(abs(f))} between 1 and 2, which changes no
+bit of \code{x}; \code{duals} are divided by it, and \code{fval_bound} and \code{abs_subopt}
+multiplied by it, so that every number reported or set is in the units
+of the problem as given. And when the proximal iterations end with DAQP
+calling the result optimal, without binary constraints, zuqp checks the
+KKT conditions: the largest entry of
+\verb{H x + f + duals[1:n] + t(A) \%*\% duals[-(1:n)]}, over the largest term
+it sums, must be at most \code{1e-4}. A result that fails is
+\code{"optimal_inexact"}, with \code{x} and without success, and \code{code} stays
+DAQP's 1. A semidefinite \code{H} with small costs in its null space is the
+case scaling cannot reach.
 }
 
 \section{Binary constraints}{

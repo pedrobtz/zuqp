@@ -46,6 +46,11 @@ int zqp_model_init(zqp_model *mdl, const zqp_problem *src) {
   p->settings = src->settings;
   p->has_binary = src->has_binary;
   p->polish = src->polish;
+  /* f arrives scaled (D23), and the caller's bound and tolerance with it,
+   * so that an update of f can scale the new costs afresh. */
+  p->f_exp = src->f_exp;
+  p->user_fval_bound = src->user_fval_bound;
+  p->user_abs_subopt = src->user_abs_subopt;
   mdl->lp = src->H == NULL;
   /* Each pointer is stored as soon as it exists, so zqp_model_free() frees
    * whatever was allocated before one failed. */

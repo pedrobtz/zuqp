@@ -3,7 +3,9 @@
  * Statuses for every exit flag of constants.h at v0.12.1, and "unknown"
  * for any other (D19); success (D18); duals and active from the final
  * working set, NA without success (D16); x snapped to the active bounds
- * (D20); regularised from the problem DAQP solved (D19). */
+ * (D20); regularised from the problem DAQP solved (D19); an optimum of the
+ * proximal path checked, and the duals and objective of a scaled LP in the
+ * caller's units (D23). */
 #include <math.h>
 #include <string.h>
 
@@ -53,12 +55,14 @@ static int zqp_success(int code, int has_binary) {
          (code == DAQP_EXIT_OPTIMAL_INEXACT && has_binary);
 }
 
-/* 1/2 x'Hx + f'x, at the point the result reports. */
+/* 1/2 x'Hx + f'x, at the point the result reports, with the caller's f:
+ * ldexp() undoes D23's scaling exactly. */
 static double objective(const zqp_problem *p, const double *x) {
-  const int n = p->n;
+  const int n = p->n, k = p->f_exp;
   double quad = 0, lin = 0;
   int i, j;
-  for (i = 0; i < n; i++) lin += p->f[i] * x[i];
+  for (i = 0; i < n; i++)
+    lin += (k > 0 ? ldexp(p->f[i], -k) : p->f[i]) * x[i];
   if (p->H != NULL) {
     for (j = 0; j < n; j++) {
       const double *Hj = p->H + (size_t)j * n;
@@ -68,6 +72,12 @@ static double objective(const zqp_problem *p, const double *x) {
     }
   }
   return 0.5 * quad + lin;
+}
+
+/* The proximal path's check (D23): a result DAQP calls optimal, without
+ * binaries, from proximal-point iterations, whose stop test is absolute. */
+static int checked(int code, const zqp_problem *p, const zqp_outcome *out) {
+  return code == DAQP_EXIT_OPTIMAL && !p->has_binary && out->n_prox > 0;
 }
 
 static const char *field_names[] = {
@@ -82,24 +92,26 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
   const int has_x = code > 0;
-  const int success = zqp_success(code, has_binary);
-  /* DAQP leaves the previous lam in place on failure, and bnb.c the last
-   * node's, so neither is reported then (D16). */
-  const int has_duals = success && !has_binary;
+  /* What DAQP's flag says; the check below can take it back (D23). */
+  const int daqp_success = zqp_success(code, has_binary);
+  int success, has_duals, inexact = 0;
+  double kkt = NA_REAL;
   SEXP res, names, x, duals, active, daqp = R_NilValue;
   int i, nprotect = 0;
 
   /* What DAQP itself left, before the snap, for the tests: its point, the
-   * side of each constraint in the working set, and how it solved. */
+   * side of each constraint in the working set, and how it solved; then
+   * D23's exponent and check. */
   if (raw) {
-    const char *daqp_names[] = {"x",          "lower",   "reduced",
-                                "n_prox",     "setup_flag", "polished"};
+    const char *daqp_names[] = {"x",          "lower",      "reduced",
+                                "n_prox",     "setup_flag", "polished",
+                                "f_exp",      "kkt"};
     SEXP v, dn;
-    daqp = PROTECT(Rf_allocVector(VECSXP, 6));
+    daqp = PROTECT(Rf_allocVector(VECSXP, 8));
     nprotect++;
-    dn = PROTECT(Rf_allocVector(STRSXP, 6));
+    dn = PROTECT(Rf_allocVector(STRSXP, 8));
     nprotect++;
-    for (i = 0; i < 6; i++) SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
+    for (i = 0; i < 8; i++) SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
     Rf_setAttrib(daqp, R_NamesSymbol, dn);
     v = Rf_allocVector(REALSXP, n);
     SET_VECTOR_ELT(daqp, 0, v);
@@ -142,16 +154,41 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
 
   /* Polish (D20), when asked, on a solution whose working set is its own:
    * a success, and no branch and bound, which leaves the last node's. The
-   * work arrays are R's, freed when the .Call returns. */
+   * work arrays are R's, freed when the .Call returns. It sees the problem
+   * DAQP solved, a scaled LP's included, as its tolerances are in that
+   * problem's units (D23). */
   out->polished = 0;
-  if (p->polish && success && !has_binary) {
+  if (p->polish && daqp_success && !has_binary) {
     const double nw = zqp_polish_work_size(p, out);
     const double niw = zqp_polish_iwork_size(p, out);
     double *work = (double *)R_alloc((size_t)nw, sizeof(double));
     int *iwork = (int *)R_alloc((size_t)niw, sizeof(int));
     zqp_polish(p, out, work, iwork);
   }
-  if (raw) SET_VECTOR_ELT(daqp, 5, Rf_ScalarLogical(out->polished));
+
+  /* D23: an optimum of the proximal path is the point and multipliers
+   * reported, polished or not, checked against the KKT conditions relative
+   * to the problem's terms; past ZQP_KKT_TOL it is optimal_inexact, with
+   * the point and no duals, and code stays DAQP's 1. */
+  if (checked(code, p, out)) {
+    double *g = (double *)R_alloc((size_t)n, sizeof(double));
+    kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
+    inexact = !(kkt <= ZQP_KKT_TOL);
+  }
+  success = daqp_success && !inexact;
+  /* DAQP leaves the previous lam in place on failure, and bnb.c the last
+   * node's, so neither is reported then (D16). */
+  has_duals = success && !has_binary;
+
+  /* The multipliers of a scaled LP, in the caller's units (D23). */
+  if (p->f_exp > 0)
+    for (i = 0; i < m; i++) out->lam[i] = ldexp(out->lam[i], -p->f_exp);
+
+  if (raw) {
+    SET_VECTOR_ELT(daqp, 5, Rf_ScalarLogical(out->polished));
+    SET_VECTOR_ELT(daqp, 6, Rf_ScalarInteger(p->f_exp));
+    SET_VECTOR_ELT(daqp, 7, Rf_ScalarReal(kkt));
+  }
 
   res = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RESULT));
   nprotect++;
@@ -167,7 +204,8 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
 
   SET_VECTOR_ELT(res, 1,
                  Rf_ScalarReal(has_x ? objective(p, out->x) : NA_REAL));
-  SET_VECTOR_ELT(res, 2, Rf_mkString(zqp_status_name(code)));
+  SET_VECTOR_ELT(res, 2, Rf_mkString(inexact ? "optimal_inexact"
+                                              : zqp_status_name(code)));
   SET_VECTOR_ELT(res, 3, Rf_ScalarLogical(success));
 
   duals = Rf_allocVector(REALSXP, m);

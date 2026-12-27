@@ -517,3 +517,82 @@ test_that("mm_diff() sees a wrong objective, a failure and a KKT residual", {
   kkt$x <- c(1, 0.5)
   expect_match(mm_diff(p, kkt), "stationarity", all = FALSE)
 })
+
+test_that("the small-cost cases are KKT points, and vertex enumeration agrees", {
+  # helper-small-costs.R's optima, duals and values are worked out by hand
+  # or planted: each is a KKT point of its problem with duals of the right
+  # sign, so it is optimal; vertex enumeration, none of zuqp's code, finds
+  # the same point where it is cheap. n constraints are tight, each with a
+  # nonzero dual, so the optimum is a vertex and unique.
+  cases <- list(
+    km3 = klee_minty(3),
+    km5 = klee_minty(5),
+    km7 = klee_minty(7),
+    chvatal = chvatal(),
+    wyndor = wyndor()
+  )
+  for (seed in 1001:1005) {
+    cases[[sprintf("planted %d", seed)]] <- planted_lp(seed)
+  }
+  bad <- character()
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    k <- kkt_residuals(case$p, case$x, case$duals)
+    n <- length(case$x)
+    rows <- c(case$x, as.vector(case$p$A %*% case$x))
+    up <- c(
+      rep_len(if (is.null(case$p$upper)) Inf else case$p$upper, n),
+      case$p$bu
+    )
+    tight <- sum(abs(rows[seq_len(n)]) < 1e-12) +
+      sum(abs(rows[-seq_len(n)] - up[-seq_len(n)]) < 1e-9)
+    d <- c(
+      if (max(unlist(k)) > 1e-12) "not a KKT point",
+      if (abs(sum(case$p$f * case$x) - case$value) > 1e-12 * abs(case$value)) {
+        "value"
+      },
+      if (tight != n) sprintf("%d tight, not %d", tight, n),
+      # Strict complementarity: every tight constraint has a nonzero dual.
+      if (sum(case$duals != 0) != n) {
+        sprintf("%d nonzero duals, not %d", sum(case$duals != 0), n)
+      }
+    )
+    if (!startsWith(name, "planted")) {
+      v <- lp_vertex_optimum(case$p)
+      if (rel_err(v$x, case$x) > 1e-12) d <- c(d, "vertices")
+    }
+    if (length(d)) bad <- c(bad, sprintf("%s: %s", name, toString(d)))
+  }
+  expect_identical(bad, character())
+})
+
+test_that("small_cost_diff() is empty for the optimum and names each difference", {
+  case <- chvatal()
+  s <- 1e-8
+  good <- list(
+    status = "optimal",
+    success = TRUE,
+    x = case$x,
+    duals = s * case$duals,
+    value = s * case$value
+  )
+  expect_identical(small_cost_diff(case, good, s), character())
+  off_x <- good
+  off_x$x <- case$x + c(1e-6, 0, 0)
+  off_duals <- good
+  off_duals$duals <- s * (case$duals + c(0, 0, 0, 1e-6, 0, 0))
+  wrong_sign <- good
+  wrong_sign$duals <- s * c(0, 3, 0, 1, 0, 1)
+  off_value <- good
+  off_value$value <- s * (case$value + 1e-6)
+  failed <- list(status = "optimal_inexact", success = FALSE)
+  expect_match(small_cost_diff(case, off_x, s), "^x off", all = FALSE)
+  expect_match(small_cost_diff(case, off_duals, s), "^duals off", all = FALSE)
+  expect_match(
+    small_cost_diff(case, wrong_sign, s),
+    "complementarity Inf",
+    all = FALSE
+  )
+  expect_match(small_cost_diff(case, off_value, s), "^value", all = FALSE)
+  expect_identical(small_cost_diff(case, failed, s), "status optimal_inexact")
+})
