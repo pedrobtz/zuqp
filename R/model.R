@@ -237,15 +237,6 @@ zqp_update_f <- function(f, n, call) {
 # the other side, or changes an equality, is checked in C against the model's
 # current sides, before the model is touched.
 zqp_update_side <- function(v, len, name, unbounded, call) {
-  if (len == 0) {
-    zqp_invalid(
-      sprintf(
-        "`%s` is given, but the model has no rows of `A` for it to bound.",
-        name
-      ),
-      call = call
-    )
-  }
   v <- zqp_side(v, len, name, unbounded, call)
   zqp_side_direction(v, name, unbounded, call)
   v
@@ -346,7 +337,7 @@ zqp_model_ptr <- function(m, call) {
 #' format(m)
 format.zuqp_model <- function(x, ...) {
   ptr <- if (is.list(x)) x[["ptr"]]
-  state <- if (typeof(ptr) == "externalptr") .Call(zqp_model_state, ptr)
+  state <- if (typeof(ptr) == "externalptr") zqp_model_state_of(ptr)
   if (is.null(state)) {
     return(paste(
       "<zuqp_model> invalid: it has no workspace, as after readRDS() or",
@@ -386,4 +377,11 @@ format.zuqp_model <- function(x, ...) {
 print.zuqp_model <- function(x, ...) {
   cat(format(x, ...), sep = "\n")
   invisible(x)
+}
+
+# What C knows of a model (zqp_model_state_call() in src/zqp_model.c), or
+# NULL for a pointer that is not a live model's. A function of its own, so
+# the tests can give format() a status DAQP does not return.
+zqp_model_state_of <- function(ptr) {
+  .Call(zqp_model_state, ptr)
 }

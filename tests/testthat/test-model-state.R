@@ -484,6 +484,67 @@ test_that("qp_update() refuses a change of dimensions and invalid values, and ke
   )
 })
 
+test_that("the model's C entry points refuse on their own what R never sends them", {
+  # qp_update() checks every argument before C sees it, so these reach C
+  # only from a direct .Call(): C refuses them anyway, and the model is
+  # kept.
+  p <- seq_problem()
+  twins <- twin_models(p)
+  m <- twins$m
+  qp_solve_model(m)
+  qp_solve_model(twins$control)
+  update_c <- function(
+    f = NULL,
+    bl = NULL,
+    bu = NULL,
+    lower = NULL,
+    upper = NULL,
+    H = NULL,
+    A = NULL
+  ) {
+    .Call(zqp_model_update, m$ptr, f, bl, bu, lower, upper, H, A)
+  }
+  internal <- list(
+    list(f = c("a", "b")),
+    list(f = 1),
+    list(lower = c(0L, 0L)),
+    list(bu = c(1, 2)),
+    list(H = diag(3)),
+    list(A = matrix(1, 2, 2)),
+    list(A = c(1, 1)),
+    list(A = matrix(1L, 1, 2))
+  )
+  classes <- vapply(
+    internal,
+    function(args) {
+      class(tryCatch(do.call(update_c, args), error = identity))[[1]]
+    },
+    ""
+  )
+  expect_identical(classes, rep("zuqp_internal_error", length(internal)))
+  # A crossed side that C holds as infinite is named as R wrote it.
+  crossed <- function(...) {
+    err <- tryCatch(update_c(...), error = identity)
+    expect_s3_class(err, "zuqp_invalid_argument")
+    conditionMessage(err)
+  }
+  expect_match(crossed(lower = c(Inf, 0)), "at 1, Inf > 2.", fixed = TRUE)
+  expect_match(crossed(upper = c(-Inf, 2)), "at 1, 0 > -Inf.", fixed = TRUE)
+  # Nothing given changes nothing.
+  expect_null(update_c())
+  # Pointers that are not a model's.
+  expect_error(.Call(zqp_model_solve, 1, FALSE), class = "zuqp_invalid_model")
+  expect_error(
+    .Call(zqp_model_update, "m", NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+    class = "zuqp_invalid_model"
+  )
+  expect_null(.Call(zqp_model_state, 1))
+  expect_identical(
+    untimed(qp_solve_model(m)),
+    untimed(qp_solve_model(twins$control))
+  )
+})
+
 test_that("qp_update() takes integer, recycled and Matrix input as qp_solve() does", {
   p <- seq_problem()
   m <- model_of(p)
@@ -663,6 +724,48 @@ test_that("format() and print() describe a model without solving it", {
   expect_identical(out, m)
   expect_output(expect_invisible(print(m)))
   expect_snapshot(print(lp))
+})
+
+test_that("format() gives the exit flag of a status zuqp does not know", {
+  # DAQP v0.12.1 returns no such flag (test-status.R), so C's state is
+  # replaced by one that has it.
+  m <- model_of(seq_problem())
+  state <- zqp_model_state_of(m$ptr)
+  state$solves <- 3L
+  state$last_code <- 99L
+  state$last_status <- "unknown"
+  local_mocked_bindings(zqp_model_state_of = function(ptr) state)
+  expect_identical(
+    format(m)[[3]],
+    "  solves      3, the last unknown (DAQP exit flag 99)"
+  )
+})
+
+test_that("a model without rows takes no sides of rows, and empty ones change nothing", {
+  p <- qp_problem(diag(2), c(-1, -1), lower = c(0, 0), upper = c(2, 2))
+  twins <- twin_models(p)
+  m <- twins$m
+  for (side in c("bl", "bu")) {
+    expect_error(
+      do.call(qp_update, stats::setNames(list(m, 1), c("m", side))),
+      class = "zuqp_invalid_argument"
+    )
+  }
+  # Empty sides and an empty A are taken, as qp_solve() takes them.
+  expect_invisible(qp_update(m, bl = numeric(), bu = numeric()))
+  expect_invisible(qp_update(m, A = matrix(0, 0, 2)))
+  expect_error(
+    qp_update(m, A = matrix(0, 0, 3)),
+    class = "zuqp_invalid_argument"
+  )
+  expect_identical(
+    untimed(qp_solve_model(m)),
+    untimed(qp_solve_model(twins$control))
+  )
+  expect_identical(
+    warm_cold_diff(p, qp_solve_model(m), cold_of(p)),
+    character()
+  )
 })
 
 test_that("qp_update()'s messages print numbers as text, whatever the options", {
