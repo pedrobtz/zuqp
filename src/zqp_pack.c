@@ -1,0 +1,320 @@
+/* zqp_pack.c: R's vectors into the problem DAQP reads (design sections 4
+ * and 6), and DAQP's settings to and from R.
+ *
+ * R validates every argument first (R/qp-solve.R, R/settings.R); what is
+ * checked here is what C needs to be safe whatever R passes: types,
+ * lengths, and the sizes DAQP computes in int (design section 11). A
+ * failure here is zuqp's own bug, a zuqp_internal_error. */
+#include <limits.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "zqp_r.h"
+
+/* The largest n whose sizes DAQP's int arithmetic holds: its LDL factor
+ * has (n + 1)(n + 2) / 2 entries, formed as an int product first
+ * (allocate_daqp_workspace() in api.c), and (46340 + 1)(46340 + 2) is
+ * past INT_MAX. Design section 11, zuqp#26. */
+#define ZQP_MAX_N 46339
+
+void zqp_raise(const char *class_, const char *message) {
+  SEXP cond = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
+  SEXP cls = PROTECT(Rf_allocVector(STRSXP, 4));
+  SEXP call;
+  SET_VECTOR_ELT(cond, 0, Rf_mkString(message));
+  SET_VECTOR_ELT(cond, 1, R_NilValue);
+  SET_STRING_ELT(names, 0, Rf_mkChar("message"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("call"));
+  Rf_setAttrib(cond, R_NamesSymbol, names);
+  SET_STRING_ELT(cls, 0, Rf_mkChar(class_));
+  SET_STRING_ELT(cls, 1, Rf_mkChar("zuqp_error"));
+  SET_STRING_ELT(cls, 2, Rf_mkChar("error"));
+  SET_STRING_ELT(cls, 3, Rf_mkChar("condition"));
+  Rf_setAttrib(cond, R_ClassSymbol, cls);
+  call = PROTECT(Rf_lang2(Rf_install("stop"), cond));
+  Rf_eval(call, R_BaseEnv);
+  UNPROTECT(4); /* not reached: stop() does not return */
+}
+
+static void internal(const char *what) {
+  char message[256];
+  snprintf(message, sizeof(message),
+           "zuqp internal error: %s (please report it at "
+           "https://github.com/pedrobtz/zuqp/issues)",
+           what);
+  zqp_raise("zuqp_internal_error", message);
+}
+
+/* ---------------------------------------------------------------------
+ * Settings: every field of DAQPSettings at v0.12.1 (types.h), by name.
+ * -------------------------------------------------------------------*/
+
+typedef struct {
+  const char *name;
+  int is_int;
+  size_t offset;
+} zqp_field;
+
+#define ZQP_REAL(f) {#f, 0, offsetof(DAQPSettings, f)}
+#define ZQP_INT(f) {#f, 1, offsetof(DAQPSettings, f)}
+
+/* In DAQPSettings's order. */
+static const zqp_field fields[] = {
+    ZQP_REAL(primal_tol), ZQP_REAL(dual_tol),     ZQP_REAL(zero_tol),
+    ZQP_REAL(pivot_tol),  ZQP_REAL(progress_tol), ZQP_INT(cycle_tol),
+    ZQP_INT(iter_limit),  ZQP_REAL(fval_bound),   ZQP_REAL(eps_prox),
+    ZQP_REAL(eta_prox),   ZQP_REAL(rho_soft),     ZQP_REAL(rel_subopt),
+    ZQP_REAL(abs_subopt), ZQP_REAL(sing_tol),     ZQP_REAL(refactor_tol),
+    ZQP_REAL(time_limit), ZQP_REAL(w_soft),       ZQP_INT(eq_reduction),
+    ZQP_INT(presolve)};
+
+#define ZQP_N_FIELDS ((int)(sizeof(fields) / sizeof(fields[0])))
+
+/* The element of list `s` named `name`, or NULL. */
+static SEXP list_get(SEXP s, const char *name) {
+  SEXP names = Rf_getAttrib(s, R_NamesSymbol);
+  R_xlen_t i;
+  if (TYPEOF(names) != STRSXP) return NULL;
+  for (i = 0; i < XLENGTH(s); i++)
+    if (strcmp(CHAR(STRING_ELT(names, i)), name) == 0)
+      return VECTOR_ELT(s, i);
+  return NULL;
+}
+
+void zqp_pack_settings(SEXP s_settings, DAQPSettings *out) {
+  int k;
+  char what[128];
+  if (TYPEOF(s_settings) != VECSXP)
+    internal("the settings are not a list");
+  /* DAQP's defaults first, so that no field is left unset; every one of
+   * them is then overwritten from the list. */
+  daqp_default_settings(out);
+  for (k = 0; k < ZQP_N_FIELDS; k++) {
+    SEXP v = list_get(s_settings, fields[k].name);
+    char *at = (char *)out + fields[k].offset;
+    if (v == NULL || XLENGTH(v) != 1 ||
+        TYPEOF(v) != (fields[k].is_int ? INTSXP : REALSXP)) {
+      snprintf(what, sizeof(what), "setting %s is missing or of the wrong type",
+               fields[k].name);
+      internal(what);
+    }
+    if (fields[k].is_int)
+      *(int *)at = INTEGER(v)[0];
+    else
+      *(c_float *)at = REAL(v)[0];
+  }
+}
+
+SEXP zqp_settings_list(const DAQPSettings *s) {
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, ZQP_N_FIELDS));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, ZQP_N_FIELDS));
+  int k;
+  for (k = 0; k < ZQP_N_FIELDS; k++) {
+    const char *at = (const char *)s + fields[k].offset;
+    SET_STRING_ELT(names, k, Rf_mkChar(fields[k].name));
+    if (fields[k].is_int)
+      SET_VECTOR_ELT(out, k, Rf_ScalarInteger(*(const int *)at));
+    else
+      SET_VECTOR_ELT(out, k, Rf_ScalarReal(*(const c_float *)at));
+  }
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(2);
+  return out;
+}
+
+/* daqp_default_settings() at the pin, for test-settings.R. */
+SEXP zqp_default_settings_call(void) {
+  DAQPSettings s;
+  daqp_default_settings(&s);
+  return zqp_settings_list(&s);
+}
+
+/* The struct DAQP would be given for `s_settings`, read back, so a test
+ * can assert what arrived on DAQP's side. */
+SEXP zqp_settings_roundtrip_call(SEXP s_settings) {
+  DAQPSettings s;
+  zqp_pack_settings(s_settings, &s);
+  return zqp_settings_list(&s);
+}
+
+/* ---------------------------------------------------------------------
+ * The problem.
+ * -------------------------------------------------------------------*/
+
+static void check_double(SEXP v, R_xlen_t length, const char *name) {
+  char what[128];
+  if (TYPEOF(v) != REALSXP || XLENGTH(v) != length) {
+    snprintf(what, sizeof(what), "%s is not a double vector of length %.0f",
+             name, (double)length);
+    internal(what);
+  }
+}
+
+static double *copy_double(SEXP v, R_xlen_t length) {
+  double *out = (double *)R_alloc((size_t)(length > 0 ? length : 1),
+                                  sizeof(double));
+  if (length > 0) memcpy(out, REAL(v), (size_t)length * sizeof(double));
+  return out;
+}
+
+/* R's +-Inf as DAQP's +-DAQP_INF (design section 6). R has refused NA,
+ * NaN, a finite side at or beyond 1e30, +Inf as a lower side and -Inf as
+ * an upper one. */
+static double daqp_side(double v) {
+  if (v == R_PosInf) return DAQP_INF;
+  if (v == R_NegInf) return -DAQP_INF;
+  return v;
+}
+
+void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
+                      SEXP s_lower, SEXP s_upper, SEXP s_settings,
+                      zqp_problem *p) {
+  R_xlen_t n, r = 0, i, j;
+  char what[160];
+
+  if (TYPEOF(s_lower) != REALSXP)
+    internal("lower is not a double vector");
+  n = XLENGTH(s_lower);
+  if (n < 1) internal("the problem has no variable");
+  if (n > ZQP_MAX_N) {
+    snprintf(what, sizeof(what), "n = %.0f is past %d", (double)n,
+             ZQP_MAX_N);
+    internal(what);
+  }
+  check_double(s_upper, n, "upper");
+
+  if (s_A != R_NilValue) {
+    /* The dimensions are read before internal() can allocate, so that
+     * nothing unprotected is live across it (rchk). */
+    SEXP dim = Rf_getAttrib(s_A, R_DimSymbol);
+    const int ok = TYPEOF(s_A) == REALSXP && TYPEOF(dim) == INTSXP &&
+                   XLENGTH(dim) == 2 && INTEGER(dim)[1] == n;
+    r = ok ? INTEGER(dim)[0] : 0;
+    if (!ok) internal("A is not a double matrix with n columns");
+  }
+  /* r * n entries of A and n + r constraints, both indexed in int by
+   * DAQP (design section 11). */
+  if ((double)r * (double)n > INT_MAX || (double)n + (double)r > INT_MAX)
+    internal("A has more entries or rows than DAQP's int can index");
+  if (r > 0) {
+    check_double(s_bl, r, "bl");
+    check_double(s_bu, r, "bu");
+  }
+
+  p->n = (int)n;
+  p->m = (int)(n + r);
+  p->ms = (int)n;
+
+  if (s_H == R_NilValue) {
+    p->H = NULL;
+  } else {
+    check_double(s_H, n * n, "H");
+    /* R symmetrised H, (H + t(H)) / 2, which is symmetric to the bit, so
+     * its column-major layout is the row-major one DAQP reads. */
+    p->H = copy_double(s_H, n * n);
+  }
+
+  if (s_f == R_NilValue) {
+    /* Zeros, never a null pointer (D22): a workspace set up with f =
+     * NULL has no v, and ignores a later f (zuqp#20). */
+    p->f = (double *)R_alloc((size_t)n, sizeof(double));
+    for (i = 0; i < n; i++) p->f[i] = 0;
+  } else {
+    check_double(s_f, n, "f");
+    p->f = copy_double(s_f, n);
+  }
+
+  /* Row-major A (D3): R stores A column by column. */
+  if (r > 0) {
+    const double *a = REAL(s_A);
+    p->A = (double *)R_alloc((size_t)(r * n), sizeof(double));
+    for (i = 0; i < r; i++)
+      for (j = 0; j < n; j++) p->A[i * n + j] = a[j * r + i];
+  } else {
+    p->A = NULL;
+  }
+
+  /* blower = [lower; bl], bupper = [upper; bu]: ms = n always (D11). */
+  p->blower = (double *)R_alloc((size_t)(n + r), sizeof(double));
+  p->bupper = (double *)R_alloc((size_t)(n + r), sizeof(double));
+  p->sense = (int *)R_alloc((size_t)(n + r), sizeof(int));
+  for (i = 0; i < n; i++) {
+    p->blower[i] = daqp_side(REAL(s_lower)[i]);
+    p->bupper[i] = daqp_side(REAL(s_upper)[i]);
+  }
+  for (i = 0; i < r; i++) {
+    p->blower[n + i] = daqp_side(REAL(s_bl)[i]);
+    p->bupper[n + i] = daqp_side(REAL(s_bu)[i]);
+  }
+  /* An equality, a bound or a row with equal sides, is ACTIVE +
+   * IMMUTABLE, set explicitly as DAQP's C documentation does (design
+   * section 6); everything else starts inactive. */
+  for (i = 0; i < n + r; i++)
+    p->sense[i] = p->blower[i] == p->bupper[i]
+                      ? DAQP_ACTIVE + DAQP_IMMUTABLE
+                      : 0;
+
+  zqp_pack_settings(s_settings, &p->settings);
+}
+
+void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
+  int i;
+  memset(out, 0, sizeof(*out));
+  out->x = (double *)R_alloc((size_t)p->n, sizeof(double));
+  out->lam = (double *)R_alloc((size_t)p->m, sizeof(double));
+  out->active = (int *)R_alloc((size_t)p->m, sizeof(int));
+  out->lower = (int *)R_alloc((size_t)p->m, sizeof(int));
+  for (i = 0; i < p->n; i++) out->x[i] = 0;
+  for (i = 0; i < p->m; i++) {
+    out->lam[i] = 0;
+    out->active[i] = 0;
+    out->lower[i] = 0;
+  }
+}
+
+/* The problem as DAQP would be given it, for test-mapping.R: what crosses
+ * the boundary, read on DAQP's side of it. */
+SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
+                        SEXP s_lower, SEXP s_upper, SEXP s_settings) {
+  zqp_problem p;
+  const char *names[] = {"n", "m", "ms", "H", "f", "A",
+                         "blower", "bupper", "sense", "settings"};
+  SEXP out, nms, v;
+  int i, r;
+  zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_settings,
+                   &p);
+  r = p.m - p.n;
+  out = PROTECT(Rf_allocVector(VECSXP, 10));
+  nms = PROTECT(Rf_allocVector(STRSXP, 10));
+  for (i = 0; i < 10; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
+  Rf_setAttrib(out, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(p.n));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(p.m));
+  SET_VECTOR_ELT(out, 2, Rf_ScalarInteger(p.ms));
+  if (p.H != NULL) {
+    v = Rf_allocVector(REALSXP, (R_xlen_t)p.n * p.n);
+    SET_VECTOR_ELT(out, 3, v);
+    memcpy(REAL(v), p.H, (size_t)p.n * p.n * sizeof(double));
+  }
+  v = Rf_allocVector(REALSXP, p.n);
+  SET_VECTOR_ELT(out, 4, v);
+  memcpy(REAL(v), p.f, (size_t)p.n * sizeof(double));
+  /* A as DAQP reads it: its row-major buffer, flat. */
+  v = Rf_allocVector(REALSXP, (R_xlen_t)r * p.n);
+  SET_VECTOR_ELT(out, 5, v);
+  if (r > 0) memcpy(REAL(v), p.A, (size_t)r * p.n * sizeof(double));
+  v = Rf_allocVector(REALSXP, p.m);
+  SET_VECTOR_ELT(out, 6, v);
+  memcpy(REAL(v), p.blower, (size_t)p.m * sizeof(double));
+  v = Rf_allocVector(REALSXP, p.m);
+  SET_VECTOR_ELT(out, 7, v);
+  memcpy(REAL(v), p.bupper, (size_t)p.m * sizeof(double));
+  v = Rf_allocVector(INTSXP, p.m);
+  SET_VECTOR_ELT(out, 8, v);
+  memcpy(INTEGER(v), p.sense, (size_t)p.m * sizeof(int));
+  SET_VECTOR_ELT(out, 9, zqp_settings_list(&p.settings));
+  UNPROTECT(2);
+  return out;
+}

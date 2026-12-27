@@ -115,10 +115,11 @@ test_that("the shared object references no exit, abort, stdio or system RNG", {
   )
   undefined <- undefined_symbols(path)
   # R_init_zuqp registers the routines, so a real listing names
-  # R_registerRoutines. Not malloc: until a routine calls DAQP, a build
-  # optimised at link time (the lto job, the gcc-asan container) drops
-  # DAQP's code as unreachable.
+  # R_registerRoutines; qp_solve() reaches DAQP's setup, so even a build
+  # optimised at link time (the lto job, the gcc-asan container) keeps
+  # DAQP's allocations, malloc and free.
   expect_true("R_registerRoutines" %in% undefined)
+  expect_true(all(c("malloc", "free") %in% undefined))
   expect_identical(undefined[forbidden_symbol(undefined)], character())
 })
 

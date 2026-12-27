@@ -9,8 +9,9 @@ vignette: >
 ---
 
 ```{r, include = FALSE}
-# Not evaluated: written from .agents/design.md before the API exists.
-# Switch eval on, and check the output, once the functions are in.
+# Chunks are evaluated as their functions arrive: the ones marked
+# eval = TRUE run; the rest wait for the stages that build them, and the
+# global eval = FALSE goes once every function exists.
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
@@ -19,14 +20,14 @@ to bounds and linear constraints. This page solves one portfolio problem
 three ways: on its own, through quadprog's interface, and as a model
 updated in a loop.
 
-```{r setup}
+```{r setup, eval = TRUE}
 library(zuqp)
 ```
 
 Every section uses the same three assets: a covariance matrix and
 expected returns.
 
-```{r}
+```{r, eval = TRUE}
 Sigma <- matrix(c(0.040, 0.006, 0.004,
                   0.006, 0.090, 0.010,
                   0.004, 0.010, 0.160), nrow = 3)
@@ -40,7 +41,7 @@ and `bu`, and bounds on `x` as bounds rather than as rows. Here the
 weights sum to one (`bl == bu` makes an equality) and each lies between
 0 and 0.6.
 
-```{r}
+```{r, eval = TRUE}
 res <- qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
                 lower = rep(0, 3), upper = rep(0.6, 3))
 res$x
@@ -55,7 +56,7 @@ A problem with no solution is an answer, not a failure of the call:
 invalid input. With every weight capped at 0.3, the weights cannot sum
 to one.
 
-```{r}
+```{r, eval = TRUE}
 bad <- qp_solve(Sigma, -mu, A = matrix(1, 1, 3), bl = 1, bu = 1,
                 lower = rep(0, 3), upper = rep(0.3, 3))
 bad$status

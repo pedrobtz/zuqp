@@ -17,7 +17,7 @@ adds the closing stages every package in the portfolio has.
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | [Package identity](#stage-0--package-identity) | S | quick | [#5](https://github.com/pedrobtz/zuqp/issues/5) | [#23](https://github.com/pedrobtz/zuqp/pull/23) | 2026-12-26 |
 | 1 | [Vendored DAQP](#stage-1--vendored-daqp) | M | full | [#6](https://github.com/pedrobtz/zuqp/issues/6) | [#25](https://github.com/pedrobtz/zuqp/pull/25) | 2026-12-26 |
-| 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | | |
+| 2 | [One-shot solves](#stage-2--one-shot-solves) | L | full | [#7](https://github.com/pedrobtz/zuqp/issues/7) | [#27](https://github.com/pedrobtz/zuqp/pull/27) | 2026-12-27 |
 | 3 | [The quadprog front end](#stage-3--the-quadprog-front-end) | S | quick | [#8](https://github.com/pedrobtz/zuqp/issues/8) | | |
 | 4 | [Models and warm starts](#stage-4--models-and-warm-starts) | M | full | [#9](https://github.com/pedrobtz/zuqp/issues/9) | | |
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | | |
@@ -271,6 +271,30 @@ and refusal.
 [§6](design.md#6-problem-mapping), [§8](design.md#8-numerical-policy),
 [§10](design.md#10-errors), [§11](design.md#11-limits) and
 [§12](design.md#12-memory-model), D16, D18, D19, D20 and D22.
+
+**Done.** 2026-12-27. The decisions the stage settled are dated in design
+§5, §6, §8 and §11. Deviations, each dated 2026-12-27:
+
+- `qp_solve()` takes `H = NULL` already: refusing `H = NULL` without `f`
+  needs the path, and `regularised` is tested on it. Stage 5 keeps the
+  LP and semidefinite oracles, `eps_prox`'s three meanings and `polish`.
+- The dimension limit is `n <= 46339`, not `INT_MAX`: DAQP forms its
+  factor's size as an `int` product (zuqp#26, design §11).
+  `n * nrow(A)` and `n + nrow(A)` are limited to `INT_MAX`. The C
+  guard on `n * nrow(A)` cannot be reached from R without a 16 GB `A`,
+  so only R's copy of it is straddled.
+- `iter_limit` stops a solve reporting `k` iterations at `k - 1` and at
+  `k`, and lets it finish at `k + 1`: DAQP's loop runs while the count is
+  below the limit (design §11). The straddle tests that convention.
+- The warning at `n = 5001` is straddled through `zqp_prepare()`, and
+  through `qp_solve()` with the solve replaced by a recorder: a dense
+  problem that size needs 100 MB for DAQP's factor.
+- `eps_prox = 0` with a singular `H` is a `zuqp_setup_error` naming
+  `nonconvex`, not a status: DAQP's factorisation runs in setup
+  (design §8).
+- `test-conditions.R` and `test-result.R` were added for the condition
+  classes, the C guards and `print()`; the settings tests also read
+  `DAQPSettings` from `types.h`.
 
 ## Stage 3 — The quadprog front end
 

@@ -6,7 +6,8 @@ patches (tools/patches/). DAQP's licence follows.
 
 The repository's ctest/, which is not part of the package, also ports
 generate_test_QP() from DAQP's Julia interface (interfaces/daqp-julia,
-Copyright (c) 2022 darnstrom), under the same licence.
+Copyright (c) 2022 darnstrom), under the same licence, and so does the
+package's tests/testthat/helper-generate.R, in R.
 
 MIT License
 

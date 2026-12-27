@@ -38,7 +38,8 @@ package meets the assurance rules is
 Scaffolded 2026-10-13 with `create-pkg.sh` (C via `use_c()`). Stage 0
 (#5, 2026-12-26) gave it its identity, routine registration with hidden
 symbols, and the r-actions callers. Stage 1 (#6, 2026-12-26) vendored DAQP
-v0.12.1 and added `zuqp_info()`, the only function so far, and `ctest/`.
+v0.12.1 and added `zuqp_info()` and `ctest/`. Stage 2 (#7, 2026-12-27)
+added `qp_solve()`, `qp_settings()` and the `zuqp_result` print method.
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -75,8 +76,21 @@ ZUQP_TEST_SEED=<seed> Rscript tools/ci-run-tests.R  # replay
 
 To be written as stages land; see design §4. So far:
 
-- `src/zuqp.c` holds `R_init_zuqp` and an empty `.Call` table (each stage
-  that adds a routine lists it there).
+- `src/zuqp.c` holds `R_init_zuqp` and the `.Call` table (each stage
+  that adds a routine lists it there). `zqp_test_pack` and
+  `zqp_test_result` are test-only entry points, used by
+  `tests/testthat/helper-daqp.R`.
+- One solve (design §12) runs `zqp_solve.c`: `zqp_pack.c` checks what R
+  passed (a failure is a `zuqp_internal_error`) and copies it into
+  `R_alloc()` buffers, row-major `A` and `[lower; bl]` among them;
+  `zqp_run.c` then owns DAQP's memory from setup to free and includes no
+  R header (an `#error` enforces it), so nothing in it can longjmp; only
+  then does `zqp_result.c` build the R list: statuses, `success`, the
+  snap, `duals` and `active`. `zqp.h` is the plain-C struct between them,
+  `zqp_r.h` the declarations of the files that use R.
+- `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
+  it, `R/settings.R` the 19 settings, `R/conditions.R` holds the classed
+  conditions, and `R/result.R` the `format()` and `print()` methods.
 - `src/Makevars` and `Makevars.win` (alike but for a comment) set
   `-DPROFILING`, DAQP's include path and `PKG_CFLAGS = $(C_VISIBILITY)`,
   and list DAQP's objects between `BEGIN`/`END DAQP_OBJECTS` markers that
@@ -98,8 +112,8 @@ To be written as stages land; see design §4. So far:
 
 These are fixed by the design before any code exists.
 
-- **No `Imports` and no `LinkingTo`** (design §13). `quadprog`, `testthat`
-  and `withr` are `Suggests` only.
+- **No `Imports` and no `LinkingTo`** (design §13). `Matrix`, `quadprog`,
+  `testthat` and `withr` are `Suggests` only.
 - **`R_init_zuqp` is the only exported symbol** (design §3, R3). DAQP's
   symbols stay hidden through `$(C_VISIBILITY)`, and on Windows through
   `src/zuqp-win.def`, without which R exports every global symbol.
@@ -112,6 +126,12 @@ These are fixed by the design before any code exists.
   sense array silently discards the warm start.
 - **All DAQP calls go through `src/zqp_daqp.h`** (design §9), so a
   re-vendor touches one file.
+- **No R API call while DAQP owns memory** (design §12): `src/zqp_run.c`
+  includes no R header. Allocate R objects before setup or after the
+  free, never between.
+- **R validates whatever C reads** (the shared correctness rules): a new
+  argument is checked in `zqp_prepare()` and its type and length again
+  in `zqp_pack.c`. DAQP's `int` sizes cap `n` at 46339 (zuqp#26).
 
 ## Testing
 
@@ -131,6 +151,16 @@ each stage owes are in the roadmap's `**Tests.**`
 lists and in [`.agents/assurance.md`](.agents/assurance.md): `quadprog` on
 strictly convex problems, generated problems with a known solution, KKT
 residuals, and the Maros–Mészáros set.
+
+Every solve a test makes through `solve_checked()` (`helper-kkt.R`) has its
+scaled KKT residuals checked, computed with none of zuqp's code.
+`helper-generate.R` is the R port of DAQP's Julia generator, and
+`helper-problems.R` makes random strictly convex problems and their
+`solve.QP()` arguments. `helper-daqp.R` reaches the test-only C entry
+points: the problem as DAQP receives it (`daqp_view()`), a result from a
+made-up DAQP outcome (`made_up_result()`), and a solve that keeps DAQP's
+unsnapped point (`solve_raw()`). Test files define nothing at file scope:
+`devtools::test(shuffle = TRUE)` runs their top level out of order.
 
 ## Continuous integration
 
