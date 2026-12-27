@@ -90,7 +90,8 @@ To be written as stages land; see design §4. So far:
   snap, `duals` and `active`. `zqp.h` is the plain-C struct between them,
   `zqp_r.h` the declarations of the files that use R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
-  it, under the names its caller's arguments have (`labels`), `R/settings.R` the 19 settings, `R/conditions.R` holds the classed
+  it, under the names its caller's arguments have (`labels`),
+  `R/settings.R` the 19 settings, `R/conditions.R` holds the classed
   conditions, and `R/result.R` the `format()` and `print()` methods.
 - `src/Makevars` and `Makevars.win` (alike but for a comment) set
   `-DPROFILING`, DAQP's include path and `PKG_CFLAGS = $(C_VISIBILITY)`,

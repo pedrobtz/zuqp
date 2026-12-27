@@ -598,12 +598,12 @@ to match `quadprog`), `zuqp_setup_error` (DAQP's setup or update
 returned a negative flag other than −1: `OVERDETERMINED_INITIAL` from
 `setup_daqp_bnb()` or `daqp_update_ldp()`, `NONCONVEX` from the
 factorisation with `eps_prox = 0`; the message carries the status
-name), and `zuqp_internal_error`. Decided 2026-12-27 (Stage 3):
-`qp_solve_quadprog()` raises a plain `zuqp_error`, naming the status,
-for an outcome that is neither a solution nor `infeasible` (§5). At v0.12.1 setup and update return −1
+name), and `zuqp_internal_error`. At v0.12.1 setup and update return −1
 for `0·x = 1` and inconsistent equalities; that is the `infeasible`
 status, not a `zuqp_setup_error` (D19). Solve outcomes are statuses,
-not conditions (§5).
+not conditions (§5). Decided 2026-12-27 (Stage 3):
+`qp_solve_quadprog()` raises a plain `zuqp_error`, naming the status,
+for an outcome that is neither a solution nor `infeasible` (§5).
 
 Warnings inherit `zuqp_warning`, as zuprima's do, so `zuqp_error` is the
 root of errors only (D22); `zuqp_large_problem` (§11) is one.
