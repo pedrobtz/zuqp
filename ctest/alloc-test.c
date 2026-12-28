@@ -22,8 +22,9 @@
  *
  * The group fails on any wrong run, on a child that ends otherwise (an abort
  * is a heap error, not a null dereference), and when a run with nothing
- * failed is not right. Not on Windows, which has no fork(), and not under
- * the sanitizers, which report DAQP's null dereferences themselves.
+ * failed is not right. Windows has no fork(), so there only the runs with
+ * nothing failed are made. Not run under the sanitizers, which report
+ * DAQP's null dereferences themselves.
  *
  *   zqp-alloc-test             exit 0 when the group passes
  *   zqp-alloc-test --perturb   move every solution; exit 0 only when the
@@ -232,14 +233,8 @@ static int child(int c, long k) {
 #endif
 
 int main(int argc, char **argv) {
-#ifdef _WIN32
-  (void)argc;
-  (void)argv;
-  printf("skip alloc: no fork() on Windows\n");
-  return 0;
-#else
   int c, i, failed = 0;
-  long k, positions = 0, tally[WRONG + 1] = {0};
+  long positions = 0, tally[WRONG + 1] = {0};
   const int cases = N_PROBLEMS + 1;
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--perturb") == 0) {
@@ -262,18 +257,31 @@ int main(int argc, char **argv) {
                case_name(c), v);
       failed++;
     }
-    for (k = 1; k <= count; k++) {
-      v = child(c, k);
-      positions++;
-      if (v < 0 || v == WRONG) {
-        if (!perturb)
-          printf("FAIL alloc: %s, allocation %ld of %ld: %s\n", case_name(c),
-                 k, count, v == WRONG ? "a wrong success" : "ended otherwise");
-        failed++;
+#ifdef _WIN32
+    (void)count;
+#else
+    {
+      long k;
+      for (k = 1; k <= count; k++) {
+        v = child(c, k);
+        positions++;
+        if (v < 0 || v == WRONG) {
+          if (!perturb)
+            printf("FAIL alloc: %s, allocation %ld of %ld: %s\n",
+                   case_name(c), k, count,
+                   v == WRONG ? "a wrong success" : "ended otherwise");
+          failed++;
+        }
+        if (v >= 0) tally[v]++;
       }
-      if (v >= 0) tally[v]++;
     }
+#endif
   }
+#ifdef _WIN32
+  printf("     alloc: no fork() on Windows, so the %d cases ran with nothing"
+         " failed only\n",
+         cases);
+#endif
   printf("%s alloc: %ld of DAQP's allocations failed in turn over %d cases:"
          " %ld refused, %ld no success, %ld right, %ld crashed in setup,"
          " %ld wrong\n",
@@ -282,5 +290,4 @@ int main(int argc, char **argv) {
          positions, cases, tally[REFUSED], tally[NO_SUCCESS], tally[RIGHT],
          tally[0], tally[WRONG]);
   return perturb ? (failed ? 0 : 1) : (failed ? 1 : 0);
-#endif
 }

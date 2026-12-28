@@ -198,7 +198,8 @@ To be written as stages land; see design §4. So far:
   build of DAQP, each file compiled with `-include hook.h`, whose
   `malloc()` and `calloc()` go through `hook.c`'s counter; it fails each
   allocation in turn in a forked child and must see no wrong success
-  (not on Windows, and not under `make sanitize`). None of `ctest/` is
+  (on Windows, which has no `fork()`, only the runs with nothing failed;
+  not under `make sanitize`). None of `ctest/` is
   in the package tarball.
 - `tools/alloc-exercise.R` is `alloc-failure.yaml`'s workload: every
   `.Call` path once, each result against its answer by hand; `startup`
