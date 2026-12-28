@@ -55,7 +55,9 @@ amended): a branch and bound's incumbent on the proximal path is
 re-solved, and binaries with no curvature are regularised exactly. The
 re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
 A wrong binary choice is still open (#40). #42 gave a QP with small
-costs an `eta_prox` relative to them (D23's third remedy, Tolerance).
+costs an `eta_prox` relative to them (D23's third remedy, Tolerance),
+and #47 scaled `H` and `f` of a QP that DAQP would take as diagonal
+(D23's Diagonal).
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -114,7 +116,11 @@ To be written as stages land; see design §4. So far:
   (zuqp#42), `zqp_form_eta()` sets `settings.eta_prox` from
   `user_eta_prox` (the caller's), relative to a QP's costs below 1 in
   size; `zqp_form_costs()`, `zqp_fix_binaries()` and a model's update of
-  `H` or the bounds call it. For D18 as amended
+  `H` or the bounds call it. For D23's Diagonal (zuqp#47),
+  `zqp_form_costs()` scales a QP's `H` and `f` together when every
+  off-diagonal entry is within `zero_tol` and the objective is below 1
+  (`objective_exponent()`), and `zqp_unscale_objective()` undoes it
+  before a model's update. For D18 as amended
   (zuqp#35, zuqp#37), `zqp_regularise_binaries()` gives each binary with
   no curvature `delta` on `H`'s diagonal and `zqp_form_costs()` moves `f`
   and `fval_bound` to match; after a branch and bound on the proximal
@@ -238,7 +244,10 @@ These are fixed by the design before any code exists.
   in `zqp_pack.c`. DAQP's `int` sizes cap `n` at 46339 (zuqp#26).
 - **`p->f` is what DAQP solves, not the caller's costs** (D23): for a
   scaled LP it is `f * 2^f_exp`, and `settings.fval_bound` and
-  `abs_subopt` are scaled with it. Anything reported in the caller's
+  `abs_subopt` are scaled with it. For a QP with `f_exp > 0` (zuqp#47)
+  `p->H` is scaled too: `zqp_objective()` divides `H`'s part by
+  `2^f_exp`, and a model's update calls `zqp_unscale_objective()`
+  before it writes into `H` or `f`. Anything reported in the caller's
   units (`duals`, `value`) undoes the scaling. Anything in DAQP's units
   (polish, the snap, the KKT check) reads `p` as it is. Under exact
   regularisation (`p->reg`, a QP with binaries) `p->H` holds `delta` on

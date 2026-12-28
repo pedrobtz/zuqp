@@ -10,7 +10,7 @@ RFC is now a pointer here.
   Revised 2026-10-13 against the DAQP source (see section 21), and
   2026-12-26 with the decisions D16 to D22 on open questions 2 to 8 (see
   section 22). D23, on small costs (zuqp#31), was added 2026-12-27
-  (section 8) and amended 2026-12-28 (zuqp#42).
+  (section 8) and amended 2026-12-28 (zuqp#42, zuqp#47).
 - **Date:** 2026-10-09; revised 2026-10-13 and 2026-12-26.
 - **Package:** `zuqp` (repository skeleton created; neither `zuqp` nor
   `daqp` was in CRAN's package index on 2026-10-13). Vendors DAQP.
@@ -618,10 +618,11 @@ for (t in seq_len(T)) {
   `eps * |f|`. So an LP with small costs is "optimal" at a point that is
   not. The expert's C sweep found 4,066 of 9,900 such solves at the
   defaults, from `max|f|` near 9.5e-3 down. It is reported upstream as
-  darnstrom/daqp#313, and DAQP stays unpatched (D19). There are three
+  darnstrom/daqp#313, and DAQP stays unpatched (D19). There are four
   remedies, all in `src/zqp_scale.c`: scaling for an LP, the tolerance
-  for a QP (amended 2026-12-28, zuqp#42), and the check for what is
-  left.
+  for a QP (amended 2026-12-28, zuqp#42), scaling for a QP that DAQP
+  would take as diagonal (amended 2026-12-28, zuqp#47), and the check
+  for what is left.
   - **Scaling.** When `H` is `NULL` and `0 < max|f| < 1`, DAQP is given
     `f * 2^k`, where `k` puts `max|f| * 2^k` in [1, 2), from `frexp()`.
     `k` is at most 1023, since `2^1023` is the largest power of two a
@@ -736,10 +737,82 @@ for (t in seq_len(T)) {
       is worth.
     - An `H` whose off-diagonal entries are all at most DAQP's
       `zero_tol` (1e-11) is a separate failure: DAQP takes it as
-      diagonal (zuqp#47, reported as darnstrom/daqp#318).
+      diagonal. The next remedy, Diagonal, is for it.
     - Upstream: the QP half of darnstrom/daqp#313, with this sweep and
       a reproducer in C, in a comment of 2026-12-28
       (<https://github.com/darnstrom/daqp/issues/313#issuecomment-8156536577>).
+  - **Diagonal** (zuqp#47). Decided 2026-12-28 by the maintainer, from
+    the expert recommendation, with the rule narrowed on measurement
+    (below). DAQP takes `H` as diagonal when every off-diagonal entry is
+    at most `zero_tol` (1e-11) in size (`utils.c:420` at v0.12.1), an
+    absolute test, and then drops those entries. It solves another
+    problem, on its diagonal path, which has no proximal iterations, so
+    the check never runs. `H = [[2, 1], [1, 2]] * 1e-11`,
+    `f = -(1, 1) * 1e-11` in the box `[-10, 10]^2` came back
+    `"optimal"` at (0.5, 0.5), where the optimum is (1/3, 1/3).
+    - The rule (`objective_exponent()`). For a QP whose off-diagonal
+      entries are all at most `settings$zero_tol` in size, one of them
+      not 0, and whose entries of `H` and `f` are all below 1 in size,
+      DAQP is given `H * 2^k` and `f * 2^k`, where `k` puts the larger
+      of `max|H_ij|` and `max|f|` in [1, 2), from `frexp()`, and is at
+      most 1023, as for an LP. `f` is the costs as formed, exact
+      regularisation's linear part included, and `H` holds its
+      diagonal. `fval_bound` (less exact regularisation's constant)
+      and `abs_subopt` are multiplied by `2^k`; `value` is computed from
+      the caller's `H` and `f`, and the duals are divided by `2^k`,
+      exactly. The snap, polish and the check see the scaled problem, as
+      for an LP. `eta` is formed from the scaled costs.
+    - Why the costs bound `k`. The expert's rule put `max|H_ij|` alone in
+      [1, 2), with `k` capped only to keep `f` finite. On hscale.R's
+      family of a positive definite `H` times `s` and costs of order 1
+      (`pd_H`, 40 problems), that took `f` to 1e15 times `H` at
+      `s = 1e-15`, where DAQP's factor of `H` returned points off the
+      constraints by order 1 as `"optimal"`: 12 right results became
+      such successes (28 right and 12 off the constraints before, 18
+      and 20 after), though at `s = 1e-12` it fixed 3 (37 right, 2 wrong
+      and 1 off before, 40 right after). With the costs in the bound, a
+      problem with `max|f| >= 1` is not scaled at all, so that family
+      is solved as before, to the bit, both ways. The two families the
+      remedy is for, `H` and `f` small together, are unchanged by the
+      choice: every result is right under either rule.
+    - Left as it was, to the bit: an exactly diagonal `H`, which DAQP's
+      diagonal path solves relative to its scale; an `H` with an
+      off-diagonal entry above `zero_tol`; and an objective with an
+      entry of 1 or more in size, where what DAQP drops is at most
+      `zero_tol` of it. 2026-12-28, through the build before and after:
+      670 problems (200 positive definite QPs and 100 semidefinite ones
+      at costs times 1 to 1e-300, 120 LPs, 100 QPs with `H` and `f` times
+      1e-3 to 1e-8, 50 exactly diagonal `H` at 1e-12 and 100 MIQPs) and
+      540 warm solves of 60 models after random updates, the same to the
+      bit; none of them took the new path.
+    - A model holds `H` and `f` as DAQP has them. An update of `f`, `H`
+      or the bounds first divides them by `2^k`
+      (`zqp_unscale_objective()`), exactly, writes the caller's values
+      and forms them again, so `k` follows; when it changes, DAQP
+      factors `H` again. A branch and bound is scaled with its pruning
+      settings, and the re-solved leaf takes the same `k`, its costs
+      scaled into an array of its own under exact regularisation.
+    - Measured 2026-12-28, before and after, at `s` from 1 to 1e-100
+      against optima certified by the KKT system of their active sets
+      (hscale.R's families, 40 problems each, the build with the
+      tolerance as "before"): HF_RESULTS
+    - What it misses. A QP with costs of order 1 and an `H` below
+      `zero_tol` (`pd_H` above) is still solved on DAQP's diagonal path:
+      at `s = 1e-12`, 2 wrong successes and 1 off the constraints of 40,
+      and at 1e-15, 12 off the constraints. There `H` is 1e12 times
+      smaller than `f`, and scaling it up only made DAQP's factor worse.
+      An `H` whose largest entry is 1 or more but which has a pivot at
+      or below `zero_tol` is not reached either.
+    - A relative diagonal test in DAQP would not be enough. DAQP's
+      Cholesky factor also refuses a pivot at or below `zero_tol` in
+      absolute terms (`utils.c:49`, `if(pivot <= zero_tol) return 0;`),
+      and then takes the proximal path. With the diagonal test made
+      relative, the repro at `1e-11` is solved, but at `1e-12` it came
+      back at (1e-6, 1e-6). Scaling the objective into [1, 2) passes
+      both tests.
+    - Upstream: darnstrom/daqp#318, with the 2x2 repro in C and a
+      relative test suggested
+      (<https://github.com/darnstrom/daqp/issues/318>).
   - **The check.** When DAQP returns flag 1 from proximal iterations
     (`n_prox > 0`) without binary constraints, zuqp computes `rho`. It
     is the largest entry of `H x + f + lam_b + A' lam_r` over the
@@ -1163,6 +1236,12 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   proximal path `iter_limit` counts the inner iterations of every
   proximal step, so the smallest limit that solves is not monotone (the
   knapsack's root solved at 11 and 13 but not at 12 or 14).
+- A QP that DAQP would take as diagonal (D23 amended, zuqp#47, §8):
+  its off-diagonal entries all at most `zero_tol`, and its entries of
+  `H` and `f` all below 1. `test-diagonal-h.R` straddles `zero_tol`
+  (at it, either sign, and a part in 2^52 above), `zero_tol` set to
+  1e-12, `max|H_ij|` at `1 - 2^-53` and 1, `max|f|` below 1 and at 1,
+  an exactly diagonal `H`, and the cap at 1023.
 - Small costs (D23, §8): an LP's costs are scaled when `max|f|` is
   below 1, by `2^k` with `k` at most 1023; the KKT check flags `rho`
   above `1e-4`. `test-small-costs.R` straddles both: `max|f|` at
@@ -1359,6 +1438,14 @@ free functions skip after an early failure (they stop at a null
   a positive definite QP solved to the bit whatever `eta` is, a model's
   `eta` after updates of `f`, `H` and the bounds against a cold one,
   and a branch and bound's re-solved leaf against its optimum by hand.
+  Diagonal (zuqp#47, `test-diagonal-h.R`): the 2x2 repro against its
+  closed form, its duals at a bound against stationarity, and the `H`
+  and `f` DAQP is given to the bit; the straddles above; hscale.R's
+  families, cut to 8 positive definite and 8 semidefinite problems at
+  `s` of 1e-12, 1e-15 and 1e-100, against the KKT conditions of the
+  problem at scale 1; a model updated in and out of the scaling, warm
+  as cold; and two branch and bounds against enumeration by hand, one
+  through exact regularisation and the re-solved leaf.
 - **Branch and bound on the proximal path** (D18 as amended,
   `test-binary-check.R`): Klee–Minty with `x1` binary, three `H`, costs
   from 1 to 1e-7 and `b3` up to 1e7, boxed or not, never a wrong
@@ -1506,7 +1593,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s. Stage 6's
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
 | D22 | Inputs and the model object (question 8) | the input rules of §6, the model-object rules of §7, `zuqp_invalid_model`, `zuqp_warning`, the shared fields' types (§5, §10) |
-| D23 | Small costs (zuqp#31) | an LP whose costs are all below 1 in size is solved with `f` scaled by a power of two, its duals and pruning settings in the caller's units; an optimum of the proximal path without binaries that fails a relative KKT check at `1e-4` is `optimal_inexact` (§5, §8). Amended 2026-12-28 (zuqp#42): a QP whose costs are all below 1 in size, with the automatic `eta_prox`, is given DAQP's automatic `eta` times its largest cost in size, with a floor from `H` and the bounds (§8) |
+| D23 | Small costs (zuqp#31) | an LP whose costs are all below 1 in size is solved with `f` scaled by a power of two, its duals and pruning settings in the caller's units; an optimum of the proximal path without binaries that fails a relative KKT check at `1e-4` is `optimal_inexact` (§5, §8). Amended 2026-12-28 (zuqp#42): a QP whose costs are all below 1 in size, with the automatic `eta_prox`, is given DAQP's automatic `eta` times its largest cost in size, with a floor from `H` and the bounds (§8). Amended 2026-12-28 (zuqp#47): a QP whose off-diagonal entries are all within `zero_tol`, one not 0, and whose `H` and `f` are all below 1 in size is solved with both scaled by the power of two that puts the larger of `max(abs(H))` and `max(abs(f))` in [1, 2), since DAQP would take `H` as diagonal (§8) |
 
 D16 to D22 were decided on 2026-12-26 by the maintainer, from the
 expert recommendation: each takes the recommendation recorded under its
@@ -1610,6 +1697,18 @@ Reasons where they are not in the section cited:
   `f` together, the other candidate, fixed them too but changes what
   DAQP solves for every such QP, and costs more. Withdrawn #31's fixed
   `eta_prox` is not this: the tolerance is relative, with a floor.
+- D23, amended again 2026-12-28 (maintainer, from the expert
+  recommendation on zuqp#47; evidence §8). DAQP's test of a diagonal
+  `H` is absolute (`utils.c:420`), so an `H` whose off-diagonal entries
+  are all within `zero_tol` was solved as its diagonal, with success,
+  and the check never ran. Scaling `H` and `f` together by a power of two
+  changes no bit of the solution, reaches only those problems, and
+  passes DAQP's absolute pivot test too (`utils.c:49`), which a relative
+  diagonal test upstream would not. The expert's rule scaled `max|H_ij|`
+  alone into [1, 2); measured, it turned 12 right results of a family
+  with costs of order 1 into successes off the constraints, so the
+  costs bound `k` too, and that family is left as it was. Reported
+  upstream as darnstrom/daqp#318.
   DAQP stays unpatched (D19); the evidence is on darnstrom/daqp#313.
 
 ## 17. Open questions

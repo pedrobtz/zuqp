@@ -97,6 +97,19 @@
   `success = FALSE`. In a sweep of 300 random MIQPs, 2 of the 3 wrong
   successes left go, and no right result loses its success.
 
+* A QP whose `H` has off-diagonal entries no larger than `1e-11` is
+  solved at its optimum (#47). DAQP takes such an `H` as diagonal, an
+  absolute test, and solved its diagonal instead, with success: for
+  `H = [[2, 1], [1, 2]] * 1e-11` it reported `(0.5, 0.5)` where the
+  optimum is `(1/3, 1/3)`. When every entry of `H` and `f` is below 1 in
+  size too, zuqp now gives DAQP both times the power of two that puts the
+  largest of them between 1 and 2, and reports the objective and the
+  duals in your units, exactly. In the families of tiny `H` and `f` that
+  found it, every result is right at every scale. Every other problem is
+  solved as before, to the bit. A QP with costs of 1 or more and a tiny
+  `H` is not reached. DAQP's test is reported upstream as
+  darnstrom/daqp#318.
+
 * A QP with a singular `H` whose costs are small is solved at its
   optimum (#42). DAQP's automatic `eta_prox` stops the proximal
   iterations when the stationarity residual is below `1e-6`, an absolute
