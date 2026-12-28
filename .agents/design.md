@@ -865,7 +865,8 @@ for (t in seq_len(T)) {
       on the proximal path, its incumbent's leaf is re-solved (D18 as
       amended), and the leaf forms its own `eps_prox`
       (`zqp_fix_binaries()`): 30 right at 1e-9 and 1e-10, and 29 right and
-      1 `optimal_inexact` at 1e-12.
+      1 `optimal_inexact` at 1e-12 on macOS arm64; under Linux gcc at
+      `-O0` that one is a right success too.
     - Why `theta = 1e7`. Forcing the proximal path at every `kappa`
       made right results near ones on a mixed family (30 problems: `f_1`
       of order 1, the other costs times `0.1 s` and `H` times `s`, `s`
@@ -1154,7 +1155,8 @@ for (t in seq_len(T)) {
       result loses its success. The Klee–Minty grid is unchanged (85
       successes, 1 wrong), the MILPs stay right, and the suite passes
       unchanged. With the tolerance (2026-12-28, zuqp#42) the grid has
-      103 successes, 1 wrong (below), and the sweep is unchanged.
+      103 successes, 1 wrong, and the sweep is unchanged; the one-flip
+      check below makes both wrong successes right or flagged.
     - The sweep's oracle is enumeration with HiGHS leaves. HiGHS's
       default `qp_regularization_value`, 1e-7, biases a leaf at costs
       1e-6: case 68's optimum moved by 9%. With 1e-12, the oracle of
@@ -1163,38 +1165,122 @@ for (t in seq_len(T)) {
       more successes at costs times 1e-3 read as wrong, with zuqp's
       value below HiGHS's by up to 7.4e-9 of it: HiGHS's error, not
       zuqp's.
-    - Rejected: also re-solving each leaf one binary away from the
-      incumbent's. On top of this check it catches case 238 and the
-      Klee–Minty case below, so every known wrong success, but it adds
+    - Re-solving each leaf one binary away from the incumbent's, every
+      time, was rejected then: on top of this check it caught case 238
+      and the Klee–Minty case below, but in fresh workspaces it added
       141% to 239% to a branch and bound's time (the expert's timing,
-      n = 20 to 100).
-  - **What it misses: a wrong binary choice.** The re-solve certifies
-    the incumbent's leaf, not the choice of leaf.
-    - In the expert's sweep, 1 of the 300 is still a wrong success:
-      case 238, at costs times 1e-3, 0.86% of the value and 1.6e-6 of
-      the terms off. Its leaf is right (gap 2.2e-12, `rho` 1.4e-11);
-      the leaf one binary away is better. Before the leaf's check at
-      `1e-8` there were 3, and #40 had called all three leaves right:
-      cases 194 and 68 were not. The expert had seen 10 such cases
-      before the remedy, with errors up to 0.86%, at costs of 1e-3 and
-      1e-6 relative to `H`.
-    - On a grid of 180 Klee–Minty cases (`x1` binary, three `H`, five
-      `b3`, six cost scales, `x3` boxed or not), 1 is a wrong
-      success: `H = diag(0, 1, 0)`, `b3 = 1e7`, costs times 0.01, the
-      box. DAQP's incumbent is infeasible, `x3` 15.8 above `b3`, and
-      below its leaf by 2.4e-6 of the terms, so the one-sided check
-      passes and the leaf of the wrong binary is reported, 4e-7 off.
-      A two-sided check would flag it, and 9 right successes of the
-      same grid with it. zuqp#40 tracks both kinds.
-    - That grid had 88 wrong successes before. 84 are now right, 95
-      have no success (40 whose re-solve fails D23's check, 54 flagged,
-      1 cycling), and 19 that were right lost their success, at cost
-      scales of 1e-6 and below with the box. With the tolerance
+      n = 20 to 100). The one-flip check below solves only the leaves
+      the multipliers leave open, in one warm workspace.
+  - **The one-flip check,** decided 2026-12-28 by the maintainer, from
+    the expert recommendation on zuqp#40 (D18 amended a third time).
+    The re-solve certifies the incumbent's leaf; this checks the choice
+    of leaf. When the re-solve passes, its multipliers bound every other
+    leaf. The optimal value `V(b)` of the leaf whose binaries are fixed
+    at the sides `b` is convex in `b`, and the leaf's multipliers are a
+    subgradient: with zuqp's sign (`H x + f + lam = 0`),
+    `V(b) >= V(b*) - lam'(b - b*)`. So the leaf with binary `i` moved by
+    `step_i` to its other side is at least `V(b*) - dec_i`, with
+    `dec_i = lam_i step_i`, and every leaf is at least `V(b*)` less the
+    sum of the positive `dec_i` (`zqp_leaf_bound()`, in the caller's
+    units, past `f_exp`).
+    - When that sum is within the tolerance, no leaf is better and
+      nothing more is solved. The tolerance is `ZQP_BNB_TOL` of the
+      objective's terms at the leaf, plus the caller's `abs_subopt` and
+      `rel_subopt` times `|J|`, the suboptimality a branch and bound may
+      already accept (`zqp_leaf_tol()`).
+    - Otherwise each leaf one binary away whose own `dec_i` is above the
+      tolerance is solved (`zqp_run_leaves()`). It is snapped, polished
+      when asked and checked at `ZQP_BNB_TOL`, as the incumbent's leaf
+      is, and each has its own `eta_prox` and `eps_prox`
+      (`zqp_flip_leaf()`).
+    - A QP's leaves share one DAQP workspace. It is set up warm from the
+      working set of the incumbent's leaf, and each later leaf updates the
+      sides and solves warm from the last. `H` is factored again when a
+      leaf's `eps_prox` differs (D23's Proximal). An LP's leaves are
+      solved one-shot each, which measured faster than one shared
+      workspace.
+    - A leaf that beats the incumbent's by more than `ZQP_BNB_TOL` of the
+      larger terms plus that suboptimality (`zqp_leaf_beats()`) means the
+      tree chose the wrong binaries. The best such leaf is the point
+      reported, and `value` is at it; `code`, `nodes` and the tree stay
+      DAQP's.
+    - With one binary the two leaves are every leaf, and the result is a
+      success. With more, it is a success only when the better leaf's own
+      multipliers certify every leaf; otherwise it is `optimal_inexact`
+      with `success = FALSE`, at the better point.
+    - Nothing allocates while DAQP owns memory (§12). The outcomes are
+      R's, allocated before the leaves' setup, and the snap, polish and
+      checks run after `zqp_run_leaves()` has freed DAQP's workspace. A
+      setup whose workspace is incomplete (zuqp#38) frees it, and the
+      solve raises `zuqp_alloc_error`.
+    - `solve_raw()`'s attribute `"daqp"` has `resolve_bound`, the sum over
+      the tolerance (1 or less certifies every leaf), `resolve_flips`, the
+      leaves solved, and `resolve_better`. Each is `NA` when the check did
+      not run: no re-solve, or a re-solve that failed.
+    - Measured 2026-12-28, before and after, with the enumerations of the
+      leaf's check above. The sweep's 300 MIQPs go from 270 successes, 1
+      of them wrong, to 269, all right: case 238 becomes
+      `optimal_inexact` without success, at the optimum. The 180-case
+      Klee–Minty grid keeps its 103 successes, and its wrong one becomes
+      right, at `(0, 0, 1e7)`. The 150 MILPs stay right. No right result
+      loses its success, and every result but those two keeps its status,
+      success and value, to 1e-12 relative.
+    - The bound certifies 62 of the sweep's 270 successes, 102 of the
+      grid's 103 and 90 of the 150 MILPs, with no leaf solved. Over the
+      rest, 318 leaves were solved in the sweep, 1 in the grid and 65
+      for the MILPs, against 551, 103 and 289 for every leaf one flip
+      away.
+    - Cost, measured 2026-12-28 on 10 random MIQPs (`random_miqp()`,
+      `rank = n / 2`) and their MILPs (`H = NULL`) per row, at costs
+      times 1 and 1e-3: `qp_solve()`'s median time, before and after.
+      None of the 120 found a better leaf; none is certified by its
+      bound, so this is the check's whole cost.
+
+      | `n` | binaries | `H` | costs | before (ms) | after (ms) | ratio, median (max) | leaves solved, median (max) |
+      | --- | --- | --- | --- | --- | --- | --- | --- |
+      | 20 | 4 | rank 10 | 1 | 0.124 | 0.154 | 1.26 (1.46) | 2 (4) |
+      | 20 | 4 | rank 10 | 1e-3 | 0.128 | 0.169 | 1.34 (1.44) | 3 (3) |
+      | 20 | 4 | LP | 1 | 0.107 | 0.125 | 1.16 (1.40) | 1.5 (3) |
+      | 20 | 4 | LP | 1e-3 | 0.107 | 0.128 | 1.18 (1.42) | 1.5 (3) |
+      | 50 | 6 | rank 25 | 1 | 0.720 | 1.145 | 1.61 (1.82) | 4.5 (6) |
+      | 50 | 6 | rank 25 | 1e-3 | 0.966 | 1.455 | 1.52 (1.89) | 4 (6) |
+      | 50 | 6 | LP | 1 | 0.332 | 0.471 | 1.39 (1.83) | 1 (3) |
+      | 50 | 6 | LP | 1e-3 | 0.379 | 0.505 | 1.36 (1.83) | 1 (3) |
+      | 100 | 10 | rank 50 | 1 | 5.780 | 9.016 | 1.49 (1.68) | 6 (8) |
+      | 100 | 10 | rank 50 | 1e-3 | 6.920 | 11.248 | 1.67 (1.97) | 7 (8) |
+      | 100 | 10 | LP | 1 | 2.392 | 3.646 | 1.60 (1.93) | 2 (4) |
+      | 100 | 10 | LP | 1e-3 | 2.629 | 4.041 | 1.66 (1.96) | 2 (4) |
+
+      So a branch and bound on the proximal path takes 1.16 to 1.67 times
+      as long in the median, more at larger `n`, as the expert measured
+      (1.15 to 1.65). A positive definite `H` and a problem without
+      binaries never reach the check.
+  - **What it misses: a better leaf two flips away.** The check corrects
+    the choice of leaf only when a leaf one binary away is better. When
+    the bound leaves leaves open but none of those one flip away beats
+    the incumbent's, the result is a success, though a leaf two or more
+    flips away might be better; and when one does, the better leaf is
+    reported, not searched from.
+    - None is known. Before the check, the sweep's case 238 (costs times
+      1e-3, 0.86% of the value and 1.6e-6 of the terms off, its leaf
+      right at gap 2.2e-12 and `rho` 1.4e-11) and the grid's Klee–Minty
+      case (`H = diag(0, 1, 0)`, `b3 = 1e7`, costs times 0.01, the box)
+      were the wrong successes left; both had a better leaf one flip
+      away. In the Klee–Minty case DAQP's incumbent is infeasible, `x3`
+      15.8 above `b3`, and below its leaf by 2.4e-6 of the terms, so the
+      one-sided check passed the leaf of the wrong binary, 4e-7 off.
+    - Case 238 shows the other limit: its better leaf is the optimum, but
+      its own multipliers do not certify the leaves past it, so the
+      result is `optimal_inexact` without success.
+    - Before the remedies the grid had 88 wrong successes. 84 became
+      right, 95 had no success (40 whose re-solve fails D23's check, 54
+      flagged, 1 cycling), and 19 that were right lost their success, at
+      cost scales of 1e-6 and below with the box. With the tolerance
       (zuqp#42) the leaf of each re-solve is solved relative to its own
       costs: 18 of those without success, whose leaves stopped at `rho`
       0.125 to 0.5, are right successes (their leaves' `rho` at most
-      6e-10), so the grid has 103 successes, 102 right and the 1 wrong
-      above, and 76 `optimal_inexact`.
+      6e-10), so the grid has 103 successes and 76 `optimal_inexact`,
+      and with the one-flip check all 103 are right.
 - Tolerances are DAQP's defaults, exposed in `qp_settings()` with
   DAQP's names (§5).
 
@@ -1372,7 +1458,11 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   `ctest/zqp-test.c` checks the same by hand. A branch and
   bound's re-solved leaf is flagged above `1e-8` (D18 as amended, §8);
   `ctest/zqp-test.c` straddles both thresholds of `zqp_kkt_passes()` by
-  a part in a million.
+  a part in a million. A leaf one flip away beats the incumbent's past
+  `ZQP_BNB_TOL` of the terms plus the caller's suboptimality, and the
+  leaf's bound certifies every leaf within the same (zuqp#40):
+  `ctest/zqp-test.c` straddles `zqp_leaf_beats()` by a part in a
+  million and checks `zqp_leaf_tol()` by hand.
 - Binary constraints: `length(binary) + length(binary_rows)` at most
   `n` (D17). Decided 2026-12-27 (Stage 5): the count is of bounds and
   rows named, equal-sided ones included (§6), checked in R as a
@@ -1585,6 +1675,23 @@ free functions skip after an early failure (they stop at a null
   it, and through `fval_bound` and model updates of `f`, the sides and
   `H`. `ctest/zqp-test.c`'s `binary` group checks the plain C by hand,
   and a model the re-solve ran on bit for bit as its twin.
+- **The one-flip check** (D18 amended a third time, zuqp#40,
+  `test-binary-flips.R`): the Klee–Minty case that was a wrong success
+  at its optimum `(0, 0, 1e7)`; the sweep's case 238, hard-coded,
+  `optimal_inexact` at its optimum enumerated over leaves certified in
+  base R; made-up incumbents on leaves whose values are known (QP and
+  LP): certified with nothing solved, a flip solved and not better, a
+  better leaf that certifies itself, one that does not, and one binary;
+  the bound in the caller's units at costs times 1e-6; the raw fields
+  `NA` where the check does not run; a model across it, warm as cold.
+  `test-conditions.R` loses `v` in the neighbours' setup, a QP's and an
+  LP's, for `zuqp_alloc_error`, and `tools/alloc-exercise.R` takes the
+  path. `ctest/zqp-test.c`'s `flips` group checks the bound, the
+  tolerance, the comparison and the flipped leaf's `eta_prox` and
+  `eps_prox` by hand, and `zqp_run_leaves()` against `zqp_run_once()`
+  of each leaf, with `eps_prox` changing between a QP's leaves; and
+  `ctest/alloc-test.c` fails each of DAQP's allocations in turn in the
+  leaves' shared workspace.
 - **zuqp's plain C without R** (Stage 7): `ctest/zqp-test.c` checks the
   four files that include no R header against generated problems,
   `daqp_quadprog()` and answers worked out by hand. It is the suite of
@@ -1714,7 +1821,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s. Stage 6's
 | D15 | Name | `zuqp`; "DAQP" in the title and description |
 | D16 | Duals and `active` (question 2) | DAQP's signed multipliers, bounds then rows; `active` is DAQP's final working set; both `NA` when `success` is `FALSE` and after branch and bound; `qp_solve_quadprog()` converts with `abs()` and `which()` (§5) |
 | D17 | Binary constraints (question 3) | the general form as two arguments, `binary =` (variables) and `binary_rows =` (rows of `A`); finite sides and the count `<= n` checked by zuqp; the binary set fixed for a model's life (§6, §7) |
-| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5). Amended 2026-12-28 (zuqp#35, zuqp#37): after a branch and bound on the proximal path, the incumbent's leaf is re-solved, and a result it does not certify is `optimal_inexact` without success; binaries with no curvature are regularised exactly (§8). Amended again 2026-12-28 (zuqp#40): the re-solve's leaf passes D23's check only at `1e-8` (§8) |
+| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5). Amended 2026-12-28 (zuqp#35, zuqp#37): after a branch and bound on the proximal path, the incumbent's leaf is re-solved, and a result it does not certify is `optimal_inexact` without success; binaries with no curvature are regularised exactly (§8). Amended again 2026-12-28 (zuqp#40): the re-solve's leaf passes D23's check only at `1e-8` (§8). Amended a third time 2026-12-28 (zuqp#40): when the leaf's multipliers do not certify every leaf, the leaves one binary away are solved, and a better one is the point reported, a success only with one binary or when its own multipliers certify every leaf (§8) |
 | D19 | DAQP release (question 5) | v0.12.1 (`08b456a`) under `src/vendor/daqp/` with `src/vendor/PROVENANCE`, no patches, and the amendments it brings (§2, §4, §5, §6, §8 to §12, §14) |
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
@@ -1784,6 +1891,16 @@ Reasons where they are not in the section cited:
   the neighbouring leaves as well would catch the wrong binaries left,
   at 1.4 to 2.4 times the cost of a branch and bound, and was not
   adopted.
+- D18, amended a third time 2026-12-28 (maintainer, from the expert
+  recommendation on zuqp#40; evidence §8). The two wrong successes left,
+  case 238 of the sweep and a Klee–Minty case, had right leaves and wrong
+  binaries, each with a better leaf one flip away. The leaf's
+  multipliers bound every other leaf, so the leaves one flip away are
+  solved only when that bound leaves them open, in one warm workspace.
+  Both wrong successes go, no right result is lost, and a branch and
+  bound on the proximal path takes 1.16 to 1.67 times as long in the
+  median. A variant that solved the neighbours only when the re-solve
+  ran below the incumbent was free, but left case 238 a wrong success.
 - D19 (2026-12-26; maintainer, from the expert recommendation; evidence
   §17 question 5): only v0.12.1 redoes a failed `daqp_update_ldp()`
   before the next solve, and the shared native-code rule asks for a
