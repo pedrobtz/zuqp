@@ -94,9 +94,28 @@
   DAQP reaches by proximal iterations, without binary constraints, is
   also checked against the KKT conditions relative to the problem’s
   terms. One that fails the check, such as a semidefinite QP with small
-  costs, is `"optimal_inexact"` with `success = FALSE`, and `code`
-  stays 1. A semidefinite MIQP with small costs is not covered yet
-  ([\#35](https://github.com/pedrobtz/zuqp/issues/35)).
+  costs, is `"optimal_inexact"` with `success = FALSE`, and `code` stays
+  1.
+
+- A branch and bound with a singular `H`, or of a mixed-integer LP, no
+  longer reports a point that is off its optimum, or that violates a
+  bound or a row, as a success
+  ([\#35](https://github.com/pedrobtz/zuqp/issues/35),
+  [\#37](https://github.com/pedrobtz/zuqp/issues/37)). DAQP regularises
+  such a problem with fixed weights and branches on that. With small
+  costs its incumbent was biased, and with a wide box it could break a
+  constraint by more than `primal_tol`. zuqp now solves the incumbent’s
+  leaf again, every binary fixed at its side, as a continuous problem,
+  and reports that point. When the leaf’s optimum is better by more than
+  1e-8 of the objective’s terms, or the leaf cannot be solved to D23’s
+  check, the result is `"optimal_inexact"` with `success = FALSE`, and
+  `code` stays DAQP’s. A binary with no curvature in `H` is given some,
+  through a term that is 0 at both of its sides, so the problem is
+  unchanged; `value` and `fval_bound` stay the caller’s, and
+  `regularised` can then be `FALSE`. The re-solve costs one continuous
+  solve, about 0.03 ms at 20 variables. It checks the incumbent’s leaf,
+  not the choice of leaf, so a wrong binary can still come back as a
+  success ([\#40](https://github.com/pedrobtz/zuqp/issues/40)).
 
 - zuqp is tested against the Maros–Mészáros set of convex QPs
   ([\#11](https://github.com/pedrobtz/zuqp/issues/11)). The test suite

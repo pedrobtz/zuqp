@@ -119,11 +119,14 @@ none; named from <code>colnames(H)</code>, else <code>names(f)</code>.</p></li>
 <code>"overdetermined_initial"</code>, <code>"feasible"</code>, <code>"soft_optimal"</code>,
 <code>"constrained_point"</code>, <code>"unsupported"</code>, or <code>"unknown"</code> for an exit flag
 this version of zuqp does not know. <code>"optimal_inexact"</code> is DAQP's, or
-zuqp's when DAQP's optimum fails its KKT check (see "Exactness").</p></li>
+zuqp's when DAQP's optimum fails its KKT check (see "Exactness") or
+the re-solve of a branch and bound's incumbent (see "Binary
+constraints").</p></li>
 <li><p><code>success</code>: <code>TRUE</code> for <code>"optimal"</code> and <code>"soft_optimal"</code>, and for
 <code>"optimal_inexact"</code> on a problem with binary constraints, where a
-singular <code>H</code> makes it routine; <code>FALSE</code> otherwise, <code>"feasible"</code>
-included; never <code>NA</code>. <code>status == "optimal"</code> is the strict test.</p></li>
+singular <code>H</code> makes it routine, unless zuqp's re-solve gave that status;
+<code>FALSE</code> otherwise, <code>"feasible"</code> included; never <code>NA</code>.
+<code>status == "optimal"</code> is the strict test.</p></li>
 <li><p><code>duals</code>: DAQP's multipliers, bounds first then the rows of <code>A</code>:
 negative when the lower side is active, positive when the upper side
 is, either sign for an equality, so that
@@ -133,7 +136,9 @@ is, either sign for an equality, so that
 constraints in DAQP's final working set. An equality the unconstrained
 solution already meets is active with a dual of 0. <code>NA</code> with <code>duals</code>.</p></li>
 <li><p><code>regularised</code>: <code>TRUE</code> when DAQP used proximal-point iterations, as for
-a singular <code>H</code> or a linear program.</p></li>
+a singular <code>H</code> or a linear program. It can be <code>FALSE</code> for a singular
+<code>H</code> whose binaries with no curvature, once given some, leave none
+singular (see "Binary constraints").</p></li>
 <li><p><code>iterations</code>, <code>nodes</code>: DAQP's counts, integers; with binary
 constraints <code>nodes</code> counts the branch and bound's nodes and
 <code>iterations</code> those of every relaxation, and without them <code>nodes</code>
@@ -213,6 +218,21 @@ the pruning settings <code>fval_bound</code>, <code>abs_subopt</code> and <code>
 early: a limit reached with an integer-feasible point is the status
 <code>"feasible"</code>, and a solution within the pruning tolerances of the
 optimum is <code>"optimal"</code>.</p>
+<p>With a singular <code>H</code> or a linear program, DAQP's branch and bound
+regularises the problem with fixed weights and branches on that, so its
+incumbent can be off the optimum, or break a bound or a row by more than
+<code>primal_tol</code>. zuqp solves the incumbent's leaf again, every binary fixed
+at its side, as a continuous problem, and reports that point. When the
+leaf's optimum is better than the incumbent by more than <code>1e-8</code> of the
+objective's terms (<code>sum(abs(f * x)) + sum(abs(H * outer(x, x))) / 2</code>),
+or the leaf fails the check of "Exactness", the result is
+<code>"optimal_inexact"</code> without success, and <code>code</code> stays DAQP's. This
+checks the incumbent's leaf, not the choice of leaf: a wrong binary can
+still come back as a success.</p>
+<p>A binary variable whose row and column of <code>H</code> are zero is given the term
+<code>delta / 2 * (x - lower) * (x - upper)</code>, with <code>delta</code> the largest
+diagonal entry of <code>H</code>. It is 0 at both sides, so the problem is the
+same; <code>value</code> and <code>fval_bound</code> are in the caller's terms.</p>
     </div>
 
     <div class="section level2">

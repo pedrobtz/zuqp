@@ -3,16 +3,18 @@
 objective, how many constraints are in DAQP's final working set, the
 iterations, and whether DAQP regularised the problem. The status names
 DAQP's exit flag when it is &quot;unknown&quot;, and when it is
-&quot;optimal_inexact&quot; because DAQP's optimum failed zuqp's KKT check (see
-qp_solve()). The times are left
+&quot;optimal_inexact&quot; because DAQP's optimum failed one of zuqp's checks:
+the KKT check, or after a branch and bound the re-solve of its incumbent
+(see qp_solve()). The times are left
 out, so that what prints does not change between runs. Numbers are
 formatted with format(), so R's digits and OutDec options apply.
 The result itself is the list qp_solve() describes."><meta property="og:description" content="A zuqp_result prints as a summary: the status, then the solution, its
 objective, how many constraints are in DAQP's final working set, the
 iterations, and whether DAQP regularised the problem. The status names
 DAQP's exit flag when it is &quot;unknown&quot;, and when it is
-&quot;optimal_inexact&quot; because DAQP's optimum failed zuqp's KKT check (see
-qp_solve()). The times are left
+&quot;optimal_inexact&quot; because DAQP's optimum failed one of zuqp's checks:
+the KKT check, or after a branch and bound the re-solve of its incumbent
+(see qp_solve()). The times are left
 out, so that what prints does not change between runs. Numbers are
 formatted with format(), so R's digits and OutDec options apply.
 The result itself is the list qp_solve() describes."></head><body>
@@ -55,8 +57,9 @@ The result itself is the list qp_solve() describes."></head><body>
 objective, how many constraints are in DAQP's final working set, the
 iterations, and whether DAQP regularised the problem. The status names
 DAQP's exit flag when it is <code>"unknown"</code>, and when it is
-<code>"optimal_inexact"</code> because DAQP's optimum failed zuqp's KKT check (see
-<code><a href="qp_solve.html">qp_solve()</a></code>). The times are left
+<code>"optimal_inexact"</code> because DAQP's optimum failed one of zuqp's checks:
+the KKT check, or after a branch and bound the re-solve of its incumbent
+(see <code><a href="qp_solve.html">qp_solve()</a></code>). The times are left
 out, so that what prints does not change between runs. Numbers are
 formatted with <code><a href="https://rdrr.io/r/base/format.html" class="external-link">format()</a></code>, so R's <code>digits</code> and <code>OutDec</code> options apply.
 The result itself is the list <code><a href="qp_solve.html">qp_solve()</a></code> describes.</p>
