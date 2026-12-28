@@ -739,6 +739,20 @@ the default branch's code.
 **Design.** [§13](design.md#13-build-portability-and-cran) and
 [§19](design.md#19-acceptance-criteria-for-v010).
 
+**Progress.** 2026-12-28. The full set was dispatched on `bf2f54d` (main
+after #49): R-CMD-check, native-checks, platforms, maros-meszaros, vendor,
+alloc-failure, mutation and step-100 gctorture, each green
+([#13](https://github.com/pedrobtz/zuqp/issues/13) links the runs). It
+found one gap, in the caller rather than the code: `R-CMD-check.yaml` left
+`nosuggests` and `nold` off, r-actions' default, so the full profile
+skipped two of the legs this stage names. Both are on now, in the full
+profile only. `time_limit` stops a solve on every leg: `test-status.R`'s
+"time_limit stops a solve with time_limit" runs unskipped on each R CMD
+check leg, and `ctest/daqp-test.c`'s `timer` group on each platform.
+The stage stays open until the fixes for #40 and #50, which the
+maintainer wants in 0.1.0, are merged: its closing evidence is a full run
+green on the main commit that includes them.
+
 ## Stage 9 — v0.1.0 readiness
 
 **Issue.** [#14](https://github.com/pedrobtz/zuqp/issues/14), sub-issue of
