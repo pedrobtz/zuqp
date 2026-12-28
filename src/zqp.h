@@ -104,6 +104,13 @@ double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);
 
+/* Whether rho, from zqp_relative_stationarity(), passes D23's check: at most
+ * ZQP_KKT_TOL for a solve, and at most ZQP_BNB_TOL for the re-solve of a
+ * branch and bound's leaf (leaf = 1, zuqp#40), whose point is the one
+ * reported and whose gap is compared at ZQP_BNB_TOL, so it must be that
+ * accurate too. NaN fails. Plain C. */
+int zqp_kkt_passes(double rho, int leaf);
+
 /* What a one-shot solve leaves, read from DAQP's workspace before it is
  * freed. The arrays are R_alloc()ed by the caller. */
 typedef struct {

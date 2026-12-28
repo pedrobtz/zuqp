@@ -89,6 +89,14 @@
   variables. It checks the incumbent's leaf, not the choice of leaf, so
   a wrong binary can still come back as a success (#40).
 
+* The re-solve of a branch and bound's leaf now passes D23's KKT check
+  only when it is good to 1e-8 of the problem's terms, not 1e-4 (#40).
+  Its point is the one reported, and with costs near 1e-6 a leaf solved
+  to 1e-4 could be 16% or more of the value off and still come back as
+  a success. Such a result is now `"optimal_inexact"` with
+  `success = FALSE`. In a sweep of 300 random MIQPs, 2 of the 3 wrong
+  successes left go, and no right result loses its success.
+
 * zuqp is tested against the Maros–Mészáros set of convex QPs (#11). The
   test suite solves 27 small problems: the 26 of CUTE origin, whose SIF
   files are BSD-licensed, and QPTEST. CI solves the 72 dense problems.

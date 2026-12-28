@@ -194,6 +194,33 @@ test_that("an incumbent whose leaf fails the re-solve keeps its point, without s
   )
 })
 
+test_that("a re-solved leaf less stationary than 1e-8 is no success", {
+  # zuqp#40: two MIQPs of the expert's sweep at costs times 1e-6, against
+  # their enumerated optima (inaccurate_leaf_cases()). The re-solve of the
+  # incumbent's leaf took the proximal path and stopped with rho of 6.4e-8
+  # (case 194) and 3.4e-7 (case 68), which passed D23's 1e-4, and its point
+  # was reported with success, 16% and 96% of the value off. The re-solve's
+  # point is the one reported and its gap is compared at 1e-8, so its leaf
+  # must meet D23's check at 1e-8 too. A success must be the optimum;
+  # without one the result claims nothing.
+  out <- list()
+  for (name in names(inaccurate_leaf_cases())) {
+    case <- inaccurate_leaf_cases()[[name]]
+    res <- solve_raw(case$problem)
+    out[[name]] <- list(
+      resolved = !is.na(attr(res, "daqp")$resolve_code),
+      wrong = wrong_success(res, case$optimum, case$problem)
+    )
+  }
+  expect_identical(
+    out,
+    list(
+      j194 = list(resolved = TRUE, wrong = character()),
+      j68 = list(resolved = TRUE, wrong = character())
+    )
+  )
+})
+
 test_that("a binary row is fixed at the incumbent's nearer side", {
   # x1 + x2 in {0, 2} (a binary row), min 1/2 |x|^2 - x1 - 0.5 x2. On
   # x1 + x2 = 2 the multipliers give x1 - 1 = x2 - 0.5, so the leaf is

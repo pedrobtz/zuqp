@@ -15,7 +15,8 @@
  *   scale       zqp_form_costs() (D23) at the edges of its threshold and
  *               of its exponent, against ldexp() and frexp() by hand.
  *   stationarity  zqp_relative_stationarity() on problems worked out by
- *               hand.
+ *               hand; zqp_kkt_passes() either side of ZQP_KKT_TOL, and of
+ *               ZQP_BNB_TOL for a branch and bound's leaf (zuqp#40).
  *   polish      zqp_polish() (D20) on outcomes made up around known
  *               optima: kept and exact, and each of its refusals.
  *   model       zqp_model_*(): a model's solves against a cold
@@ -528,7 +529,45 @@ static int test_stationarity(void) {
   p.f = f;
   rho = zqp_relative_stationarity(&p, xinf, lam, gw);
   check(isnan(rho), g, "an overflow is NaN, which fails the check");
-  printf("%s %s: rho on problems worked out by hand\n", verdict(start), g);
+  /* The check's two thresholds (zuqp#40), straddled by a part in 1e6 with
+   * rho from an LP worked out by hand: n = 1, f = 1, x = 1 and lam = t - 1,
+   * so g = t over the largest term, |f| = 1. A solve passes up to
+   * ZQP_KKT_TOL; the re-solve of a branch and bound's leaf only up to
+   * ZQP_BNB_TOL. */
+  {
+    double f1[1] = {1}, x1[1] = {1}, l1[1], g1[1];
+    const double edges[2] = {ZQP_KKT_TOL, ZQP_BNB_TOL};
+    const char *who[2] = {"a solve", "a leaf"};
+    char msg[160];
+    zqp_problem q;
+    int leaf;
+    problem_of(&q, 1, 1, NULL, f1, NULL, NULL, NULL, NULL);
+    for (leaf = 0; leaf < 2; leaf++) {
+      const double t = edges[leaf];
+      l1[0] = t * (1 + 1e-6) - 1;
+      rho = zqp_relative_stationarity(&q, x1, l1, g1);
+      snprintf(msg, sizeof(msg), "%s: rho past %g by a part in 1e6 fails",
+               who[leaf], t);
+      check(fabs(rho / t - 1 - 1e-6) < 1e-7 && !zqp_kkt_passes(rho, leaf), g,
+            msg);
+      l1[0] = t * (1 - 1e-6) - 1;
+      rho = zqp_relative_stationarity(&q, x1, l1, g1);
+      snprintf(msg, sizeof(msg), "%s: rho below %g by a part in 1e6 passes",
+               who[leaf], t);
+      check(fabs(rho / t - 1 + 1e-6) < 1e-7 && zqp_kkt_passes(rho, leaf), g,
+            msg);
+      snprintf(msg, sizeof(msg), "%s: rho at %g passes", who[leaf], t);
+      check(zqp_kkt_passes(t, leaf), g, msg);
+      snprintf(msg, sizeof(msg), "%s: NaN fails", who[leaf]);
+      check(!zqp_kkt_passes(NAN, leaf), g, msg);
+    }
+    /* Between the two: a solve passes, a leaf does not. */
+    check(zqp_kkt_passes(1e-6, 0) && !zqp_kkt_passes(1e-6, 1), g,
+          "rho 1e-6 passes a solve and fails a leaf");
+  }
+  printf("%s %s: rho on problems worked out by hand, and the check's two"
+         " thresholds\n",
+         verdict(start), g);
   return failures - start;
 }
 
