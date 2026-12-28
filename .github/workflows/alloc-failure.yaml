@@ -55,6 +55,12 @@ jobs:
       # Every failure past the floor is inside a call to zuqp, which the
       # exercise names.
       target-pattern: "zuqp alloc-exercise failed in"
+      # A sweep that stops reaching zuqp goes red. On 2026-12-28 (run
+      # 52090962846) 8 of the 1,258 positions past the floor reached it;
+      # at the rest the failure was absorbed (R collects and retries a
+      # failed heap page or vector) and the run gave its answers. 6 leaves
+      # room for R's allocation order to shift by a step or two.
+      min-target-hits: 6
       # R's regex engine and gzfile() crash on a failed allocation
       # themselves; listed apart, unless the crash is under zuqp.
       ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|strsplit|gzfile)\\("
