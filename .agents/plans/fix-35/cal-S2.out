@@ -1,0 +1,55 @@
+family S2 N 240 oracle NA: 10 
+
+== reg = FALSE rows 235 
+       code
+scale    1  4
+  1e-06 25 32
+  1e-04 24 36
+  0.01  21 39
+  1     26 32
+DAQP success & wrong (err > 1e-8):
+       wrong
+scale   FALSE TRUE
+  1e-06    48    9
+  1e-04    59    1
+  0.01     60    0
+  1        58    0
+correct DAQP results: max |gap| 3.003936e-10 ; flagged one-sided 0 two-sided 0  (re-solve failed D23: 0 )
+  by scale, flagged one/two among right:
+       flag1
+sc      FALSE
+  1e-06    48
+  1e-04    59
+  0.01     60
+  1        58
+reported success & err > 1e-8: one-sided 10  two-sided 10 ; max rerr among success one 3.156169  two 3.156169 
+reported success & err > 1e-6: one-sided 10  two-sided 10 
+reported success: one-sided 235 two 235 of 235 ; max viol reported one 1.565987e-10 
+DAQP succ & viol > 1e-6: 0 
+
+== reg = TRUE rows 235 
+       code
+scale    1
+  1e-06 57
+  1e-04 60
+  0.01  60
+  1     58
+DAQP success & wrong (err > 1e-8):
+       wrong
+scale   FALSE
+  1e-06    57
+  1e-04    60
+  0.01     60
+  1        58
+correct DAQP results: max |gap| 2.984094e-10 ; flagged one-sided 0 two-sided 0  (re-solve failed D23: 0 )
+  by scale, flagged one/two among right:
+       flag1
+sc      FALSE
+  1e-06    57
+  1e-04    60
+  0.01     60
+  1        58
+reported success & err > 1e-8: one-sided 0  two-sided 0 ; max rerr among success one 5.182632e-10  two 5.182632e-10 
+reported success & err > 1e-6: one-sided 0  two-sided 0 
+reported success: one-sided 235 two 235 of 235 ; max viol reported one 1.565987e-10 
+DAQP succ & viol > 1e-6: 0 

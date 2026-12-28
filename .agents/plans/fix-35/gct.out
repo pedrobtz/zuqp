@@ -1,0 +1,5 @@
+test-binary-check.R: 7.7 s, failed 0, errors 0
+test-model-state.R: 29.0 s, failed 0, errors 0
+test-helpers.R: 22.0 s, failed 0, errors 0
+test-result.R: 5.9 s, failed 0, errors 0
+exit 0

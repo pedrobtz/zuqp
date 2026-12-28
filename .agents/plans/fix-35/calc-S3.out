@@ -1,0 +1,19 @@
+family S3 N 150 seed 11 ; oracle NA: 0 
+       
+        optimal optimal_inexact
+  1e-06      37              13
+  0.001      33              17
+  1          36              14
+right DAQP results: 150 ; flagged among them: 0 
+max |gap| among right & re-solved: 6.998235e-10 
+quantiles |gap| (right):
+         50%          90%          99%         100% 
+1.862363e-11 8.997885e-11 4.259487e-10 6.998235e-10 
+wrong successes (err > 1e-8): 0 ; max err among successes 3.15298e-14 
+ [1] j       sc      code    status  success err     rcode   gap     kkt    
+[10] kept   
+<0 rows> (or 0-length row.names)
+flagged results:
+ [1] j       sc      code    status  success err     rcode   gap     kkt    
+[10] kept   
+<0 rows> (or 0-length row.names)

@@ -1,0 +1,5 @@
+delta = 0.0001 * max diag(H): wrong successes 0, no success 0; codes 1:235
+delta = 0.01 * max diag(H): wrong successes 0, no success 0; codes 1:235
+delta = 1 * max diag(H): wrong successes 0, no success 0; codes 1:235
+delta = 100 * max diag(H): wrong successes 0, no success 0; codes 1:235
+delta = 10000 * max diag(H): wrong successes 0, no success 0; codes 1:235

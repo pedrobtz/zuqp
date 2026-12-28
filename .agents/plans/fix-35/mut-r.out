@@ -1,0 +1,37 @@
+== two-sided
+  FAILS: a binary row is fixed at the incumbent's nearer side 
+== no-report
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound
+  FAILS: the incumbent's leaf is re-solved, and its point reported
+  FAILS: a binary row is fixed at the incumbent's nearer side 
+== no-resolve
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound
+  FAILS: the incumbent's leaf is re-solved, and its point reported
+  FAILS: an incumbent whose leaf fails the re-solve keeps its point, without success
+  FAILS: a binary row is fixed at the incumbent's nearer side
+  FAILS: a model updated to a case the re-solve flags keeps its warm start 
+== resolve-fail-passes
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound
+  FAILS: an incumbent whose leaf fails the re-solve keeps its point, without success 
+== no-reg
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound
+  FAILS: indicators with no curvature reach the enumerated optimum at every scale
+  FAILS: the incumbent's leaf is re-solved, and its point reported
+  FAILS: a model updated to a case the re-solve flags keeps its warm start
+  FAILS: exact regularisation is what DAQP receives, and only for binaries with no curvature
+  FAILS: exact regularisation keeps the caller's objective, fval_bound and model updates 
+== model-no-reform
+  FAILS: exact regularisation keeps the caller's objective, fval_bound and model updates 
+== model-no-rereg
+  NOT DETECTED 
+== fval-shift
+  FAILS: exact regularisation is what DAQP receives, and only for binaries with no curvature
+  FAILS: exact regularisation keeps the caller's objective, fval_bound and model updates 
+== leaf-keeps-reg
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound 
+== side-choice
+  FAILS: Klee-Minty with a binary is never a wrong success, at any scale or bound
+  FAILS: the incumbent's leaf is re-solved, and its point reported
+  FAILS: an incumbent whose leaf fails the re-solve keeps its point, without success
+  FAILS: a binary row is fixed at the incumbent's nearer side
+  FAILS: a model updated to a case the re-solve flags keeps its warm start 

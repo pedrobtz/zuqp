@@ -1,0 +1,79 @@
+The following objects are masked from package:zuqp:
+
+    qp_model, qp_settings, qp_solve, qp_solve_model, qp_solve_quadprog,
+    qp_update, zuqp_info
+
+max violation among successes: 3.68453e-10 
+family S1 N 300 seed 43 ; oracle NA: 7 
+       
+        optimal optimal_inexact
+  1e-06      11              89
+  0.001      24              76
+  1          52              48
+right DAQP results: 270 ; flagged among them: 5 
+max |gap| among right & re-solved: 3.511314e-07 
+quantiles |gap| (right):
+         50%          90%          99%         100% 
+2.917604e-12 3.283479e-11 1.768916e-07 3.511314e-07 
+wrong successes (err > 1e-8): 3 ; max err among successes 0.9540572 
+      j    sc code          status success         err        v_daqp     terms
+68   68 1e-06    4 optimal_inexact    TRUE 0.954057171 -8.643797e-08  3.980674
+194 194 1e-06    4 optimal_inexact    TRUE 0.160392122 -3.780991e-06 56.716670
+238 238 1e-03    4 optimal_inexact    TRUE 0.008577833 -2.646338e-03 13.938623
+              ora viol rcode          gap          kkt kept
+68  -2.561611e-06    0     1 7.554005e-09 3.418156e-07 TRUE
+194 -4.604084e-06    0     1 1.492232e-09 6.424680e-08 TRUE
+238 -2.669234e-03    0     1 2.152844e-12 1.397383e-11 TRUE
+flagged results:
+      j    sc code          status success           err        v_daqp
+2     2 1e-06    4 optimal_inexact   FALSE -1.456975e-08 -1.063124e-05
+11   11 1e-06    4 optimal_inexact   FALSE -1.679311e-08 -2.053745e-05
+23   23 1e-06    4 optimal_inexact   FALSE  2.435198e-01 -2.007152e-05
+29   29 1e-06    4 optimal_inexact   FALSE  4.660290e-01  8.190672e-06
+35   35 1e-06    4 optimal_inexact   FALSE -1.367864e-07 -1.483480e-05
+47   47 1e-06    4 optimal_inexact   FALSE -2.559602e-01 -3.559659e-07
+56   56 1e-06    4 optimal_inexact   FALSE  4.027822e-01  2.493033e-06
+65   65 1e-06    4 optimal_inexact   FALSE -9.211709e-09 -1.456852e-06
+74   74 1e-06    4 optimal_inexact   FALSE -1.037737e-09 -4.704110e-06
+101 101 1e-06    4 optimal_inexact   FALSE -1.932627e-08 -1.676930e-05
+137 137 1e-06    4 optimal_inexact   FALSE  4.163000e-02 -1.109389e-05
+146 146 1e-06    4 optimal_inexact   FALSE  3.741820e-01  2.169546e-06
+149 149 1e-06    4 optimal_inexact   FALSE  2.203372e-01 -3.794935e-06
+170 170 1e-06    4 optimal_inexact   FALSE  6.286760e-01 -7.041233e-06
+182 182 1e-06    4 optimal_inexact   FALSE  1.514046e-02 -6.938557e-08
+200 200 1e-06    4 optimal_inexact   FALSE -6.435739e-02 -9.351584e-06
+218 218 1e-06    4 optimal_inexact   FALSE  3.819624e-01 -2.366989e-06
+224 224 1e-06    1 optimal_inexact   FALSE -9.694289e-08 -1.642476e-05
+233 233 1e-06    4 optimal_inexact   FALSE -5.372436e-11 -3.361605e-06
+242 242 1e-06    4 optimal_inexact   FALSE  2.439135e-02 -1.630958e-05
+260 260 1e-06    4 optimal_inexact   FALSE -6.085864e-07 -2.448178e-06
+269 269 1e-06    4 optimal_inexact   FALSE -1.596455e-11 -1.500506e-05
+278 278 1e-06    1 optimal_inexact   FALSE  3.359792e-01  7.591508e-06
+281 281 1e-06    4 optimal_inexact   FALSE  3.511138e-02 -1.280828e-05
+287 287 1e-06    4 optimal_inexact   FALSE -2.875199e-10  1.586725e-05
+         terms           ora         viol rcode          gap          kkt kept
+2    1.0693406 -1.371092e-05 9.714451e-17     1 1.890841e-06 3.481007e-12 TRUE
+11  18.0126083 -2.625237e-05 2.775558e-17     1 2.183815e-07 1.112451e-07 TRUE
+23   0.9801828 -2.716134e-05 0.000000e+00     1 4.747497e-07 1.075252e-13 TRUE
+29   1.6101015  4.394581e-06 0.000000e+00     1 7.925445e-07 2.472569e-12 TRUE
+35   6.1153323 -1.510203e-05 4.440892e-16     1 4.349388e-08 1.219434e-07 TRUE
+47   2.0298021 -4.287712e-06 0.000000e+00     1 1.018740e-06 5.191611e-12 TRUE
+56   5.1746520 -3.096469e-05 1.110223e-16     1 5.454658e-07 8.104043e-15 TRUE
+65   5.5062643 -2.691001e-06 0.000000e+00     1 2.241353e-07 9.522469e-14 TRUE
+74   6.5772544 -9.976686e-06 2.220446e-16     1 1.758607e-07 3.141952e-15 TRUE
+101  1.6349327 -1.878613e-05 0.000000e+00     1 7.442275e-07 1.101037e-16 TRUE
+137  1.6568925 -2.294153e-05 0.000000e+00     1 1.208709e-06 1.869673e-07 TRUE
+146  3.4411388  1.353496e-06 6.938894e-17     1 8.996853e-08 7.955582e-07 TRUE
+149 11.5507684 -8.263067e-06 0.000000e+00     1 1.691470e-07 1.492159e-07 TRUE
+170 22.7537378 -2.681937e-05 0.000000e+00     1 7.943062e-08 1.635362e-16 TRUE
+182 13.7681710 -2.240722e-06 0.000000e+00     1 1.041781e-07 1.199251e-08 TRUE
+200  1.0053828 -1.818475e-05 0.000000e+00     1 4.049866e-06 3.520726e-12 TRUE
+218  4.0014301 -2.311095e-05 0.000000e+00     1 4.003844e-07 1.627940e-16 TRUE
+224  6.8705582 -1.931937e-05 0.000000e+00     1 3.961934e-07 1.124678e-12 TRUE
+233  6.1597729 -7.841576e-06 0.000000e+00     1 3.511314e-07 4.191119e-16 TRUE
+242  2.2351427 -1.894025e-05 0.000000e+00     1 7.284005e-07 1.303899e-07 TRUE
+260  1.1390691 -4.507874e-06 0.000000e+00     1 1.250007e-06 6.336880e-16 TRUE
+269 10.8920412 -1.639826e-05 0.000000e+00     1 1.279096e-07 5.015875e-17 TRUE
+278 21.2173392  5.297253e-06 0.000000e+00     1 2.357411e-08 1.481177e-07 TRUE
+281  5.2969165 -3.024092e-05 0.000000e+00     1 7.323637e-07 8.335671e-08 TRUE
+287 16.3338875  1.057100e-05 8.881784e-16     1 1.791863e-07 1.167987e-13 TRUE

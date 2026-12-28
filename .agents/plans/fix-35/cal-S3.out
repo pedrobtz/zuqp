@@ -1,0 +1,25 @@
+family S3 N 150 oracle NA: 0 
+
+== reg = FALSE rows 150 
+       code
+scale    1  4
+  1e-06 37 13
+  0.001 33 17
+  1     36 14
+DAQP success & wrong (err > 1e-8):
+       wrong
+scale   FALSE
+  1e-06    50
+  0.001    50
+  1        50
+correct DAQP results: max |gap| 6.998236e-10 ; flagged one-sided 0 two-sided 0  (re-solve failed D23: 0 )
+  by scale, flagged one/two among right:
+       flag1
+sc      FALSE
+  1e-06    50
+  0.001    50
+  1        50
+reported success & err > 1e-8: one-sided 0  two-sided 0 ; max rerr among success one 3.15298e-14  two 3.15298e-14 
+reported success & err > 1e-6: one-sided 0  two-sided 0 
+reported success: one-sided 150 two 150 of 150 ; max viol reported one 2.107203e-13 
+DAQP succ & viol > 1e-6: 0 

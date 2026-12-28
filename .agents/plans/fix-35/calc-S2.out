@@ -1,0 +1,23 @@
+family S2 N 240 seed 5 ; oracle NA: 5 
+       
+        optimal
+  1e-06      60
+  1e-04      60
+  0.01       60
+  1          60
+right DAQP results: 235 ; flagged among them: 0 
+max |gap| among right & re-solved: -Inf 
+Warning message:
+In max(abs(d$gap[right & !is.na(d$gap)])) :
+  no non-missing arguments to max; returning -Inf
+quantiles |gap| (right):
+ 50%  90%  99% 100% 
+  NA   NA   NA   NA 
+wrong successes (err > 1e-8): 0 ; max err among successes 4.675675e-14 
+ [1] j       sc      code    status  success err     rcode   gap     kkt    
+[10] kept   
+<0 rows> (or 0-length row.names)
+flagged results:
+ [1] j       sc      code    status  success err     rcode   gap     kkt    
+[10] kept   
+<0 rows> (or 0-length row.names)

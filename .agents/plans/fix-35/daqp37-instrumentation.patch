@@ -1,0 +1,19 @@
+diff -ru src/vendor/daqp/src/daqp_prox.c work/daqp37/src/daqp_prox.c
+--- src/vendor/daqp/src/daqp_prox.c	2026-12-28 07:55:45
++++ work/daqp37/src/daqp_prox.c	2026-12-28 08:13:29
+@@ -1,4 +1,5 @@
+ #include "daqp_prox.h"
++#include <stdio.h>
+ #include "bnb.h"
+ #include "auxiliary.h"
+ #include "utils.h"
+@@ -624,6 +625,9 @@
+     if(exitflag > 0){
+         work->x = work->u; // u points to the best leaf (x might alias xold)
+         ldp2qp_solution(work);
++        { int ii, jj; fprintf(stderr, "[37] exit=%d eps=%.3g nodes=%d\n", exitflag, eps, work->bnb->nodecount);
++          for(ii = 0; ii < work->m; ii++){ double ax = 0; if(ii < work->ms) ax = work->x[ii]; else for(jj=0;jj<n;jj++) ax += work->qp->A[(ii-work->ms)*n+jj]*work->x[jj];
++            fprintf(stderr, "  c%d scaling=%.3g Ax=%.10g [%.6g, %.6g] viol=%.3g\n", ii, work->scaling ? work->scaling[ii] : 1.0, ax, work->qp->blower[ii], work->qp->bupper[ii], fmax(0, fmax(ax - work->qp->bupper[ii], work->qp->blower[ii]-ax))); } }
+     }
+     if(weigh){ // Restore the regularization
+         prox_rescale(work,eps,eps0,-1);
