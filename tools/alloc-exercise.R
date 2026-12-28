@@ -2,7 +2,7 @@
 # r-actions' alloc-failure.yml runs it once per allocation, failing a
 # different one each time. Every path of zuqp's .Call routines is taken
 # once: a one-shot QP, the quadprog front end, a branch and bound, one whose
-# leaf one flip away is better (zuqp#40), a scaled LP (D23), polish (D20),
+# leaf one flip away can be better (zuqp#40), a scaled LP (D23), polish (D20),
 # and a model through its updates, its solves and its finalizer. Each
 # result is checked against its answer worked out by hand, so a failure
 # that is swallowed and leaves a wrong result stops the run as surely as
@@ -62,8 +62,9 @@ steps <- list(
   },
   # Klee and Minty's cube for n = 3 with x1 binary, H = diag(0, 1, 0), the
   # last row's side and x3's bound 1e7, costs times 1e-2 (zuqp#40): the
-  # incumbent's leaf is re-solved, and the leaf one flip away, x = (0, 0,
-  # 1e7), is better (helper-binary.R's km_leaf()).
+  # incumbent's leaf is re-solved, and where DAQP's tree picks x1 = 1
+  # (macOS arm64) the leaf one flip away, x = (0, 0, 1e7), is better
+  # (helper-binary.R's km_leaf()).
   flips = function() {
     r <- qp_solve(
       diag(c(0, 1, 0)),

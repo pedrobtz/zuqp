@@ -253,14 +253,10 @@ test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every p
   drop_v(2L)
   out$resolve <- class_of(solve_binary(km))
   out$resolve_after <- right(solve_binary(km), c(0, 0, 125))
-  # zuqp#40: the leaf one flip away is the third setup of this one's
-  # solve (test-binary-flips.R), and of a made-up incumbent's the second,
-  # a QP's in a workspace of its own and an LP's by a one-shot solve.
-  flip <- km_binary(diag(c(0, 1, 0)), s = 1e-2, b3 = 1e7, box = TRUE)
-  out$flips <- attr(solve_raw(flip), "daqp")$resolve_flips
-  drop_v(3L)
-  out$neighbour <- class_of(solve_binary(flip))
-  out$neighbour_after <- right(solve_binary(flip), c(0, 0, 1e7))
+  # zuqp#40: the leaf one flip away from a made-up incumbent's is the
+  # second setup (test-binary-flips.R), a QP's in a workspace of its own
+  # and an LP's by a one-shot solve. Made up, so that DAQP's own tree,
+  # whose incumbent differs by platform, does not decide whether it runs.
   made <- function(lp) {
     q <- qp_problem(
       if (lp) NULL else diag(3),
@@ -297,9 +293,6 @@ test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every p
       resolved = TRUE,
       resolve = alloc,
       resolve_after = TRUE,
-      flips = 1L,
-      neighbour = alloc,
-      neighbour_after = TRUE,
       neighbour_made = alloc,
       neighbour_lp = alloc,
       neighbour_lp_after = TRUE,

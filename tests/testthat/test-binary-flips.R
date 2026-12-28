@@ -11,61 +11,66 @@
 
 test_that("Klee-Minty boxed at 1e7 with costs 1e-2 reaches the optimum", {
   # zuqp#40's repro: H = diag(0, 1, 0), x1 binary, b3 = 1e7 and x3 boxed by
-  # it, costs times 1e-2. On main DAQP's incumbent is the leaf of x1 = 1,
-  # (1, 0, 1e7 - 8), 4e-7 worse than (0, 0, 1e7) relative, and its re-solve
-  # passes: a wrong success. Its multipliers do not certify the leaf of
-  # x1 = 0, which is solved, is better, and with one binary is every leaf.
+  # it, costs times 1e-2. On main on macOS arm64 DAQP's incumbent is the
+  # leaf of x1 = 1, (1, 0, 1e7 - 8), 4e-7 worse than (0, 0, 1e7) relative,
+  # and its re-solve passes: a wrong success. Its multipliers do not
+  # certify the leaf of x1 = 0, which is solved, is better, and with one
+  # binary is every leaf. Where DAQP's incumbent is the right leaf (Linux
+  # gcc at -O0), nothing better is found. Either way the result is the
+  # optimum, a success.
   p <- km_binary(diag(c(0, 1, 0)), s = 1e-2, b3 = 1e7, box = TRUE)
   ora <- enumerate_binaries(p, p$binary, leaf = km_leaf)
   res <- solve_raw(p)
   raw <- attr(res, "daqp")
+  wrong_leaf <- raw$x[1] > 0.5
   expect_identical(
     list(
       status = res$status,
       success = res$success,
       x = max(abs(res$x - c(0, 0, 1e7))) <= 1e-6 * 1e7,
       value = abs(res$value - ora$value) <= 1e-12 * abs(ora$value),
-      flips = raw$resolve_flips,
       better = raw$resolve_better,
-      bound = raw$resolve_bound > 1
+      flipped = !wrong_leaf ||
+        (raw$resolve_flips == 1L && raw$resolve_bound > 1)
     ),
     list(
       status = "optimal",
       success = TRUE,
       x = TRUE,
       value = TRUE,
-      flips = 1L,
-      better = TRUE,
-      bound = TRUE
+      better = wrong_leaf,
+      flipped = TRUE
     )
   )
 })
 
 test_that("S1 case 238's better leaf is reported, without success", {
-  # Three binaries: the leaf one flip from the incumbent's is the optimum
-  # here, but its multipliers do not certify the leaves past it, so the
-  # result is optimal_inexact without success, at the better point.
+  # Three binaries. On main DAQP's incumbent is the leaf of the upper
+  # sides, 0.86% worse than the optimum, the leaf one flip away; that leaf
+  # is found and reported, but its multipliers do not certify the leaves
+  # past it, so the result is optimal_inexact without success. Were
+  # DAQP's incumbent the optimum's leaf, nothing better would be found and
+  # it would stay a success. Either way x is the optimum.
   case <- flip_case_238()
   p <- case$problem
   res <- solve_raw(p)
   raw <- attr(res, "daqp")
+  wrong_leaf <- any(abs(raw$x[1:3] - case$optimum$x[1:3]) > 1e-6)
   expect_identical(
     list(
-      status = res$status,
       success = res$success,
+      inexact = res$status == "optimal_inexact",
       x = max(abs(res$x - case$optimum$x)) <= 1e-7,
       value = abs(res$value - case$optimum$value) <=
         1e-8 * abs(case$optimum$value),
-      flips = raw$resolve_flips,
       better = raw$resolve_better
     ),
     list(
-      status = "optimal_inexact",
-      success = FALSE,
+      success = !wrong_leaf,
+      inexact = wrong_leaf || res$status == "optimal_inexact",
       x = TRUE,
       value = TRUE,
-      flips = 3L,
-      better = TRUE
+      better = wrong_leaf
     )
   )
 })

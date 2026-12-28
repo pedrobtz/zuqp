@@ -1217,8 +1217,8 @@ for (t in seq_len(T)) {
       the tolerance (1 or less certifies every leaf), `resolve_flips`, the
       leaves solved, and `resolve_better`. Each is `NA` when the check did
       not run: no re-solve, or a re-solve that failed.
-    - Measured 2026-12-28, before and after, with the enumerations of the
-      leaf's check above. The sweep's 300 MIQPs go from 270 successes, 1
+    - Measured 2026-12-28 on macOS arm64, before and after, with the
+      enumerations of the leaf's check above. The sweep's 300 MIQPs go from 270 successes, 1
       of them wrong, to 269, all right: case 238 becomes
       `optimal_inexact` without success, at the optimum. The 180-case
       Klee–Minty grid keeps its 103 successes, and its wrong one becomes
@@ -1684,9 +1684,11 @@ free functions skip after an early failure (they stop at a null
   better leaf that certifies itself, one that does not, and one binary;
   the bound in the caller's units at costs times 1e-6; the raw fields
   `NA` where the check does not run; a model across it, warm as cold.
-  `test-conditions.R` loses `v` in the neighbours' setup, a QP's and an
-  LP's, for `zuqp_alloc_error`, and `tools/alloc-exercise.R` takes the
-  path. `ctest/zqp-test.c`'s `flips` group checks the bound, the
+  The Klee–Minty and case 238 tests read DAQP's own incumbent, which
+  differs by platform: the macOS arm64 tree picks the wrong leaf, Linux
+  gcc at `-O0` the right one, and either way the result must be the
+  optimum. `test-conditions.R` loses `v` in a made-up incumbent's
+  neighbours' setup, a QP's and an LP's, for `zuqp_alloc_error`. `ctest/zqp-test.c`'s `flips` group checks the bound, the
   tolerance, the comparison and the flipped leaf's `eta_prox` and
   `eps_prox` by hand, and `zqp_run_leaves()` against `zqp_run_once()`
   of each leaf, with `eps_prox` changing between a QP's leaves; and

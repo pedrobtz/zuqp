@@ -24,7 +24,8 @@ test_that("Klee-Minty with a binary is never a wrong success, at any scale or bo
   configs <- c(
     lapply(c(1, 1e-2, 1e-4, 1e-6, 1e-7), function(s) c(s = s, b3 = 125)),
     lapply(c(1e5, 1e6, 1e7), function(b3) c(s = 1, b3 = b3)),
-    # zuqp#40: boxed, DAQP's incumbent is x1 = 1, whose leaf passes.
+    # zuqp#40: boxed, DAQP's incumbent is x1 = 1 on macOS arm64, whose
+    # leaf passes.
     list(c(s = 1e-2, b3 = 1e7))
   )
   if (under_gctorture()) {
