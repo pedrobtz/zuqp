@@ -54,7 +54,8 @@ checked after setup, `zuqp_alloc_error`), and #35 and #37 were fixed (D18 as
 amended): a branch and bound's incumbent on the proximal path is
 re-solved, and binaries with no curvature are regularised exactly. The
 re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
-A wrong binary choice is still open (#40).
+A wrong binary choice is still open (#40). #42 gave a QP with small
+costs an `eta_prox` relative to them (D23's third remedy, Tolerance).
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -109,7 +110,11 @@ To be written as stages land; see design §4. So far:
   (zuqp#31), `zqp_pack.c` and a model's update of `f` scale an LP's
   small costs by a power of two (`zqp_form_costs()`), and `zqp_result.c`
   undoes it for the duals and the objective, then checks an optimum of
-  the proximal path against the KKT conditions. For D18 as amended
+  the proximal path against the KKT conditions. For D23's Tolerance
+  (zuqp#42), `zqp_form_eta()` sets `settings.eta_prox` from
+  `user_eta_prox` (the caller's), relative to a QP's costs below 1 in
+  size; `zqp_form_costs()`, `zqp_fix_binaries()` and a model's update of
+  `H` or the bounds call it. For D18 as amended
   (zuqp#35, zuqp#37), `zqp_regularise_binaries()` gives each binary with
   no curvature `delta` on `H`'s diagonal and `zqp_form_costs()` moves `f`
   and `fval_bound` to match; after a branch and bound on the proximal
@@ -158,6 +163,8 @@ To be written as stages land; see design §4. So far:
   entry points, and so is `zqp_test_model_fail_alloc`, which arms
   `zqp_model_run.c`'s test hook `zqp_model_fail_alloc(k)`: the k-th
   allocation of the next model fails, and only that model's.
+  `zqp_test_model_settings` returns the settings a model's workspace
+  reads (its `eta_prox`, formed again on updates, zuqp#42).
   `zqp_test_drop_v` arms `zqp_run.c`'s `zqp_daqp_drop_v(k)`, which frees
   `work->v` after the k-th DAQP setup, as a failed allocation leaves it.
   After every setup that returns, `zqp_daqp_allocated()` checks DAQP's
@@ -239,6 +246,11 @@ These are fixed by the design before any code exists.
   caller's objective is `zqp_objective()`, which leaves the term out,
   and the re-solve's leaf is the caller's (`zqp_fix_binaries()`). A
   model's update of `f` writes `f_user` and forms `f` again.
+- **`settings.eta_prox` is formed, not the caller's** (D23's Tolerance,
+  zuqp#42): read the caller's from `user_eta_prox`, and form it again
+  (`zqp_form_eta()`) wherever `f`, `H` or a variable's bounds change, a
+  hand-built `zqp_problem` in `ctest/` included, or a QP with small costs
+  stops on DAQP's absolute 1e-6.
 
 ## Testing
 
@@ -293,7 +305,10 @@ problems of `mm_floor`; the full set cost 2.6 s more at step 500 locally.
 answer or `solve.QP()`. `helper-small-costs.R` holds the LPs with known
 optima at small scale (Klee and Minty's cubes, Chvátal's example, Wyndor
 Glass, planted optima) and `small_cost_diff()`, which compares in the
-problem's own units, for `test-small-costs.R` (D23). Test files define
+problem's own units, for `test-small-costs.R` (D23), and three QPs of
+zuqp#42's sweep with optima certified by their active sets
+(`s1_small_cost_cases()`, checked by `active_set_certificate()`;
+`certified_diff()`). Test files define
 nothing at file scope: `devtools::test(shuffle = TRUE)` runs their top
 level out of order.
 

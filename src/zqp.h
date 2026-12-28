@@ -31,6 +31,10 @@ typedef struct {
                      given: an LP whose costs are all below 1 in size,
                      scaled by zqp_form_costs() (D23, zuqp#31); 0 for any
                      other problem */
+  double user_eta_prox; /* the caller's eta_prox: settings.eta_prox is it,
+                     or, for a QP with costs below 1 in size and the
+                     automatic eta, an explicit eta relative to the costs
+                     (zqp_form_eta(), zuqp#42) */
   double user_fval_bound, user_abs_subopt; /* the caller's fval_bound and
                      abs_subopt; `settings` holds them times 2^f_exp, or
                      fval_bound less reg_const */
@@ -61,6 +65,22 @@ typedef struct {
  * ldexp(f, -k) is the caller's f exactly. Plain C. */
 #define ZQP_MAX_F_EXP 1023 /* DBL_MAX_EXP - 1: 2^k is a finite double */
 void zqp_form_costs(zqp_problem *p);
+
+/* zuqp#42: the eta_prox DAQP is given. DAQP's automatic eta (negative
+ * eta_prox, daqp_prox.c:89-101) bounds a QP's stationarity residual by
+ * DAQP_AUTO_ETA_CAP, 1e-6, in absolute terms (tol_stat = eta / eps,
+ * daqp_prox.c:211): scaled up for max|f| above 1e4 but never down. For a QP
+ * (H given) with the automatic eta and 0 < max|f| < 1, settings.eta_prox is
+ * DAQP's automatic value (1e-6, or 0.1 dual_tol when dual_tol is not DAQP's
+ * default and that is smaller) times max(max|f|, floor), where the floor is
+ * ZQP_ETA_FLOOR times H's largest diagonal entry in size times the largest
+ * finite size of a variable's bound (and 1): rounding in H x, so that the
+ * stop stays reachable. When that maximum is 1 or more, DAQP's automatic eta
+ * is no tighter, and it is left to DAQP. Otherwise, an LP or a set eta,
+ * settings.eta_prox is user_eta_prox. zqp_form_costs() calls it, and so do
+ * zqp_fix_binaries() and a model's update of H or the bounds. Plain C. */
+#define ZQP_ETA_FLOOR 1e-10
+void zqp_form_eta(zqp_problem *p);
 
 /* Exact regularisation (zuqp#35, D18 as amended): DAQP's branch and bound
  * regularises a singular H with fixed weights and branches on that problem,

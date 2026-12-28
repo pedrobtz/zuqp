@@ -87,8 +87,17 @@ progress, for DAQP's cycling guard. A number, at least 0.}
 \item{cycle_tol}{Iterations without progress before DAQP treats the solve
 as cycling. A whole number from 0 to \code{.Machine$integer.max}.}
 
-\item{eta_prox}{Tolerance of the proximal-point iterations: negative for
-automatic. A finite number.}
+\item{eta_prox}{Tolerance of the proximal-point iterations, whose stop
+bounds the stationarity residual by it: negative for automatic. A
+finite number. DAQP's automatic value is \code{1e-6}, or \code{0.1 * dual_tol}
+when \code{dual_tol} is not its default and that is smaller, and it is
+absolute. For a QP whose costs are all below 1 in size, zuqp passes
+DAQP that value times \code{max(abs(f))} instead, so that the stop is
+relative to the costs; times \code{1e-10 * max(abs(diag(H)))} times the
+largest finite bound of a variable (or 1) when that is larger, so that
+rounding in \verb{H x} cannot keep the stop out of reach; and leaves it to
+DAQP when that is 1 or more (#42). An LP's costs are scaled instead.
+A value you set is used as it is.}
 
 \item{rho_soft, w_soft}{Quadratic and linear weights of soft constraints,
 which zuqp does not yet expose: \code{rho_soft} a number above 0, \code{w_soft} at

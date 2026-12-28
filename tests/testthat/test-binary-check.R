@@ -169,8 +169,16 @@ test_that("an incumbent whose leaf fails the re-solve keeps its point, without s
   )
   p$binary <- 1L
   infeasible <- made_up_result(p, 1L, x = c(0.4, 1), n_prox = 1L)
+  # zuqp#42's eta relative to the leaf's costs solves that leaf now, so
+  # the test sets DAQP's absolute 1e-6 itself, to keep the failed re-solve.
   km <- km_binary(diag(c(1, 0, 0)), s = 1e-7)
-  flagged <- made_up_result(km, 1L, x = c(0, 0, 125), n_prox = 2L)
+  flagged <- made_up_result(
+    km,
+    1L,
+    x = c(0, 0, 125),
+    n_prox = 2L,
+    settings = qp_settings(eta_prox = 1e-6)
+  )
   expect_identical(
     list(
       infeasible = list(

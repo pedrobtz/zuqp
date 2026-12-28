@@ -597,6 +597,73 @@ test_that("small_cost_diff() is empty for the optimum and names each difference"
   expect_identical(small_cost_diff(case, failed, s), "status optimal_inexact")
 })
 
+test_that("the S1 cases are certified, and active_set_certificate() sees each break", {
+  # zuqp#42's fixture (s1_small_cost_cases()): each optimum is a KKT point
+  # of its active set, so optimal. A multiplier moved breaks stationarity;
+  # a lower side read as the upper misses the side, and its multiplier has
+  # the lower side's sign; a value 1% off is not the objective at x.
+  cases <- s1_small_cost_cases()
+  ok <- lapply(cases, active_set_certificate)
+  case <- cases$j239
+  broken <- function(edit) {
+    c2 <- case
+    c2$optimum <- edit(c2$optimum)
+    active_set_certificate(c2)
+  }
+  first <- which(case$optimum$active == 1)[1]
+  expect_identical(
+    list(
+      ok = ok,
+      stationarity = startsWith(
+        broken(function(o) {
+          o$mu[1] <- o$mu[1] * 1.001
+          o
+        }),
+        "stationarity"
+      )[1],
+      side = broken(function(o) {
+        o$active[first] <- 2L
+        o
+      }),
+      value = broken(function(o) {
+        o$value <- o$value * 1.01
+        o
+      })
+    ),
+    list(
+      ok = list(j17 = character(), j44 = character(), j239 = character()),
+      stationarity = TRUE,
+      side = c("an active side missed", "a multiplier of the wrong sign"),
+      value = "value is not the objective at x"
+    )
+  )
+})
+
+test_that("certified_diff() is empty for the optimum and names each difference", {
+  case <- s1_small_cost_cases()$j17
+  o <- case$optimum
+  good <- list(status = "optimal", success = TRUE, x = o$x, value = o$value)
+  off_x <- good
+  off_x$x <- o$x + c(1e-7, rep(0, length(o$x) - 1))
+  off_value <- good
+  off_value$value <- o$value * (1 + 2e-6)
+  failed <- list(status = "optimal_inexact", success = FALSE)
+  expect_identical(
+    list(
+      good = certified_diff(good, case),
+      x = startsWith(certified_diff(off_x, case), "x off by"),
+      value = startsWith(certified_diff(off_value, case), "value"),
+      failed = certified_diff(failed, case)
+    ),
+    list(
+      good = character(),
+      x = TRUE,
+      value = TRUE,
+      failed = "status optimal_inexact, success FALSE"
+    )
+  )
+})
+
 test_that("km_leaf() is each leaf's optimum, by its KKT conditions worked out by hand", {
   # The leaf x = (x1, 0, b3 - 8 x1) with x1 fixed: row 3's dual s pays for
   # x3's cost -s; x2's bound takes 4 s - 2 s, at its lower side; x1's fixed

@@ -97,6 +97,22 @@
   `success = FALSE`. In a sweep of 300 random MIQPs, 2 of the 3 wrong
   successes left go, and no right result loses its success.
 
+* A QP with a singular `H` whose costs are small is solved at its
+  optimum (#42). DAQP's automatic `eta_prox` stops the proximal
+  iterations when the stationarity residual is below `1e-6`, an absolute
+  amount as large as such costs themselves, so with costs near `1e-6` it
+  reported points up to 356% of the value off as `"optimal"`, and D23's
+  check passed them. For a QP whose costs are all below 1 in size and
+  whose `eta_prox` is automatic, zuqp now gives DAQP that tolerance times
+  `max(abs(f))`, with a floor from `H` and the bounds, also for a model's
+  updates and a branch and bound's re-solved leaf. In the sweep that
+  found it, the 33 wrong successes of 100 such solves go, and no right
+  result is lost. Positive definite QPs, LPs and QPs with `max(abs(f))`
+  of 1 or more are solved as before, to the bit. Solves at those costs
+  take longer, since DAQP now converges: 1.3 to 1.7 times as long at
+  costs of 1e-6 and 12 to 41 times at 1e-9, in the median over 20 to 200
+  variables. An `eta_prox` you set is used as it is.
+
 * A failed allocation inside DAQP no longer returns a wrong answer as a
   success (#38). DAQP checks none of its allocations. Without its copy
   of `f` it solved the problem with `f` taken as 0 and called that point

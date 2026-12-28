@@ -13,7 +13,9 @@
  *               elimination and n_prox of the problem DAQP solved (D19);
  *               a zero row's working-set bits.
  *   scale       zqp_form_costs() (D23) at the edges of its threshold and
- *               of its exponent, against ldexp() and frexp() by hand.
+ *               of its exponent, against ldexp() and frexp() by hand;
+ *               zqp_form_eta() (zuqp#42) either side of max|f| = 1, with
+ *               the caller's eta_prox and dual_tol, and at its floor.
  *   stationarity  zqp_relative_stationarity() on problems worked out by
  *               hand; zqp_kkt_passes() either side of ZQP_KKT_TOL, and of
  *               ZQP_BNB_TOL for a branch and bound's leaf (zuqp#40).
@@ -108,6 +110,7 @@ static void problem_of(zqp_problem *p, int n, int m, double *H, double *f,
   daqp_default_settings(&p->settings);
   p->user_fval_bound = p->settings.fval_bound;
   p->user_abs_subopt = p->settings.abs_subopt;
+  p->user_eta_prox = p->settings.eta_prox;
 }
 
 /* An outcome's arrays, every field set to a value no solve leaves, so that
@@ -396,13 +399,14 @@ static int test_run(void) {
 static void scale_case(const char *g, double big, int is_qp, int k_want,
                        const char *what) {
   double H[4] = {1, 0, 0, 1};
+  double lo[2] = {-DAQP_INF, -DAQP_INF}, up[2] = {DAQP_INF, DAQP_INF};
   double f[2], f0[2];
   zqp_problem p;
   char msg[160];
   f0[0] = big;
   f0[1] = -big / 2;
   memcpy(f, f0, sizeof(f));
-  problem_of(&p, 2, 2, is_qp ? H : NULL, f, NULL, NULL, NULL, NULL);
+  problem_of(&p, 2, 2, is_qp ? H : NULL, f, NULL, lo, up, NULL);
   p.user_fval_bound = 3;
   p.user_abs_subopt = 0.25;
   p.settings.fval_bound = -7; /* overwritten from the caller's */
@@ -426,6 +430,56 @@ static void scale_case(const char *g, double big, int is_qp, int k_want,
     snprintf(msg, sizeof(msg), "%s: max|f| in [1, 2) once scaled", what);
     check(k_want == ZQP_MAX_F_EXP || (m >= 0.5 && e == 1), g, msg);
   }
+}
+
+/* zqp_form_eta() (zuqp#42) on min 1/2 h x0^2 + f'x over the box
+ * [-b, b]^2 (b = 0: no bounds), costs (big, -big / 2), the caller's eta_prox
+ * `user` and dual_tol `dtol`: the eta_prox it leaves, against `eta` by
+ * hand. */
+static void eta_case(const char *g, int is_qp, double h, double b,
+                     double big, double user, double dtol, double eta,
+                     const char *what) {
+  double H[4] = {0, 0, 0, 0}, f[2], lo[2], up[2];
+  zqp_problem p;
+  char msg[160];
+  H[0] = h;
+  f[0] = big;
+  f[1] = -big / 2;
+  lo[0] = lo[1] = b > 0 ? -b : -DAQP_INF;
+  up[0] = up[1] = b > 0 ? b : DAQP_INF;
+  problem_of(&p, 2, 2, is_qp ? H : NULL, f, NULL, lo, up, NULL);
+  p.settings.dual_tol = dtol;
+  p.user_eta_prox = user;
+  p.settings.eta_prox = -7; /* overwritten from the caller's */
+  zqp_form_eta(&p);
+  snprintf(msg, sizeof(msg), "%s: eta_prox %.17g, not %.17g", what,
+           p.settings.eta_prox, eta);
+  check(p.settings.eta_prox == want(eta), g, msg);
+}
+
+static void test_eta(const char *g) {
+  const double d = DAQP_DEFAULT_DUAL_TOL;
+  /* max|f| either side of 1: relative below, DAQP's automatic eta from 1. */
+  eta_case(g, 1, 2, 10, 1 - DBL_EPSILON / 2, -1, d,
+           1e-6 * (1 - DBL_EPSILON / 2), "max|f| 1 - 2^-53");
+  eta_case(g, 1, 2, 10, 1, -1, d, -1, "max|f| 1");
+  eta_case(g, 1, 2, 10, -3e-7, -1, d, 1e-6 * 3e-7, "max|f| 3e-7");
+  /* An eta the caller set, an LP (scaled instead) and f = 0 are left. */
+  eta_case(g, 1, 2, 10, 3e-7, 1e-6, d, 1e-6, "a set eta_prox");
+  eta_case(g, 1, 2, 10, 3e-7, 0, d, 0, "eta_prox 0, set");
+  eta_case(g, 0, 2, 10, 3e-7, -1, d, -1, "an LP");
+  eta_case(g, 1, 2, 10, 0, -1, d, -1, "f = 0");
+  /* DAQP's rule for a dual_tol the caller set: 0.1 dual_tol when smaller. */
+  eta_case(g, 1, 2, 10, 3e-7, -1, 1e-9, 0.1 * 1e-9 * 3e-7, "dual_tol 1e-9");
+  eta_case(g, 1, 2, 10, 3e-7, -1, 1e-3, 1e-6 * 3e-7, "dual_tol 1e-3");
+  /* The floor: 1e-10 max|H_jj| max(1, largest finite |bound|). */
+  eta_case(g, 1, 2, 10, 1e-300, -1, d, 1e-6 * (ZQP_ETA_FLOOR * 2 * 10),
+           "costs 1e-300, the floor with the bounds");
+  eta_case(g, 1, 2, 0, 1e-300, -1, d, 1e-6 * (ZQP_ETA_FLOOR * 2 * 1),
+           "costs 1e-300, the floor without bounds");
+  eta_case(g, 1, 0.5, 0.5, 1e-300, -1, d, 1e-6 * (ZQP_ETA_FLOOR * 0.5),
+           "costs 1e-300, bounds below 1 count as 1");
+  eta_case(g, 1, 1e8, 1e3, 1e-300, -1, d, -1, "a floor of 10: DAQP's own");
 }
 
 static int test_scale(void) {
@@ -453,8 +507,9 @@ static int test_scale(void) {
   check(p.f_exp == 0 && zero[0] == 0 && zero[1] == 0 &&
             p.settings.fval_bound == want(3) && p.settings.abs_subopt == 0.25,
         g, "f = 0 is not scaled");
+  test_eta(g);
   printf("%s %s: the exponent, f and the settings at the threshold and the"
-         " cap\n",
+         " cap; eta_prox relative to a QP's small costs\n",
          verdict(start), g);
   return failures - start;
 }

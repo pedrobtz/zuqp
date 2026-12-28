@@ -334,16 +334,21 @@ test_that("the check flags a semidefinite QP that stopped short", {
   # Scaling is for LPs only, so at costs 1e-7 DAQP reports a point that is
   # not optimal with exit flag 1; the check calls it optimal_inexact, with
   # its point and no duals (D16, D18). At costs of order 1 it is optimal.
+  # zuqp's eta relative to the costs (zuqp#42) now solves this one, so the
+  # test sets DAQP's absolute 1e-6 itself, to keep the check's test.
   km <- klee_minty(3)$p
   qp <- function(s) {
-    solve_raw(qp_problem(
-      diag(c(1, 0, 0)),
-      s * km$f,
-      A = km$A,
-      bl = km$bl,
-      bu = km$bu,
-      lower = km$lower
-    ))
+    solve_raw(
+      qp_problem(
+        diag(c(1, 0, 0)),
+        s * km$f,
+        A = km$A,
+        bl = km$bl,
+        bu = km$bu,
+        lower = km$lower
+      ),
+      settings = qp_settings(eta_prox = 1e-6)
+    )
   }
   unit <- qp(1)
   res <- qp(1e-7)
@@ -369,6 +374,249 @@ test_that("the check flags a semidefinite QP that stopped short", {
       active = rep(NA, 6),
       regularised = TRUE,
       flagged = TRUE
+    )
+  )
+})
+
+test_that("a QP whose costs are small is solved to its certified optimum", {
+  # zuqp#42: three QPs of the expert's sweep at costs times 1e-6
+  # (s1_small_cost_cases()), each a wrong success on main, 356%, 99% and
+  # 0.11% of the value off. With eta relative to the costs DAQP's stop
+  # bounds the stationarity residual relative to them, and each is solved
+  # to its optimum, certified by its active set's KKT system. The same
+  # with DAQP's automatic eta set by hand (1e-6) still stops short, so the
+  # fixture holds the failure it was taken for.
+  out <- list()
+  for (name in names(s1_small_cost_cases())) {
+    case <- s1_small_cost_cases()[[name]]
+    p <- case$problem
+    solve <- function(settings) {
+      qp_solve(
+        p$H,
+        p$f,
+        A = p$A,
+        bl = p$bl,
+        bu = p$bu,
+        lower = p$lower,
+        upper = p$upper,
+        settings = settings
+      )
+    }
+    out[[name]] <- list(
+      default = certified_diff(solve(qp_settings()), case),
+      polish = certified_diff(solve(qp_settings(polish = TRUE)), case),
+      absolute = length(certified_diff(solve(qp_settings(eta_prox = 1e-6)), case)) > 0
+    )
+  }
+  expect_identical(
+    out,
+    stats::setNames(
+      rep(
+        list(list(default = character(), polish = character(), absolute = TRUE)),
+        3
+      ),
+      c("j17", "j44", "j239")
+    )
+  )
+})
+
+test_that("a QP's eta is relative to its costs below 1, and DAQP's own from 1", {
+  # zuqp#42, on the settings DAQP is given (daqp_view()): for a QP with
+  # max|f| in (0, 1) and the automatic eta_prox, 1e-6 max|f|; DAQP's
+  # automatic -1 from max|f| = 1 up, for f = 0 and for an LP, whose costs
+  # are scaled instead (D23). H = diag(2, 0) on the box [-10, 10]^2, so
+  # the floor, 2e-9, is below every max|f| here.
+  eta <- function(big, H = diag(c(2, 0))) {
+    v <- daqp_view(qp_problem(H, c(big, -big / 2), lower = -10, upper = 10))
+    v$settings$eta_prox
+  }
+  expect_identical(
+    list(
+      below = eta(1 - 2^-53),
+      one = eta(1),
+      above = eta(1 + 2^-52),
+      small = eta(-3e-7),
+      zero = eta(0),
+      lp = eta(3e-7, H = NULL)
+    ),
+    list(
+      below = 1e-6 * (1 - 2^-53),
+      one = -1,
+      above = -1,
+      small = 1e-6 * 3e-7,
+      zero = -1,
+      lp = -1
+    )
+  )
+})
+
+test_that("an eta_prox the caller set stands, and dual_tol tightens eta as in DAQP", {
+  # zuqp#42: a set eta_prox (0 included) is DAQP's, whatever the costs; any
+  # negative one is automatic. A dual_tol other than DAQP's default makes
+  # the automatic value 0.1 dual_tol when that is below 1e-6, as
+  # daqp_prox.c:89-101 does, and the relative eta follows it.
+  eta <- function(...) {
+    p <- qp_problem(diag(c(2, 0)), c(3e-7, -1e-7), lower = -10, upper = 10)
+    daqp_view(p, qp_settings(...))$settings$eta_prox
+  }
+  expect_identical(
+    list(
+      set = eta(eta_prox = 1e-6),
+      zero = eta(eta_prox = 0),
+      negative = eta(eta_prox = -5),
+      tight = eta(dual_tol = 1e-9),
+      loose = eta(dual_tol = 1e-3),
+      default = eta(dual_tol = 1e-12)
+    ),
+    list(
+      set = 1e-6,
+      zero = 0,
+      negative = 1e-6 * 3e-7,
+      tight = (0.1 * 1e-9) * 3e-7,
+      loose = 1e-6 * 3e-7,
+      default = 1e-6 * 3e-7
+    )
+  )
+})
+
+test_that("eta has a floor from H and the bounds, so that tiny costs stop", {
+  # zuqp#42: eta is 1e-6 max(max|f|, 1e-10 max|H_jj| max(1, the largest
+  # finite |bound| of a variable)), and from 1 up DAQP's own. At costs of
+  # 1e-300 the floor is what DAQP gets, and the solve stops: optimal_inexact
+  # from D23's check, never a success at the wrong point. An eta of 1e-6
+  # max|f| alone, below rounding in H x, runs to the iteration limit.
+  view <- function(H, f, b) {
+    daqp_view(qp_problem(H, f, lower = -b, upper = b))$settings$eta_prox
+  }
+  p <- qp_problem(diag(c(1, 0)), c(-1e-300, -2e-300), lower = -10, upper = 10)
+  floor <- qp_solve(p$H, p$f, lower = p$lower, upper = p$upper)
+  bare <- qp_solve(
+    p$H,
+    p$f,
+    lower = p$lower,
+    upper = p$upper,
+    settings = qp_settings(eta_prox = 1e-6 * 2e-300)
+  )
+  expect_identical(
+    list(
+      bounds = view(diag(c(2, 0)), c(1e-300, 0), 10),
+      none = view(diag(c(2, 0)), c(1e-300, 0), Inf),
+      narrow = view(diag(c(0.5, 0)), c(1e-300, 0), 0.5),
+      own = view(diag(c(1e8, 0)), c(1e-300, 0), 1e3),
+      floor = list(floor$status, floor$success),
+      bare = bare$status
+    ),
+    list(
+      bounds = 1e-6 * (1e-10 * 2 * 10),
+      none = 1e-6 * (1e-10 * 2),
+      narrow = 1e-6 * (1e-10 * 0.5),
+      own = -1,
+      floor = list("optimal_inexact", FALSE),
+      bare = "iteration_limit"
+    )
+  )
+})
+
+test_that("a QP's eta leaves positive definite solves as they were", {
+  # zuqp#42: DAQP reads eta only on the proximal path, so a positive
+  # definite QP with small costs, which is given an eta now, is solved to
+  # the bit as with any other eta_prox; an LP's settings are untouched
+  # (the eta test above).
+  withr::local_seed(42)
+  p <- random_convex_qp(6, 3)
+  p$f <- p$f * 1e-6
+  solve <- function(eta) {
+    untimed(qp_solve(
+      p$H,
+      p$f,
+      A = p$A,
+      bl = p$bl,
+      bu = p$bu,
+      lower = p$lower,
+      upper = p$upper,
+      settings = qp_settings(eta_prox = eta)
+    ))
+  }
+  auto <- solve(-1)
+  expect_identical(
+    list(auto$status, solve(1e-300), solve(1)),
+    list("optimal", auto, auto)
+  )
+})
+
+test_that("a model's eta follows its updates of f, H and the bounds", {
+  # zuqp#42: a model forms eta again whenever f, H or a variable's bounds
+  # change, from what it then holds, so its settings are those of a cold
+  # solve of the same problem (daqp_view()). And a model updated to an S1
+  # case's small costs solves it warm as cold, to the certified optimum.
+  p <- qp_problem(diag(c(2, 0)), c(1e-300, 0), lower = -10, upper = 10)
+  m <- model_of(p)
+  eta <- list(made = model_settings(m)$eta_prox)
+  steps <- list(
+    H = list(H = diag(c(8, 0))),
+    bounds = list(lower = -100, upper = 100),
+    f = list(f = c(3e-7, 0)),
+    large = list(f = c(3, 0))
+  )
+  for (name in names(steps)) {
+    update_with(m, steps[[name]])
+    p <- updated(p, steps[[name]])
+    eta[[name]] <- c(
+      model_settings(m)$eta_prox,
+      daqp_view(p)$settings$eta_prox
+    )
+  }
+  case <- s1_small_cost_cases()$j17
+  q <- case$problem
+  s1 <- model_of(updated(q, list(f = q$f * 1e6)))
+  qp_update(s1, f = q$f)
+  warm <- qp_solve_model(s1)
+  expect_identical(
+    list(
+      eta = eta,
+      s1 = list(
+        warm_cold_diff(q, warm, cold_of(q)),
+        certified_diff(warm, case)
+      )
+    ),
+    list(
+      eta = list(
+        made = 1e-6 * (1e-10 * 2 * 10),
+        H = rep(1e-6 * (1e-10 * 8 * 10), 2),
+        bounds = rep(1e-6 * (1e-10 * 8 * 100), 2),
+        f = rep(1e-6 * 3e-7, 2),
+        large = c(-1, -1)
+      ),
+      s1 = list(character(), character())
+    )
+  )
+})
+
+test_that("a branch and bound's re-solved leaf is given its own eta", {
+  # zuqp#42: Klee-Minty with x1 binary and H = diag(1, 0, 0) at costs 1e-7
+  # (km_binary()), DAQP's incumbent made up at the leaf x1 = 0. On main the
+  # re-solve of that leaf stopped short at rho 0.5 and the result had no
+  # success; with eta relative to the leaf's costs it is the leaf's optimum,
+  # (0, 0, 125), worked out by hand (km_leaf()), which is the problem's.
+  km <- km_binary(diag(c(1, 0, 0)), s = 1e-7)
+  res <- made_up_result(km, 1L, x = c(0, 0, 125), n_prox = 2L)
+  ora <- enumerate_binaries(km, km$binary, leaf = km_leaf)
+  expect_identical(
+    list(
+      status = res$status,
+      success = res$success,
+      resolve = attr(res, "daqp")$resolve_code,
+      leaf = attr(res, "daqp")$resolve_kkt <= 1e-8,
+      wrong = wrong_success(res, ora, km),
+      x = res$x
+    ),
+    list(
+      status = "optimal",
+      success = TRUE,
+      resolve = 1L,
+      leaf = TRUE,
+      wrong = character(),
+      x = c(0, 0, 125)
     )
   )
 })
