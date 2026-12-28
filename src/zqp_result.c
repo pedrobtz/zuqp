@@ -127,7 +127,91 @@ typedef struct {
   double gap; /* zqp_incumbent_gap(), NA when it failed */
   double kkt; /* its D23 check, NA when not checked */
   int kept;   /* 1 when its point is the one reported */
+  double bound; /* zuqp#40: zqp_leaf_bound() over zqp_leaf_tol() of the
+                   leaf, 1 or less when it certifies every leaf; NA when
+                   not computed */
+  int flips;  /* the leaves one binary away that were solved, NA when the
+                 check did not run */
+  int better; /* 1 when one of them beat the incumbent's leaf, NA when the
+                 check did not run */
 } zqp_resolve;
+
+/* A binary bound or row with two sides: it has a leaf one flip away. */
+static int flippable(const zqp_problem *p, int i) {
+  return (p->sense[i] & DAQP_BINARY) && p->blower[i] != p->bupper[i];
+}
+
+/* zuqp#40, the one-flip check, after the incumbent's leaf q passed with
+ * point and multipliers o. The leaf's multipliers bound every leaf
+ * (zqp_leaf_bound()): when the bound is within zqp_leaf_tol(), no leaf is
+ * better and nothing is solved. Otherwise the leaves one binary away whose
+ * own bound allows a better one are solved (zqp_run_leaves(), into
+ * outcomes allocated here, before DAQP's setup), and only after DAQP's
+ * memory is freed snapped, polished when asked and checked at ZQP_BNB_TOL
+ * as the leaf is. When none beats the leaf, nothing changes and 0 is
+ * returned. When one does, the tree chose the wrong binaries: the best
+ * leaf found is the point reported, and 1 is returned (optimal_inexact)
+ * unless there is only one binary, so that every leaf was solved, or the
+ * best leaf's own multipliers bound every leaf. */
+static int neighbours(const zqp_problem *p, const zqp_problem *q,
+                      const zqp_outcome *o, zqp_outcome *out,
+                      zqp_resolve *rs) {
+  const int n = p->n, m = p->m;
+  double *dec = (double *)R_alloc((size_t)m, sizeof(double));
+  double bound, tol, kkt = NA_REAL, *side;
+  zqp_problem r;
+  zqp_outcome *outs;
+  int i, j, k = 0, nb = 0, best = -1, *flip;
+  rs->flips = 0;
+  rs->better = 0;
+  bound = zqp_leaf_bound(p, q, o->lam, dec);
+  tol = zqp_leaf_tol(p, o->x);
+  rs->bound = tol > 0 ? bound / tol : (bound > 0 ? R_PosInf : 0);
+  if (bound <= tol) return 0;
+  /* A bound that is NaN certifies nothing: every flip is a candidate. */
+  for (i = 0; i < m; i++) {
+    if (!flippable(p, i)) continue;
+    nb++;
+    if (!(dec[i] <= tol)) k++;
+  }
+  flip = (int *)R_alloc((size_t)k, sizeof(int));
+  side = (double *)R_alloc((size_t)k, sizeof(double));
+  outs = (zqp_outcome *)R_alloc((size_t)k, sizeof(zqp_outcome));
+  for (i = 0, j = 0; i < m; i++) {
+    if (!flippable(p, i) || dec[i] <= tol) continue;
+    flip[j] = i;
+    side[j] = q->blower[i] == p->blower[i] ? p->bupper[i] : p->blower[i];
+    zqp_alloc_outcome(q, &outs[j]);
+    j++;
+  }
+  r.blower = (double *)R_alloc((size_t)m, sizeof(double));
+  r.bupper = (double *)R_alloc((size_t)m, sizeof(double));
+  r.sense = (int *)R_alloc((size_t)m, sizeof(int));
+  /* Nothing allocates while DAQP owns memory: zqp_run_leaves() frees it all
+   * before it returns, an incomplete workspace too (zuqp#38). */
+  if (zqp_run_leaves(q, o, flip, side, k, &r, outs) == ZQP_EXIT_NO_MEMORY)
+    zqp_alloc_error();
+  rs->flips = k;
+  memcpy(r.sense, q->sense, (size_t)m * sizeof(int));
+  for (j = 0; j < k; j++) {
+    zqp_outcome *on = &outs[j];
+    if (!(on->exitflag > 0)) continue;
+    zqp_flip_leaf(q, flip[j], side[j], &r);
+    snap(&r, on);
+    if (polish_and_check(&r, on, &kkt, 1) || !zqp_success(on->exitflag, 0))
+      continue;
+    if (!zqp_leaf_beats(p, best >= 0 ? outs[best].x : o->x, on->x)) continue;
+    best = j;
+  }
+  if (best < 0) return 0;
+  rs->better = 1;
+  memcpy(out->x, outs[best].x, (size_t)n * sizeof(double));
+  /* One binary: the leaf and its neighbour are every leaf. */
+  if (nb == 1) return 0;
+  zqp_flip_leaf(q, flip[best], side[best], &r);
+  return !(zqp_leaf_bound(p, &r, outs[best].lam, dec) <=
+           zqp_leaf_tol(p, outs[best].x));
+}
 
 /* D18 as amended (zuqp#35, #37): DAQP's branch and bound on the proximal
  * path branches on a problem it regularised with fixed weights, so its
@@ -140,7 +224,9 @@ typedef struct {
  * at ZQP_BNB_TOL; a leaf solved off the proximal path is not checked, as in
  * qp_solve(). When the re-solve passes, its point is the one reported.
  * Returns 1 when the incumbent is not certified: the re-solve failed, or it
- * beats the incumbent by more than ZQP_BNB_TOL of the objective's terms.
+ * beats the incumbent by more than ZQP_BNB_TOL of the objective's terms, or
+ * a leaf one binary away beats it and nothing certifies that one
+ * (neighbours()).
  * Every buffer is R's, allocated before DAQP's setup; nothing allocates
  * while DAQP owns memory. */
 static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
@@ -168,7 +254,9 @@ static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
   rs->gap = zqp_incumbent_gap(p, out->x, o.x);
   memcpy(out->x, o.x, (size_t)n * sizeof(double));
   rs->kept = 1;
-  return !(rs->gap <= ZQP_BNB_TOL);
+  if (!(rs->gap <= ZQP_BNB_TOL)) return 1;
+  /* zuqp#40: the leaf is right; whether it is the right leaf. */
+  return neighbours(p, &q, &o, out, rs);
 }
 
 static const char *field_names[] = {
@@ -176,7 +264,7 @@ static const char *field_names[] = {
     "active",     "regularised", "iterations", "nodes", "solve_time",
     "setup_time", "code"};
 #define ZQP_N_RESULT 12
-#define ZQP_N_RAW 12
+#define ZQP_N_RAW 15
 
 SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   const int n = p->n, m = p->m, code = out->exitflag;
@@ -189,7 +277,8 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   const int daqp_success = zqp_success(code, has_binary);
   int success, has_duals, inexact = 0, resolved = 0, flagged = 0;
   double kkt = NA_REAL;
-  zqp_resolve rs = {NA_INTEGER, NA_REAL, NA_REAL, 0};
+  zqp_resolve rs = {NA_INTEGER, NA_REAL, NA_REAL, 0,
+                    NA_REAL,    NA_INTEGER, NA_LOGICAL};
   SEXP res, names, x, duals, active, daqp = R_NilValue;
   int i, nprotect = 0;
 
@@ -200,7 +289,9 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     const char *daqp_names[] = {"x",          "lower",       "reduced",
                                 "n_prox",     "setup_flag",  "polished",
                                 "f_exp",      "kkt",         "resolve_code",
-                                "resolve_gap", "resolve_kkt", "resolve_kept"};
+                                "resolve_gap", "resolve_kkt", "resolve_kept",
+                                "resolve_bound", "resolve_flips",
+                                "resolve_better"};
     SEXP v, dn;
     daqp = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RAW));
     nprotect++;
@@ -250,6 +341,9 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     SET_VECTOR_ELT(daqp, 9, Rf_ScalarReal(rs.gap));
     SET_VECTOR_ELT(daqp, 10, Rf_ScalarReal(rs.kkt));
     SET_VECTOR_ELT(daqp, 11, Rf_ScalarLogical(rs.kept));
+    SET_VECTOR_ELT(daqp, 12, Rf_ScalarReal(rs.bound));
+    SET_VECTOR_ELT(daqp, 13, Rf_ScalarInteger(rs.flips));
+    SET_VECTOR_ELT(daqp, 14, Rf_ScalarLogical(rs.better));
   }
 
   res = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RESULT));

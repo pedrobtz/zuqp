@@ -1,11 +1,12 @@
 # The workload of .github/workflows/alloc-failure.yaml (roadmap Stage 7):
 # r-actions' alloc-failure.yml runs it once per allocation, failing a
 # different one each time. Every path of zuqp's .Call routines is taken
-# once: a one-shot QP, the quadprog front end, a branch and bound, a scaled
-# LP (D23), polish (D20), and a model through its updates, its solves and
-# its finalizer. Each result is checked against its answer worked out by
-# hand, so a failure that is swallowed and leaves a wrong result stops the
-# run as surely as one that raises.
+# once: a one-shot QP, the quadprog front end, a branch and bound, one whose
+# leaf one flip away can be better (zuqp#40), a scaled LP (D23), polish (D20),
+# and a model through its updates, its solves and its finalizer. Each
+# result is checked against its answer worked out by hand, so a failure
+# that is swallowed and leaves a wrong result stops the run as surely as
+# one that raises.
 #
 #   Rscript tools/alloc-exercise.R           the workload
 #   Rscript tools/alloc-exercise.R startup   everything before it, for the
@@ -59,6 +60,24 @@ steps <- list(
     stopifnot(identical(r$status, "optimal"), near(r$x, c(1, 0, 1)))
     stopifnot(near(r$value, -8))
   },
+  # Klee and Minty's cube for n = 3 with x1 binary, H = diag(0, 1, 0), the
+  # last row's side and x3's bound 1e7, costs times 1e-2 (zuqp#40): the
+  # incumbent's leaf is re-solved, and where DAQP's tree picks x1 = 1
+  # (macOS arm64) the leaf one flip away, x = (0, 0, 1e7), is better
+  # (helper-binary.R's km_leaf()).
+  flips = function() {
+    r <- qp_solve(
+      diag(c(0, 1, 0)),
+      -1e-2 * c(4, 2, 1),
+      A = rbind(c(1, 0, 0), c(4, 1, 0), c(8, 4, 1)),
+      bl = -Inf,
+      bu = c(5, 25, 1e7),
+      lower = 0,
+      upper = c(1, Inf, 1e7),
+      binary = 1L
+    )
+    stopifnot(identical(r$status, "optimal"), near(r$x, c(0, 0, 1e7), 1e-6))
+  },
   # max x1 + 2 x2 over x1 + x2 <= 1, 0 <= x <= 1, with costs of 1e-8: an LP
   # scaled by a power of two (D23). x = (0, 1).
   small_costs = function() {
@@ -100,14 +119,22 @@ steps <- list(
   }
 )
 
-if (identical(args, "startup")) quit(status = 0)
+if (identical(args, "startup")) {
+  quit(status = 0)
+}
 
 for (step in names(steps)) {
   tryCatch(
     steps[[step]](),
     error = function(e) {
-      cat("zuqp alloc-exercise failed in ", step, ": ", conditionMessage(e),
-          "\n", sep = "")
+      cat(
+        "zuqp alloc-exercise failed in ",
+        step,
+        ": ",
+        conditionMessage(e),
+        "\n",
+        sep = ""
+      )
       quit(status = 1)
     }
   )

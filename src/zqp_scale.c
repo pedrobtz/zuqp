@@ -356,6 +356,22 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
   q->settings.fval_bound = DAQP_INF;
 }
 
+void zqp_flip_leaf(const zqp_problem *q, int i, double side, zqp_problem *r) {
+  double *lo = r->blower, *up = r->bupper;
+  int *sense = r->sense;
+  *r = *q;
+  r->blower = lo;
+  r->bupper = up;
+  r->sense = sense;
+  memcpy(lo, q->blower, (size_t)q->m * sizeof(double));
+  memcpy(up, q->bupper, (size_t)q->m * sizeof(double));
+  lo[i] = up[i] = side;
+  /* The leaf's own eta and eps_prox (zuqp#42, zuqp#50): its bounds are
+   * not q's, and eps_prox reads their size. */
+  zqp_form_eta(r);
+  zqp_form_prox(r);
+}
+
 double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
                          const double *x_re) {
   const double tb = objective_terms(p, x_bnb), tr = objective_terms(p, x_re);
@@ -364,6 +380,48 @@ double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
   if (!isfinite(d) || !isfinite(t)) return NAN;
   /* Every term 0: both objectives are 0, and nothing is off. */
   return t > 0 ? d / t : 0;
+}
+
+double zqp_leaf_bound(const zqp_problem *p, const zqp_problem *q,
+                      const double *lam, double *dec) {
+  double sum = 0;
+  int i;
+  for (i = 0; i < p->m; i++) {
+    double step, d;
+    dec[i] = 0;
+    /* A binary whose sides are the same has no other leaf. */
+    if (!(p->sense[i] & DAQP_BINARY) || p->blower[i] == p->bupper[i])
+      continue;
+    /* q fixes binary i at one of p's sides: the step is to the other. */
+    step = q->blower[i] == p->blower[i] ? p->bupper[i] - p->blower[i]
+                                        : p->blower[i] - p->bupper[i];
+    /* lam is in the units of the problem DAQP solved, 2^f_exp times the
+     * caller's (D23, zuqp#47): exactly, as a power of two. */
+    d = lam[i] * step;
+    if (p->f_exp > 0) d = ldexp(d, -p->f_exp);
+    dec[i] = d;
+    if (d > 0) sum += d;
+  }
+  return sum;
+}
+
+/* The caller's abs_subopt and rel_subopt at the objective J. */
+static double user_subopt(const zqp_problem *p, double J) {
+  return p->user_abs_subopt + p->settings.rel_subopt * fabs(J);
+}
+
+double zqp_leaf_tol(const zqp_problem *p, const double *x) {
+  return ZQP_BNB_TOL * objective_terms(p, x) +
+         user_subopt(p, zqp_objective(p, x));
+}
+
+int zqp_leaf_beats(const zqp_problem *p, const double *x, const double *y) {
+  const double tx = objective_terms(p, x), ty = objective_terms(p, y);
+  const double jx = zqp_objective(p, x);
+  const double d = jx - zqp_objective(p, y);
+  /* NaN compares false: no better leaf. */
+  return isfinite(d) &&
+         d > ZQP_BNB_TOL * (tx > ty ? tx : ty) + user_subopt(p, jx);
 }
 
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,

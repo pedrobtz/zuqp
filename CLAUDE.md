@@ -53,8 +53,9 @@ Outside the stages, on 2026-12-28, #38 was fixed (DAQP's workspace
 checked after setup, `zuqp_alloc_error`), and #35 and #37 were fixed (D18 as
 amended): a branch and bound's incumbent on the proximal path is
 re-solved, and binaries with no curvature are regularised exactly. The
-re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
-A wrong binary choice is still open (#40). #42 gave a QP with small
+re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again),
+and the leaves one binary flip from it are solved when its multipliers
+do not certify them (#40, D18 amended a third time). #42 gave a QP with small
 costs an `eta_prox` relative to them (D23's third remedy, Tolerance),
 and #47 scaled `H` and `f` of a QP that DAQP would take as diagonal
 (D23's Diagonal). #50 and #52 send a boxed QP whose costs dwarf `H` to
@@ -134,10 +135,18 @@ To be written as stages land; see design §4. So far:
   (`zqp_fix_binaries()`), solves it with `zqp_run_once()` in buffers of
   its own, with D23's check at `ZQP_BNB_TOL` rather than `ZQP_KKT_TOL`
   (`zqp_kkt_passes()`, zuqp#40), and compares (`zqp_incumbent_gap()`,
-  `ZQP_BNB_TOL`).
+  `ZQP_BNB_TOL`). When it passes, `neighbours()` bounds every leaf by
+  its multipliers (`zqp_leaf_bound()` against `zqp_leaf_tol()`) and
+  solves the leaves one flip away that the bound leaves open with
+  `zqp_run_leaves()` (`zqp_run.c`: a QP's in one warm workspace, an
+  LP's one-shot), into outcomes allocated before, then snaps and checks
+  them after DAQP's memory is freed; a better one (`zqp_leaf_beats()`)
+  is the point reported (zuqp#40).
   `solve_raw()`'s attribute `"daqp"` has the re-solve's `resolve_code`
   (`NA` when it did not run), `resolve_gap`, `resolve_kkt` and
-  `resolve_kept`. `zqp.h` is the plain-C
+  `resolve_kept`, and the one-flip check's `resolve_bound` (the bound
+  over the tolerance, 1 or less certifies), `resolve_flips` (the leaves
+  solved) and `resolve_better`, each `NA` when the check did not run. `zqp.h` is the plain-C
   struct between them, `zqp_r.h` the declarations of the files that use
   R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
@@ -310,7 +319,9 @@ built from their KKT conditions; `helper-binary.R` the enumeration of the
 binaries, its leaves and random MIQPs, and for `test-binary-check.R`
 Klee–Minty with a binary (`km_binary()`, its leaves by hand in
 `km_leaf()`), indicators with no curvature (`indicator_miqp()`,
-`indicator_leaf()`) and `wrong_success()`. Problem lists are read with
+`indicator_leaf()`) and `wrong_success()`, and for
+`test-binary-flips.R` the sweep's case 238 (`flip_case_238()`, its
+optimum enumerated over certified leaves). Problem lists are read with
 `[["binary"]]`, never `$binary`, which would match `binary_rows`
 partially. `helper-maros-meszaros.R` reads the fixture (`mm_problems()`),
 compares a solve with its reference (`mm_diff()`) and detects gctorture

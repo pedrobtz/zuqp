@@ -53,11 +53,11 @@ none; named from \code{colnames(H)}, else \code{names(f)}.
 \code{"constrained_point"}, \code{"unsupported"}, or \code{"unknown"} for an exit flag
 this version of zuqp does not know. \code{"optimal_inexact"} is DAQP's, or
 zuqp's when DAQP's optimum fails its KKT check (see "Exactness") or
-the re-solve of a branch and bound's incumbent (see "Binary
+the checks of a branch and bound's incumbent (see "Binary
 constraints").
 \item \code{success}: \code{TRUE} for \code{"optimal"} and \code{"soft_optimal"}, and for
 \code{"optimal_inexact"} on a problem with binary constraints, where a
-singular \code{H} makes it routine, unless zuqp's re-solve gave that status;
+singular \code{H} makes it routine, unless zuqp's checks gave that status;
 \code{FALSE} otherwise, \code{"feasible"} included; never \code{NA}.
 \code{status == "optimal"} is the strict test.
 \item \code{duals}: DAQP's multipliers, bounds first then the rows of \code{A}:
@@ -176,9 +176,14 @@ at its side, as a continuous problem, and reports that point. When the
 leaf's optimum is better than the incumbent by more than \code{1e-8} of the
 objective's terms (\code{sum(abs(f * x)) + sum(abs(H * outer(x, x))) / 2}),
 or the leaf fails the check of "Exactness", the result is
-\code{"optimal_inexact"} without success, and \code{code} stays DAQP's. This
-checks the incumbent's leaf, not the choice of leaf: a wrong binary can
-still come back as a success.
+\code{"optimal_inexact"} without success, and \code{code} stays DAQP's.
+
+The leaf's multipliers then bound every other leaf. When they cannot
+rule out a better one, zuqp solves each leaf one binary away that they
+leave open, and a better one is the point reported: a success with one
+binary or when its own multipliers rule out every other leaf, and
+\code{"optimal_inexact"} without success otherwise. A better leaf two or more
+binaries away is not searched for.
 
 A binary variable whose row and column of \code{H} are zero is given the term
 \code{delta / 2 * (x - lower) * (x - upper)}, with \code{delta} the largest

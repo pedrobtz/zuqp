@@ -1,12 +1,15 @@
 /* zqp_run.c: one solve from setup to free, with no R in between.
  *
- * Every byte DAQP allocates is allocated and freed in zqp_run_once(). The
- * file includes none of R's headers, so nothing here can raise an R error
- * or be interrupted by one while DAQP owns memory (design section 12): R
- * allocates the result only after this returns. */
+ * Every byte DAQP allocates is allocated and freed in zqp_run_once(), or
+ * in zqp_run_leaves() for a branch and bound's neighbouring leaves
+ * (zuqp#40). The file includes none of R's headers, so nothing here can
+ * raise an R error or be interrupted by one while DAQP owns memory (design
+ * section 12): R allocates the result only after this returns. */
 #include <stdlib.h>
 #include <string.h>
 
+/* daqp_update_ldp(), for the leaves' shared workspace (zuqp#40). */
+#define ZQP_DAQP_UTILS
 #include "zqp.h"
 
 #if defined(R_R_H) || defined(R_INTERNALS_H_)
@@ -155,4 +158,116 @@ void zqp_run_once(zqp_problem *p, zqp_outcome *out) {
   work.settings = NULL;
   free_daqp_workspace(&work);
   free_daqp_ldp(&work);
+}
+
+/* A leaf DAQP did not solve: its flag, and no counts. */
+static void unsolved(zqp_outcome *out, int flag) {
+  out->exitflag = flag;
+  out->iterations = 0;
+  out->nodes = 0;
+  out->n_prox = 0;
+  out->reduced = 0;
+  out->solve_time = 0;
+}
+
+int zqp_run_leaves(const zqp_problem *q, const zqp_outcome *o,
+                   const int *flip, const double *side, int k,
+                   zqp_problem *r, zqp_outcome *outs) {
+  DAQPProblem qp;
+  DAQPWorkspace work;
+  DAQPResult res;
+  double eps = 0;
+  int i, j, flag, ready = 0;
+  const int m = q->m;
+
+  if (q->H == NULL) {
+    /* An LP's leaves, each in a workspace of its own, which was faster
+     * than one shared (the expert's timing, zuqp#40). */
+    memcpy(r->sense, q->sense, (size_t)m * sizeof(int));
+    for (j = 0; j < k; j++) {
+      zqp_flip_leaf(q, flip[j], side[j], r);
+      zqp_run_once(r, &outs[j]);
+      if (outs[j].setup_flag == ZQP_EXIT_NO_MEMORY) return ZQP_EXIT_NO_MEMORY;
+    }
+    return 1;
+  }
+
+  /* Zeroed before setup, as in zqp_run_once(). */
+  memset(&qp, 0, sizeof(qp));
+  memset(&work, 0, sizeof(work));
+  for (j = 0; j < k; j++) {
+    zqp_outcome *out = &outs[j];
+    zqp_flip_leaf(q, flip[j], side[j], r);
+    memset(&res, 0, sizeof(res));
+    res.x = out->x;
+    res.lam = out->lam;
+    out->setup_flag = 1;
+    out->setup_time = 0;
+    if (!ready) {
+      /* Warm from q's solution: the working set its leaf ended with, its
+       * equalities (the fixed binaries among them) as they are. */
+      for (i = 0; i < m; i++) {
+        r->sense[i] = q->sense[i];
+        if (!(q->sense[i] & DAQP_IMMUTABLE) && o->active[i])
+          r->sense[i] |= DAQP_ACTIVE | (o->lower[i] ? DAQP_LOWER : 0);
+      }
+      qp.n = r->n;
+      qp.m = r->m;
+      qp.ms = r->ms;
+      qp.H = r->H;
+      qp.f = r->f;
+      qp.A = r->A;
+      qp.bupper = r->bupper;
+      qp.blower = r->blower;
+      qp.sense = r->sense;
+      /* zuqp owns the settings (design section 12); r's are each leaf's,
+       * formed in place, at the same address. */
+      work.settings = &r->settings;
+      /* As a model: warm from the sense given, nothing eliminated, so that
+       * later updates of the sides keep the working set. */
+      flag = setup_daqp_main(&qp, &work, &res.setup_time, 0);
+      out->setup_flag = flag;
+      out->setup_time = res.setup_time;
+      if (flag < 0) {
+        /* setup_daqp_main() freed what it allocated; the next leaf sets
+         * up again. */
+        memset(&work, 0, sizeof(work));
+        unsolved(out, flag);
+        continue;
+      }
+      if (!zqp_daqp_allocated(&work, &qp)) {
+        work.settings = NULL;
+        free_daqp_workspace(&work);
+        free_daqp_ldp(&work);
+        out->setup_flag = ZQP_EXIT_NO_MEMORY;
+        unsolved(out, ZQP_EXIT_NO_MEMORY);
+        return ZQP_EXIT_NO_MEMORY;
+      }
+      /* As a model's qp.sense (D12): the working set carries over. */
+      qp.sense = work.sense;
+      eps = r->settings.eps_prox;
+      ready = 1;
+    } else {
+      int mask = DAQP_UPDATE_d;
+      /* A new eps_prox is a new factor (zuqp#50), and DAQP needs the sense
+       * with it. */
+      if (r->settings.eps_prox != eps)
+        mask |= DAQP_UPDATE_Rinv | DAQP_UPDATE_v | DAQP_UPDATE_sense;
+      eps = r->settings.eps_prox;
+      flag = daqp_update_ldp(mask, &work, &qp);
+      if (flag < 0) {
+        /* DAQP keeps the update pending and forms it with the next. */
+        unsolved(out, flag);
+        continue;
+      }
+    }
+    daqp_solve(&res, &work);
+    zqp_read_outcome(&work, &res, m, out);
+  }
+  if (ready) {
+    work.settings = NULL;
+    free_daqp_workspace(&work);
+    free_daqp_ldp(&work);
+  }
+  return 1;
 }

@@ -37,6 +37,13 @@
  *               for bit as its twin that it did not run on, with its
  *               allocations failed in turn.
  *
+ *   flips       the one-flip check (zuqp#40): zqp_leaf_bound(),
+ *               zqp_leaf_tol() and zqp_leaf_beats() by hand, at the edges
+ *               of ZQP_BNB_TOL; zqp_flip_leaf()'s leaf and its eps_prox
+ *               either side of ZQP_PROX_RATIO; zqp_run_leaves() against
+ *               zqp_run_once() of each leaf, a QP's with eps_prox changing
+ *               between them and an LP's, and its setups' v lost.
+ *
  *   alloc       zqp_daqp_allocated() (zuqp#38) on workspaces DAQP set up,
  *               each array it checks set to NULL in turn; the test hook
  *               zqp_daqp_drop_v() through zqp_run_once() and a model.
@@ -1906,6 +1913,300 @@ static int test_binary(void) {
   return failures - start;
 }
 
+/* --- flips ------------------------------------------------------------------ */
+
+/* zuqp#40's one-flip check, by hand: three variables, x0 and x1 binary on
+ * (0, up0) and (0, 1), x2 on [-5, 5], H = h I and f given, and a fourth
+ * binary x3 whose sides are both 2, so that it has no other leaf. */
+typedef struct {
+  double H[16], f[4], lo[4], up[4];
+  int sense[4];
+  zqp_problem p;
+} flips;
+
+static void flips_of(flips *fp, double h, const double f[3], double up0) {
+  const int sense[4] = {DAQP_BINARY, DAQP_BINARY, 0, DAQP_BINARY};
+  const double lo[4] = {0, 0, -5, 2};
+  int i;
+  memset(fp, 0, sizeof(*fp));
+  for (i = 0; i < 3; i++) fp->H[i * 4 + i] = h;
+  fp->H[15] = h;
+  memcpy(fp->f, f, 3 * sizeof(double));
+  memcpy(fp->lo, lo, sizeof(lo));
+  fp->up[0] = up0;
+  fp->up[1] = 1;
+  fp->up[2] = 5;
+  fp->up[3] = 2;
+  memcpy(fp->sense, sense, sizeof(sense));
+  problem_of(&fp->p, 4, 4, h > 0 ? fp->H : NULL, fp->f, NULL, fp->lo, fp->up,
+             fp->sense);
+  fp->p.has_binary = 1;
+  zqp_form_costs(&fp->p);
+}
+
+/* The leaf of fp at x, into q over the caller's arrays. */
+static void leaf_of(flips *fp, const double *x, zqp_problem *q, double *lo,
+                    double *up, int *sense) {
+  q->blower = lo;
+  q->bupper = up;
+  q->sense = sense;
+  q->H = NULL;
+  q->f = NULL;
+  zqp_fix_binaries(&fp->p, x, q);
+}
+
+static int test_flips(void) {
+  const char *g = "flips";
+  int start = failures;
+  char msg[200];
+
+  /* zqp_leaf_bound(): the leaf of (1, 0), multipliers (-1.3, 0.6, 0.25,
+   * 7). Binary 0 steps from 1 to 0 and binary 1 from 0 to 1: dec is 1.3
+   * and 0.6; x2 is not binary and x3 has no other side, so both are 0.
+   * With f_exp = 2, each is a quarter, exactly. */
+  {
+    flips fp;
+    const double f[3] = {0.3, 0.2, -1}, x[4] = {1, 0, 1, 2},
+                 lam[4] = {-1.3, 0.6, 0.25, 7};
+    double qlo[4], qup[4], dec[4], sum;
+    int qsense[4];
+    zqp_problem q;
+    flips_of(&fp, 1, f, 1);
+    leaf_of(&fp, x, &q, qlo, qup, qsense);
+    sum = zqp_leaf_bound(&fp.p, &q, lam, dec);
+    check(dec[0] == want(1.3) && dec[1] == 0.6 && dec[2] == 0 && dec[3] == 0 &&
+              sum == 1.3 + 0.6,
+          g, "the bound: lam_i step_i for each binary with two sides");
+    fp.p.f_exp = 2;
+    sum = zqp_leaf_bound(&fp.p, &q, lam, dec);
+    check(dec[0] == want(0.325) && dec[1] == 0.15 && sum == 0.325 + 0.15, g,
+          "the bound in the caller's units, past f_exp");
+    fp.p.f_exp = 0;
+    /* A multiplier of the other sign: no gain from that flip. */
+    {
+      const double lam2[4] = {1.3, -0.6, 0, 0};
+      sum = zqp_leaf_bound(&fp.p, &q, lam2, dec);
+      check(dec[0] == -1.3 && dec[1] == -0.6 && sum == want(0), g,
+            "a negative dec_i adds nothing to the bound");
+    }
+  }
+
+  /* zqp_leaf_tol(): at (0, 0, 1, 2) with H = I and f = (0.3, 0.2, -1, 0)
+   * the objective's terms are 1 + (1 + 4) / 2 = 3.5 and its value is 1.5;
+   * with abs_subopt 0.25 and rel_subopt 0.1, 3.5e-8 + 0.25 + 0.15. */
+  {
+    flips fp;
+    const double f[3] = {0.3, 0.2, -1}, x[4] = {0, 0, 1, 2};
+    flips_of(&fp, 1, f, 1);
+    check(zqp_leaf_tol(&fp.p, x) == want(ZQP_BNB_TOL * 3.5), g,
+          "the tolerance: ZQP_BNB_TOL of the terms");
+    fp.p.user_abs_subopt = 0.25;
+    fp.p.settings.rel_subopt = 0.1;
+    snprintf(msg, sizeof(msg), "the tolerance with the caller's subopt: %.17g",
+             zqp_leaf_tol(&fp.p, x));
+    check(fabs(zqp_leaf_tol(&fp.p, x) - want(ZQP_BNB_TOL * 3.5 + 0.4)) <=
+              1e-15,
+          g, msg);
+  }
+
+  /* zqp_leaf_beats(): an LP with f = (1, 0, 0, 0), x = (1, 0, 0, 2) at 1,
+   * its terms 1; y lower by d beats it past ZQP_BNB_TOL, 1e-8, and not
+   * before; neither beats itself, and a NaN never beats. */
+  {
+    flips fp;
+    const double f[3] = {1, 0, 0}, x[4] = {1, 0, 0, 2};
+    double y[4] = {1, 0, 0, 2};
+    flips_of(&fp, 0, f, 1);
+    check(zqp_leaf_beats(&fp.p, x, y) == 0, g, "a leaf does not beat itself");
+    y[0] = 1 - ZQP_BNB_TOL * (1 + want(1e-6));
+    check(zqp_leaf_beats(&fp.p, x, y) == 1, g, "lower past ZQP_BNB_TOL: beats");
+    y[0] = 1 - ZQP_BNB_TOL * (1 - want(1e-6));
+    check(zqp_leaf_beats(&fp.p, x, y) == 0, g, "lower within it: does not");
+    check(zqp_leaf_beats(&fp.p, y, x) == 0, g, "higher: does not");
+    y[0] = NAN;
+    check(zqp_leaf_beats(&fp.p, x, y) == 0 && zqp_leaf_beats(&fp.p, y, x) == 0,
+          g, "a NaN never beats, nor is beaten");
+  }
+
+  /* zqp_flip_leaf(): H = 1e-9 I, f = (0.1, 0.1, -0.1), x0 on (0, 1e3).
+   * The leaf of (0, 0) has bounds of 5 at most, so kappa is 0.1 / 5e-9 =
+   * 2e7 and eps_prox is forced; x0 flipped to 1e3, kappa is 1e5 and it is
+   * the caller's again; flipped back, forced. r keeps its arrays and its
+   * sense's contents, and every other field is the leaf's. */
+  {
+    flips fp;
+    const double f[3] = {0.1, 0.1, -0.1}, x[4] = {0, 0, 5, 2};
+    double qlo[4], qup[4], rlo[4], rup[4];
+    int qsense[4], rsense[4] = {42, 42, 42, 42};
+    zqp_problem q, r, back;
+    flips_of(&fp, 1e-9, f, 1e3);
+    leaf_of(&fp, x, &q, qlo, qup, qsense);
+    check(q.settings.eps_prox == want(1e-6), g, "the leaf of (0, 0): forced");
+    r.blower = rlo;
+    r.bupper = rup;
+    r.sense = rsense;
+    zqp_flip_leaf(&q, 0, 1e3, &r);
+    check(r.blower == rlo && r.bupper == rup && r.sense == rsense &&
+              rsense[0] == 42 && rsense[3] == 42 && r.H == q.H && r.f == q.f &&
+              r.n == 4 && r.m == 4,
+          g, "r keeps its arrays and its sense; the rest is the leaf's");
+    check(rlo[0] == 1e3 && rup[0] == 1e3 && rlo[1] == 0 && rup[1] == 0 &&
+              rlo[2] == -5 && rup[2] == 5 && rlo[3] == 2 && qlo[0] == 0,
+          g, "x0 at its other side, the rest as the leaf's, the leaf as it was");
+    check(r.settings.eps_prox == want(-1e-6), g,
+          "flipped to 1e3: the caller's eps_prox");
+    back.sense = rsense;
+    {
+      double blo[4], bup[4];
+      back.blower = blo;
+      back.bupper = bup;
+      zqp_flip_leaf(&r, 0, 0, &back);
+      check(back.settings.eps_prox == want(1e-6), g, "flipped back: forced");
+    }
+  }
+
+  /* And its eta (zuqp#42): H = I, f = (1e-9, 1e-9, -1e-9), x0 on (0, 1e3).
+   * The leaf of (0, 0) has bounds of 5 at most, under max|f|, so eta is
+   * DAQP's automatic one times 1e-9; flipped to 1e3, the floor 1e-10 * 1 *
+   * 1e3 is the larger. */
+  {
+    flips fp;
+    const double f[3] = {1e-9, 1e-9, -1e-9}, x[4] = {0, 0, 5, 2};
+    double qlo[4], qup[4], rlo[4], rup[4];
+    int qsense[4], rsense[4];
+    zqp_problem q, r;
+    flips_of(&fp, 1, f, 1e3);
+    leaf_of(&fp, x, &q, qlo, qup, qsense);
+    r.blower = rlo;
+    r.bupper = rup;
+    r.sense = rsense;
+    zqp_flip_leaf(&q, 0, 1e3, &r);
+    check(q.settings.eta_prox == DAQP_AUTO_ETA_CAP * 1e-9 &&
+              r.settings.eta_prox ==
+                  want(DAQP_AUTO_ETA_CAP * (ZQP_ETA_FLOOR * 1 * 1e3)),
+          g, "flipped to 1e3: eta from the leaf's own bounds");
+  }
+
+  /* zqp_run_leaves() against zqp_run_once() of each leaf: the QP above from
+   * its leaf (0, 0), whose x2 is 5, x0 flipped to 1e3 (the caller's
+   * eps_prox, n_prox 0) and then x1 to 1 (forced, so H is factored again,
+   * n_prox > 0); and an LP, max 5 x0 + 4 x1 + 3 x2 over binaries and 2 x0
+   * + 3 x1 + x2 <= 4 from its leaf (1, 0, 1), each binary flipped: (0, 0,
+   * 1), (1, 1, 1), infeasible, and (1, 0, 0). */
+  {
+    flips fp;
+    const double f[3] = {0.1, 0.1, -0.1}, x[4] = {0, 0, 5, 2};
+    const double xw[2][4] = {{1e3, 0, 5, 2}, {0, 1, 5, 2}};
+    const int flip[2] = {0, 1};
+    const double side[2] = {1e3, 1};
+    double qlo[4], qup[4], rlo[4], rup[4];
+    int qsense[4], rsense[4], j;
+    zqp_problem q, r, c;
+    zqp_outcome o, outs[2], cold;
+    flips_of(&fp, 1e-9, f, 1e3);
+    leaf_of(&fp, x, &q, qlo, qup, qsense);
+    outcome_alloc(&o, 4, 4);
+    zqp_run_once(&q, &o);
+    check(o.exitflag == DAQP_EXIT_OPTIMAL && fabs(o.x[2] - 5) <= 1e-9, g,
+          "the QP's leaf (0, 0): x2 = 5");
+    for (j = 0; j < 2; j++) outcome_alloc(&outs[j], 4, 4);
+    r.blower = rlo;
+    r.bupper = rup;
+    r.sense = rsense;
+    check(zqp_run_leaves(&q, &o, flip, side, 2, &r, outs) == 1, g,
+          "the QP's two leaves solved");
+    for (j = 0; j < 2; j++) {
+      double clo[4], cup[4];
+      int csense[4];
+      c.blower = clo;
+      c.bupper = cup;
+      c.sense = csense;
+      memcpy(csense, q.sense, sizeof(csense));
+      zqp_flip_leaf(&q, flip[j], side[j], &c);
+      outcome_alloc(&cold, 4, 4);
+      zqp_run_once(&c, &cold);
+      snprintf(msg, sizeof(msg),
+               "QP leaf %d: flag %d, n_prox %d (cold %d), x0 %.17g, x2 %.17g",
+               j, outs[j].exitflag, outs[j].n_prox, cold.n_prox, outs[j].x[0],
+               outs[j].x[2]);
+      check(outs[j].exitflag == DAQP_EXIT_OPTIMAL &&
+                outs[j].n_prox == cold.n_prox &&
+                (j == 0 ? cold.n_prox == 0 : cold.n_prox > 0) &&
+                max_abs_diff(outs[j].x, xw[j], 4) <= want(1e-9 * 1e3) &&
+                max_abs_diff(outs[j].x, cold.x, 4) <= 1e-9 * 1e3,
+            g, msg);
+      outcome_free(&cold);
+    }
+    /* k = 0: nothing solved, nothing written. */
+    outs[0].exitflag = 99;
+    check(zqp_run_leaves(&q, &o, flip, side, 0, &r, outs) == 1 &&
+              outs[0].exitflag == 99,
+          g, "no leaf: nothing solved");
+    /* zuqp#38: the first setup's v lost, then nothing armed. */
+    zqp_daqp_drop_v(1);
+    check(zqp_run_leaves(&q, &o, flip, side, 2, &r, outs) ==
+                  ZQP_EXIT_NO_MEMORY &&
+              outs[0].setup_flag == ZQP_EXIT_NO_MEMORY &&
+              outs[0].exitflag == ZQP_EXIT_NO_MEMORY,
+          g, "the shared setup incomplete: ZQP_EXIT_NO_MEMORY");
+    zqp_daqp_drop_v(0);
+    outcome_free(&o);
+    for (j = 0; j < 2; j++) outcome_free(&outs[j]);
+  }
+  {
+    double fl[3] = {-5, -4, -3}, A[3] = {2, 3, 1},
+           lo[4] = {0, 0, 0, -DAQP_INF}, up[4] = {1, 1, 1, 4}, qlo[4], qup[4],
+           rlo[4], rup[4];
+    int sense[4] = {DAQP_BINARY, DAQP_BINARY, DAQP_BINARY, 0}, qsense[4],
+        rsense[4], j;
+    const double x[3] = {1, 0, 1}, side[3] = {0, 1, 0};
+    const double xw[3][3] = {{0, 0, 1}, {1, 1, 1}, {1, 0, 0}};
+    const int flip[3] = {0, 1, 2},
+              flag_want[3] = {DAQP_EXIT_OPTIMAL, DAQP_EXIT_INFEASIBLE,
+                              DAQP_EXIT_OPTIMAL};
+    zqp_problem p, q, r;
+    zqp_outcome o, outs[3];
+    problem_of(&p, 3, 4, NULL, fl, A, lo, up, sense);
+    p.has_binary = 1;
+    zqp_form_costs(&p);
+    q.blower = qlo;
+    q.bupper = qup;
+    q.sense = qsense;
+    q.H = NULL;
+    q.f = NULL;
+    zqp_fix_binaries(&p, x, &q);
+    outcome_alloc(&o, 3, 4);
+    zqp_run_once(&q, &o);
+    for (j = 0; j < 3; j++) outcome_alloc(&outs[j], 3, 4);
+    r.blower = rlo;
+    r.bupper = rup;
+    r.sense = rsense;
+    check(zqp_run_leaves(&q, &o, flip, side, 3, &r, outs) == 1, g,
+          "the LP's three leaves solved");
+    for (j = 0; j < 3; j++) {
+      snprintf(msg, sizeof(msg), "LP leaf %d: flag %d", j, outs[j].exitflag);
+      check(outs[j].exitflag == flag_want[j] &&
+                (flag_want[j] < 0 ||
+                 max_abs_diff(outs[j].x, xw[j], 3) <= want(1e-9)),
+            g, msg);
+    }
+    zqp_daqp_drop_v(2);
+    check(zqp_run_leaves(&q, &o, flip, side, 3, &r, outs) ==
+                  ZQP_EXIT_NO_MEMORY &&
+              outs[1].setup_flag == ZQP_EXIT_NO_MEMORY &&
+              outs[0].exitflag == want(DAQP_EXIT_OPTIMAL),
+          g, "the LP's second setup incomplete: ZQP_EXIT_NO_MEMORY");
+    zqp_daqp_drop_v(0);
+    outcome_free(&o);
+    for (j = 0; j < 3; j++) outcome_free(&outs[j]);
+  }
+
+  printf("%s %s: the leaf's bound, tolerance and comparison by hand; a flip's"
+         " leaf and its eps_prox; the leaves solved, warm as cold\n",
+         verdict(start), g);
+  return failures - start;
+}
+
 /* --- alloc ------------------------------------------------------------------ */
 
 /* zqp_daqp_allocated() (zuqp#38) on workspaces DAQP set up: complete, then
@@ -2098,6 +2399,7 @@ int main(int argc, char **argv) {
   groups++, groups_failed += test_polish() > 0;
   groups++, groups_failed += test_model() > 0;
   groups++, groups_failed += test_binary() > 0;
+  groups++, groups_failed += test_flips() > 0;
   groups++, groups_failed += test_alloc() > 0;
   if (perturb) {
     printf("%s canary: %d of %d groups saw their oracle move\n",
