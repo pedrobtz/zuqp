@@ -100,6 +100,13 @@
   quadprog, osqp and qpOASES are in the design; small one-shot solves are
   slower than `solve.QP()`, by the R wrapper's overhead (#33).
 
+* `qp_settings()` with no argument returns its defaults checked once, when
+  zuqp is built, and `qp_solve()`, `qp_model()` and `qp_solve_quadprog()`
+  take them without checking them again (#33). Settings changed after
+  `qp_settings()` are still checked and converted on every call. At
+  `n = 10` a `qp_solve()` with the default settings takes 51 µs instead
+  of 113 µs.
+
 * Invalid input is an error of class `zuqp_invalid_argument`, and a setup
   DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables

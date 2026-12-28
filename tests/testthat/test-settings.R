@@ -269,3 +269,47 @@ test_that("qp_solve() checks settings again after they are changed", {
   expect_identical(res$status, "iteration_limit")
   expect_identical(res$iterations, 2L)
 })
+
+test_that("qp_settings() with no argument is the list its defaults build", {
+  # The defaults passed by value go through every check; with no argument,
+  # qp_settings() returns the list checked once, when zuqp is built
+  # (zuqp#33).
+  defaults <- lapply(formals(qp_settings), eval, envir = baseenv())
+  expect_length(defaults, 20)
+  expect_identical(qp_settings(), do.call(qp_settings, defaults))
+  expect_identical(qp_settings(), qp_settings(polish = FALSE))
+  # A wrapper that passes no argument through `...` gets it too.
+  wrapper <- function(...) qp_settings(...)
+  expect_identical(wrapper(), do.call(qp_settings, defaults))
+})
+
+test_that("the default settings are not checked again", {
+  local_mocked_bindings(
+    zqp_check_settings = function(...) stop("checked again")
+  )
+  p <- list(H = diag(2), f = c(1, -1), A = matrix(1, 1, 2), bl = 0, bu = 1)
+  expect_identical(qp_solve(p$H, p$f)$status, "optimal")
+  expect_identical(
+    qp_solve(p$H, p$f, p$A, p$bl, p$bu, settings = qp_settings())$status,
+    "optimal"
+  )
+  expect_identical(
+    qp_solve_quadprog(p$H, -p$f, t(p$A), 0)$value,
+    -1
+  )
+  model <- qp_model(p$H, p$f, p$A, p$bl, p$bu)
+  expect_identical(qp_solve_model(model)$status, "optimal")
+})
+
+test_that("settings equal to the defaults once converted are the defaults", {
+  # Not identical() to the defaults, so checked and converted again.
+  s <- qp_settings()
+  s$iter_limit <- 10000
+  expect_identical(zqp_settings_arg(s, NULL), qp_settings())
+  s <- qp_settings()
+  s$presolve <- TRUE
+  expect_identical(zqp_settings_arg(s, NULL), qp_settings())
+  # An equal copy made elsewhere is identical() and needs no conversion.
+  copy <- unserialize(serialize(qp_settings(), NULL))
+  expect_identical(zqp_settings_arg(copy, NULL), qp_settings())
+})

@@ -216,8 +216,13 @@ zqp_call_solve <- function(problem, settings, raw = FALSE) {
 }
 
 # Settings as qp_solve() takes them: a zuqp_settings list, checked again, so
-# a field changed after qp_settings() is refused or converted as there.
+# a field changed after qp_settings() is refused or converted as there. The
+# defaults need no check again (zuqp#33): identical() compares pointers
+# first, so qp_settings() itself costs nothing here.
 zqp_settings_arg <- function(settings, call) {
+  if (identical(settings, zqp_settings_cache)) {
+    return(zqp_settings_cache)
+  }
   if (
     !inherits(settings, "zuqp_settings") ||
       !is.list(settings) ||
