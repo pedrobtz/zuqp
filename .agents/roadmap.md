@@ -811,6 +811,13 @@ of [v0.1.0](https://github.com/pedrobtz/zuqp/issues/4).
   and the evidence. A wrong binary choice is not caught (#40), and the
   maintainer decides it, as for #38, by Stage 10 at the latest.
 
+- **Small solves (#33).** 2026-12-28, in two pull requests after Stage
+  7: the default settings checked once, when zuqp is built, then a fast
+  path for `zqp_prepare()` with its value checks in C.
+  `test-settings.R` and `test-prepare.R` carry the tests. Design §15's
+  targets are amended (zuqp's overhead, R and C, below 20 µs at
+  `n = 10`; faster than `solve.QP()` from `n = 20`) and met.
+
 ## After 0.1.0
 
 - [§2](design.md#2-scope), "Later, when asked": hierarchical QPs and

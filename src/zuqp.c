@@ -11,6 +11,7 @@
  * zuqp:::zqp_test_*(); they solve nothing. */
 static const R_CallMethodDef call_methods[] = {
   {"zqp_solve", (DL_FUNC)&zqp_solve_call, 10},
+  {"zqp_fast_values", (DL_FUNC)&zqp_fast_values_call, 7},
   {"zqp_default_settings", (DL_FUNC)&zqp_default_settings_call, 0},
   {"zqp_settings_roundtrip", (DL_FUNC)&zqp_settings_roundtrip_call, 1},
   {"zqp_test_pack", (DL_FUNC)&zqp_test_pack_call, 9},

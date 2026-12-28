@@ -282,7 +282,152 @@ zqp_labels <- c(
 # Every argument of qp_solve() but the settings, checked (design sections
 # 6, 8 and 10, D22) and in the form src/zqp_pack.c reads: double vectors and
 # matrices, bounds at full length, a symmetric H, and A NULL without rows.
+# Without binaries the fast path is tried first (zuqp#33, design section
+# 15); what it declines, the checked path checks, converts or refuses.
 zqp_prepare <- function(
+  H,
+  f,
+  A,
+  bl,
+  bu,
+  lower,
+  upper,
+  call = NULL,
+  labels = zqp_labels,
+  binary = NULL,
+  binary_rows = NULL
+) {
+  if (is.null(binary) && is.null(binary_rows)) {
+    fast <- zqp_prepare_fast(H, f, A, bl, bu, lower, upper)
+    if (!is.null(fast)) {
+      return(fast)
+    }
+  }
+  zqp_prepare_checked(
+    H,
+    f,
+    A,
+    bl,
+    bu,
+    lower,
+    upper,
+    call,
+    labels,
+    binary,
+    binary_rows
+  )
+}
+
+# zqp_prepare()'s common case, without binaries (zuqp#33): double matrices
+# and vectors with no class, of the right shapes, whose values
+# zqp_prepare_checked() would accept and leave as they are. It returns the
+# list zqp_prepare_checked() would return, or NULL for anything else, valid
+# or not. It never signals a condition, so the checked path stays the only
+# source of errors, warnings and conversions. test-prepare.R compares the
+# two paths.
+zqp_prepare_fast <- function(H, f, A, bl, bu, lower, upper) {
+  if (!is.null(f) && (!is.double(f) || is.object(f) || !is.null(dim(f)))) {
+    return(NULL)
+  }
+  nm <- NULL
+  if (is.null(H)) {
+    if (is.null(f)) {
+      return(NULL)
+    }
+    n <- length(f)
+  } else {
+    if (!is.double(H) || !is.matrix(H) || is.object(H)) {
+      return(NULL)
+    }
+    d <- dim(H)
+    n <- d[[1L]]
+    if (d[[2L]] != n) {
+      return(NULL)
+    }
+    nm <- dimnames(H)[[2L]]
+    H <- unname(H)
+  }
+  # The checked path warns above zqp_large_n.
+  if (n < 1L || n > zqp_large_n) {
+    return(NULL)
+  }
+  if (!is.null(f)) {
+    if (length(f) != n) {
+      return(NULL)
+    }
+    if (is.null(nm)) {
+      nm <- names(f)
+    }
+    f <- as.double(f)
+  }
+  r <- 0L
+  if (!is.null(A)) {
+    if (!is.double(A) || !is.matrix(A) || is.object(A)) {
+      return(NULL)
+    }
+    d <- dim(A)
+    r <- d[[1L]]
+    if (
+      d[[2L]] != n ||
+        as.double(n) * r > .Machine$integer.max ||
+        n + as.double(r) > .Machine$integer.max
+    ) {
+      return(NULL)
+    }
+    if (r > 0L) {
+      dimnames(A) <- NULL
+    } else {
+      A <- NULL
+    }
+  }
+  lower <- zqp_side_fast(lower, n, -Inf)
+  upper <- zqp_side_fast(upper, n, Inf)
+  bl <- zqp_side_fast(bl, r, -Inf)
+  bu <- zqp_side_fast(bu, r, Inf)
+  if (is.null(lower) || is.null(upper) || is.null(bl) || is.null(bu)) {
+    return(NULL)
+  }
+  # Finite H, f and A, H symmetric to the bit, and the sides within DAQP's
+  # range and ordered, in C (src/zqp_pack.c).
+  if (!.Call(zqp_fast_values, H, f, A, lower, upper, bl, bu)) {
+    return(NULL)
+  }
+  list(
+    H = H,
+    f = f,
+    A = A,
+    bl = bl,
+    bu = bu,
+    lower = lower,
+    upper = upper,
+    names = nm,
+    binary = NULL
+  )
+}
+
+# One side for zqp_prepare_fast(): NULL as unbounded, or a double vector
+# with no class and no dim, of length `len` or of length 1 recycled; NULL
+# for anything else.
+zqp_side_fast <- function(v, len, unbounded) {
+  if (is.null(v)) {
+    return(rep(unbounded, len))
+  }
+  if (!is.double(v) || is.object(v) || !is.null(dim(v))) {
+    return(NULL)
+  }
+  k <- length(v)
+  if (k == len) {
+    return(as.double(v))
+  }
+  if (k == 1L && len > 0L) {
+    return(rep(as.double(v), len))
+  }
+  NULL
+}
+
+# zqp_prepare() with every check: the only source of its errors, warnings
+# and conversions.
+zqp_prepare_checked <- function(
   H,
   f,
   A,

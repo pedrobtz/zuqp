@@ -122,8 +122,15 @@ To be written as stages land; see design §4. So far:
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
   it, under the names its caller's arguments have (`labels`), the
   binaries among them (`zqp_binaries()`: the `{0, 1}` default, finite
-  sides, the count); `R/settings.R` the 19 settings and zuqp's `polish`,
-  which C reads beside the problem rather than into `DAQPSettings`;
+  sides, the count). Without binaries it tries `zqp_prepare_fast()`
+  first (#33): plain double inputs that need no conversion, their values
+  checked by `zqp_fast_values` in `zqp_pack.c`. It returns the list or
+  `NULL` and never signals; `zqp_prepare_checked()` is the only source of
+  errors, warnings and conversions. `R/settings.R` holds the 19 settings
+  and zuqp's `polish`, which C reads beside the problem rather than into
+  `DAQPSettings`; `qp_settings()` with no argument returns
+  `zqp_settings_cache`, checked when zuqp is built, which
+  `zqp_settings_arg()` takes without checking again;
   `R/conditions.R` holds the classed
   conditions, and `R/result.R` the `format()` and `print()` methods.
 - `src/Makevars` and `Makevars.win` (alike but for a comment) set
@@ -264,6 +271,9 @@ compares a solve with its reference (`mm_diff()`) and detects gctorture
 (`under_gctorture()`, which reads `gctorture2()`'s step without changing
 it). Under gctorture, `test-maros-meszaros.R` solves only the seven
 problems of `mm_floor`; the full set cost 2.6 s more at step 500 locally.
+`helper-prepare.R` holds `test-prepare.R`'s oracle: the fast path of
+`zqp_prepare()` against its checked path on every kind of input
+(`prepare_verdict()`, `prepare_cases()`).
 `test-edge.R` holds design §14's edge cases, each against an analytic
 answer or `solve.QP()`. `helper-small-costs.R` holds the LPs with known
 optima at small scale (Klee and Minty's cubes, Chvátal's example, Wyndor
