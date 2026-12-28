@@ -596,3 +596,142 @@ test_that("small_cost_diff() is empty for the optimum and names each difference"
   expect_match(small_cost_diff(case, off_value, s), "^value", all = FALSE)
   expect_identical(small_cost_diff(case, failed, s), "status optimal_inexact")
 })
+
+test_that("km_leaf() is each leaf's optimum, by its KKT conditions worked out by hand", {
+  # The leaf x = (x1, 0, b3 - 8 x1) with x1 fixed: row 3's dual s pays for
+  # x3's cost -s; x2's bound takes 4 s - 2 s, at its lower side; x1's fixed
+  # bound the rest, -4 s - H11 x1. Stationarity to rounding, the signs at
+  # their sides, every constraint met: optimal for the convex leaf, at any
+  # scale, with no solver involved. The LP's leaves agree with
+  # lp_vertex_optimum() as well.
+  Hs <- list(diag(c(0, 1, 0)), diag(c(1, 0, 0)), NULL)
+  bad <- character()
+  for (h in seq_along(Hs)) {
+    for (s in c(1, 1e-6)) {
+      for (b3 in c(125, 1e7)) {
+        for (x1 in 0:1) {
+          leaf <- km_binary(Hs[[h]], s = s, b3 = b3, box = TRUE)
+          leaf$lower <- c(x1, 0, 0)
+          leaf$upper[1] <- x1
+          sol <- km_leaf(leaf)
+          h11 <- if (is.null(leaf$H)) 0 else leaf$H[1, 1]
+          duals <- c(-4 * s - h11 * x1, -2 * s, 0, 0, 0, s)
+          hx <- if (is.null(leaf$H)) 0 else as.vector(leaf$H %*% sol$x)
+          g <- hx +
+            leaf$f +
+            duals[1:3] +
+            as.vector(crossprod(leaf$A, duals[4:6]))
+          rows <- as.vector(leaf$A %*% sol$x)
+          what <- sprintf("H %d, s %g, b3 %g, x1 %d", h, s, b3, x1)
+          terms <- c(hx, leaf$f, duals, crossprod(leaf$A, duals[4:6]))
+          if (max(abs(g)) > 1e-14 * max(abs(terms))) {
+            bad <- c(bad, paste(what, "stationarity"))
+          }
+          if (
+            any(sol$x < leaf$lower) ||
+              any(sol$x > leaf$upper) ||
+              any(rows > leaf$bu)
+          ) {
+            bad <- c(bad, paste(what, "infeasible"))
+          }
+          if (rows[3] != leaf$bu[3] || sol$x[2] != 0) {
+            bad <- c(bad, paste(what, "a dual's side is not active"))
+          }
+          v <- sum(leaf$f * sol$x) + h11 * x1^2 / 2
+          if (!identical(sol$value, v)) {
+            bad <- c(bad, paste(what, "value"))
+          }
+          if (is.null(leaf$H) && s == 1) {
+            ora <- lp_vertex_optimum(leaf)
+            if (max(abs(ora$x - sol$x)) > 1e-9 * b3) {
+              bad <- c(bad, paste(what, "not lp_vertex_optimum()'s"))
+            }
+          }
+        }
+      }
+    }
+  }
+  expect_identical(bad, character())
+})
+
+test_that("indicator_miqp() zeroes its binaries' curvature and scales only f", {
+  one <- withr::with_seed(3, indicator_miqp(n = 6, nb = 2, r = 2))
+  small <- withr::with_seed(3, indicator_miqp(n = 6, nb = 2, r = 2, s = 1e-4))
+  expect_identical(
+    list(
+      rows = one$H[1:2, ],
+      cols = one$H[, 1:2],
+      block_pd = min(eigen(one$H[3:6, 3:6], only.values = TRUE)$values) > 0,
+      f = small$f,
+      H = small$H,
+      sides = small[c("lower", "upper", "bl", "bu")],
+      binary = one$binary
+    ),
+    list(
+      rows = matrix(0, 2, 6),
+      cols = matrix(0, 6, 2),
+      block_pd = TRUE,
+      f = one$f * 1e-4,
+      H = one$H,
+      sides = one[c("lower", "upper", "bl", "bu")],
+      binary = 1:2
+    )
+  )
+})
+
+test_that("indicator_leaf() is the leaf's optimum, valued with the caller's H", {
+  # min 1/2 (2 x2^2) + x1 - 2 x2 with x1 fixed at 1 and x2 in [-5, 5]:
+  # x2 = 1, value 1 + 1 - 2 = 0. H has no curvature for x1, which quadprog
+  # cannot take: the fixed variable's +1 is not in the value. A leaf with no
+  # feasible point is NULL.
+  leaf <- qp_problem(diag(c(0, 2)), c(1, -2), lower = c(1, -5), upper = c(1, 5))
+  sol <- indicator_leaf(leaf)
+  none <- qp_problem(
+    diag(c(0, 2)),
+    c(1, -2),
+    A = matrix(c(1, 0), 1),
+    bl = 2,
+    bu = Inf,
+    lower = c(1, -5),
+    upper = c(1, 5)
+  )
+  expect_identical(
+    list(
+      x = round(sol$x, 12),
+      value = round(sol$value, 12),
+      none = indicator_leaf(none)
+    ),
+    list(x = c(1, 1), value = 0, none = NULL)
+  )
+})
+
+test_that("wrong_success() is empty for a right success and names each difference", {
+  # min 1/2 |x|^2 - 0.3 x1 - 0.8 x2 over x1 in {0, 1}, x2 in [0, 1]: (0,
+  # 0.8), -0.32. Off in value by 1e-6 relative, on the other side of the
+  # binary, or a bound violated by 1e-6: each named. No success claims
+  # nothing; a success with no feasible assignment is named.
+  p <- qp_problem(diag(2), c(-0.3, -0.8), lower = 0, upper = 1)
+  p$binary <- 1L
+  ora <- enumerate_binaries(p, 1L, leaf = quadprog_leaf)
+  good <- list(x = c(0, 0.8), value = -0.32, success = TRUE)
+  w <- function(...) wrong_success(utils::modifyList(good, list(...)), ora, p)
+  got <- list(
+    right = w(),
+    value = length(w(value = -0.32 * (1 + 1e-6))) > 0,
+    binary = length(w(x = c(1, 0.8), value = -0.32)) > 0,
+    infeasible = any(grepl("infeasibility", w(x = c(0, 1 + 1e-6)))),
+    no_success = w(x = c(0.5, 7), value = 99, success = FALSE),
+    none = wrong_success(good, NULL, p)
+  )
+  expect_identical(
+    got,
+    list(
+      right = character(),
+      value = TRUE,
+      binary = TRUE,
+      infeasible = TRUE,
+      no_success = character(),
+      none = "a success where no assignment is feasible"
+    )
+  )
+})

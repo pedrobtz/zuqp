@@ -29,24 +29,70 @@ typedef struct {
   int polish;     /* zuqp's own setting (D20), not DAQP's */
   int f_exp;      /* f holds the caller's costs times 2^f_exp, what DAQP is
                      given: an LP whose costs are all below 1 in size,
-                     scaled by zqp_scale_costs() (D23, zuqp#31); 0 for any
+                     scaled by zqp_form_costs() (D23, zuqp#31); 0 for any
                      other problem */
   double user_fval_bound, user_abs_subopt; /* the caller's fval_bound and
-                     abs_subopt; `settings` holds them times 2^f_exp */
+                     abs_subopt; `settings` holds them times 2^f_exp, or
+                     fval_bound less reg_const */
+  double *reg;    /* n, or NULL: exact regularisation of a QP's binary bounds
+                     (zuqp#35), allocated with f_user when H is given and a
+                     bound is binary. reg[i] is what was added to H's
+                     diagonal for binary i, whose row of the caller's H is
+                     zero, and 0 for every other variable */
+  double *f_user; /* n, with reg: the caller's costs, from which f is formed
+                     (zqp_form_costs()) */
+  double reg_const; /* the sum of reg[i] l_i u_i / 2 over the binaries: DAQP's
+                     objective is the caller's less it, on their sides */
   DAQPSettings settings;
 } zqp_problem;
 
-/* D23 (design section 8, zuqp#31): DAQP stops its proximal iterations on an
+/* The costs DAQP is given, from the caller's (D23 and zuqp#35). For a QP
+ * with exact regularisation (p->reg), f[i] is f_user[i] - reg[i] (l_i + u_i)
+ * / 2, so that DAQP minimises the caller's objective plus reg[i]/2 (x_i -
+ * l_i)(x_i - u_i), which is 0 at both sides; reg_const is the constant that
+ * term leaves, and fval_bound is the caller's less it. Otherwise this is
+ * D23 (design section 8, zuqp#31): DAQP stops its proximal iterations on an
  * absolute test, so an LP whose costs are small comes back "optimal" at a
- * point that is not. zqp_scale_costs() reads the caller's costs in p->f and,
- * when H is NULL and 0 < max|f| < 1, multiplies them by the power of two
- * 2^k that puts max|f| in [1, 2), k at most ZQP_MAX_F_EXP; it sets p->f_exp
- * to k (0 when nothing is scaled) and the settings' fval_bound and
- * abs_subopt to the caller's times 2^k, in the units of the problem DAQP
- * solves. A power of two loses no bit, so ldexp(f, -k) is the caller's f
- * exactly. Plain C. */
+ * point that is not. The caller's costs are read in p->f and, when H is NULL
+ * and 0 < max|f| < 1, multiplied by the power of two 2^k that puts max|f| in
+ * [1, 2), k at most ZQP_MAX_F_EXP; p->f_exp is k (0 when nothing is scaled)
+ * and the settings' fval_bound and abs_subopt are the caller's times 2^k, in
+ * the units of the problem DAQP solves. A power of two loses no bit, so
+ * ldexp(f, -k) is the caller's f exactly. Plain C. */
 #define ZQP_MAX_F_EXP 1023 /* DBL_MAX_EXP - 1: 2^k is a finite double */
-void zqp_scale_costs(zqp_problem *p);
+void zqp_form_costs(zqp_problem *p);
+
+/* Exact regularisation (zuqp#35, D18 as amended): DAQP's branch and bound
+ * regularises a singular H with fixed weights and branches on that problem,
+ * so a binary with no curvature biases the choice between its sides. Each
+ * binary bound whose row and column of H are zero takes delta, H's largest
+ * diagonal entry, on its diagonal (reg[i] = delta; 0 for the rest), and
+ * zqp_form_costs() moves f to match. p->H holds the caller's H on entry.
+ * Nothing is done without p->reg, nor when delta is 0 (H has no curvature to
+ * borrow a scale from). Plain C. */
+void zqp_regularise_binaries(zqp_problem *p);
+
+/* The caller's objective, 1/2 x'Hx + f'x, at x: D23's scaling undone with
+ * ldexp(), and exact regularisation's terms left out, so that it is the
+ * objective of the problem as given. */
+double zqp_objective(const zqp_problem *p, const double *x);
+
+/* The re-solve check (zuqp#35, D18 as amended). zqp_fix_binaries() writes
+ * into q the problem p with each binary bound and row fixed, as an equality,
+ * at the side nearer to x (the lower one on a tie), its other constraints as
+ * they are, no binaries and fval_bound DAQP_INF: the caller's leaf, without
+ * exact regularisation. On entry q's blower, bupper and sense are arrays of
+ * length m the caller owns, and q's H one of n * n when p->reg is set, for
+ * the caller's H; everything else is p's (H or f_user, f and A are shared,
+ * which the solve only reads). The gap
+ * is (J(x_bnb) - J(x_re)) over the objective's terms, the larger of
+ * sum |f_j x_j| + sum |H_ij x_i x_j| / 2 at the two points, in the caller's
+ * units (zqp_objective()); 0 when every term is 0, NaN when not finite.
+ * Past ZQP_BNB_TOL the re-solve beats the incumbent. Plain C. */
+#define ZQP_BNB_TOL 1e-8
+void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q);
+double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
+                         const double *x_re);
 
 /* The check of D23 on a result DAQP calls optimal on the proximal path: the
  * largest entry of H x + f + lam[0:n] + A' lam[n:m] over the largest term

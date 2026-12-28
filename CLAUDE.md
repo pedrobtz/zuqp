@@ -49,6 +49,10 @@ Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`. Stage 4 (#9,
 design's edge cases as regression tests, and `tools/run-benchmarks`.
 Stage 7 (#12, 2026-12-27) added the `alloc-failure` and `mutation`
 workflows and `ctest/zqp-test.c`, zuqp's plain C tested without R.
+Outside the stages, on 2026-12-28, #35 and #37 were fixed (D18 as
+amended): a branch and bound's incumbent on the proximal path is
+re-solved, and binaries with no curvature are regularised exactly. A
+wrong binary choice is still open (#40).
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -98,11 +102,21 @@ To be written as stages land; see design §4. So far:
   snap (the binaries' too, after a branch and bound), `duals` and
   `active`, and the polish when asked. `zqp_polish.c` is the polish
   (design §8, D20), plain C that calls neither R nor DAQP, given work
-  arrays `zqp_result.c` takes from `R_alloc()`. `zqp_scale.c` is D23
-  (design §8, zuqp#31), plain C too: `zqp_pack.c` and a model's update
-  of `f` scale an LP's small costs by a power of two, and `zqp_result.c`
+  arrays `zqp_result.c` takes from `R_alloc()`. `zqp_scale.c` is what
+  zuqp does about the proximal path (design §8), plain C too. For D23
+  (zuqp#31), `zqp_pack.c` and a model's update of `f` scale an LP's
+  small costs by a power of two (`zqp_form_costs()`), and `zqp_result.c`
   undoes it for the duals and the objective, then checks an optimum of
-  the proximal path against the KKT conditions. `zqp.h` is the plain-C
+  the proximal path against the KKT conditions. For D18 as amended
+  (zuqp#35, zuqp#37), `zqp_regularise_binaries()` gives each binary with
+  no curvature `delta` on `H`'s diagonal and `zqp_form_costs()` moves `f`
+  and `fval_bound` to match; after a branch and bound on the proximal
+  path, `zqp_result.c`'s `resolve()` builds the incumbent's leaf
+  (`zqp_fix_binaries()`), solves it with `zqp_run_once()` in buffers of
+  its own, and compares (`zqp_incumbent_gap()`, `ZQP_BNB_TOL`).
+  `solve_raw()`'s attribute `"daqp"` has the re-solve's `resolve_code`
+  (`NA` when it did not run), `resolve_gap`, `resolve_kkt` and
+  `resolve_kept`. `zqp.h` is the plain-C
   struct between them, `zqp_r.h` the declarations of the files that use
   R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
@@ -197,7 +211,12 @@ These are fixed by the design before any code exists.
   scaled LP it is `f * 2^f_exp`, and `settings.fval_bound` and
   `abs_subopt` are scaled with it. Anything reported in the caller's
   units (`duals`, `value`) undoes the scaling. Anything in DAQP's units
-  (polish, the snap, the KKT check) reads `p` as it is.
+  (polish, the snap, the KKT check) reads `p` as it is. Under exact
+  regularisation (`p->reg`, a QP with binaries) `p->H` holds `delta` on
+  the regularised diagonals and `p->f` is formed from `p->f_user`: the
+  caller's objective is `zqp_objective()`, which leaves the term out,
+  and the re-solve's leaf is the caller's (`zqp_fix_binaries()`). A
+  model's update of `f` writes `f_user` and forms `f` again.
 
 ## Testing
 
@@ -235,7 +254,10 @@ twin models, one a control, for the guards. `helper-semidefinite.R`
 holds zuactglm's inner-problem cases and its brute-force oracle (ported,
 MIT, the same author), the split form, LP vertex enumeration and QPs
 built from their KKT conditions; `helper-binary.R` the enumeration of the
-binaries, its leaves and random MIQPs. Problem lists are read with
+binaries, its leaves and random MIQPs, and for `test-binary-check.R`
+Klee–Minty with a binary (`km_binary()`, its leaves by hand in
+`km_leaf()`), indicators with no curvature (`indicator_miqp()`,
+`indicator_leaf()`) and `wrong_success()`. Problem lists are read with
 `[["binary"]]`, never `$binary`, which would match `binary_rows`
 partially. `helper-maros-meszaros.R` reads the fixture (`mm_problems()`),
 compares a solve with its reference (`mm_diff()`) and detects gctorture

@@ -62,19 +62,36 @@ test_that("format() names an unknown status's exit flag, and says regularised", 
   expect_identical(format(res)[[4]], "  active      1 of 1 constraint")
 })
 
-test_that("format() says when DAQP's optimum failed zuqp's KKT check", {
+test_that("format() says when DAQP's optimum failed zuqp's check", {
   # D23: exit flag 1 from the proximal path, at a point that is not a KKT
   # point (box_problem()'s optimum is (0.5, 1), with x1's bound active), is
-  # optimal_inexact; the status line names DAQP's flag and the check. DAQP's
-  # own optimal_inexact (flag 4) is named as it is.
+  # optimal_inexact; the status line names DAQP's flag and the check. So
+  # does a branch and bound's incumbent whose leaf's optimum is better by
+  # more than 1e-8 of the terms (D18 as amended): x1 binary, x2 = 1.25 where
+  # the leaf has 1. DAQP's own optimal_inexact (flag 4) is named as it is,
+  # and a success says so.
   p <- box_problem()
   res <- made_up_result(p, 1L, x = c(0.25, 1), n_prox = 1L)
+  b <- qp_problem(diag(2), c(-0.3, -1), lower = c(0, -5), upper = c(1, 5))
+  b$binary <- 1L
+  flagged <- made_up_result(b, 1L, x = c(0, 1.25), n_prox = 1L)
+  inexact <- made_up_result(p, 4L, x = c(0.25, 1), n_prox = 1L)
+  certified <- made_up_result(b, 4L, x = c(0, 1), n_prox = 1L)
+  check <- "<zuqp_result> optimal_inexact (DAQP exit flag 1, failed zuqp's check)"
   expect_identical(
-    format(res)[[1]],
-    "<zuqp_result> optimal_inexact (DAQP exit flag 1, failed zuqp's KKT check)"
+    c(
+      format(res)[[1]],
+      format(flagged)[[1]],
+      format(inexact)[[1]],
+      format(certified)[[1]]
+    ),
+    c(
+      check,
+      check,
+      "<zuqp_result> optimal_inexact",
+      "<zuqp_result> optimal_inexact (success)"
+    )
   )
-  res <- made_up_result(p, 4L, x = c(0.25, 1), n_prox = 1L)
-  expect_identical(format(res)[[1]], "<zuqp_result> optimal_inexact")
 })
 
 test_that("x shows its names, and at most eight values", {

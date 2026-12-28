@@ -70,6 +70,9 @@ int zqp_model_init(zqp_model *mdl, const zqp_problem *src) {
   p->f_exp = src->f_exp;
   p->user_fval_bound = src->user_fval_bound;
   p->user_abs_subopt = src->user_abs_subopt;
+  /* Exact regularisation (zuqp#35): reg and the caller's costs, so that an
+   * update of f, of the binaries' sides or of H forms f afresh. */
+  p->reg_const = src->reg_const;
   mdl->lp = src->H == NULL;
   /* Each pointer is stored as soon as it exists, so zqp_model_free() frees
    * whatever was allocated before one failed. */
@@ -79,6 +82,8 @@ int zqp_model_init(zqp_model *mdl, const zqp_problem *src) {
   p->blower = (double *)copy_of(src->blower, m, sizeof(double), &ok);
   p->bupper = (double *)copy_of(src->bupper, m, sizeof(double), &ok);
   p->sense = (int *)copy_of(src->sense, m, sizeof(int), &ok);
+  p->reg = (double *)copy_of(src->reg, n, sizeof(double), &ok);
+  p->f_user = (double *)copy_of(src->f_user, n, sizeof(double), &ok);
   return ok;
 }
 
@@ -193,5 +198,7 @@ void zqp_model_free(zqp_model *mdl) {
   free(p->blower);
   free(p->bupper);
   free(p->sense);
+  free(p->reg);
+  free(p->f_user);
   free(mdl);
 }

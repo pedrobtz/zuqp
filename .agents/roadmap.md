@@ -699,7 +699,8 @@ two runs found. Deviations, each dated 2026-12-27:
   costs) and #38 are bugs whose remedies the maintainer has not
   decided. Moving a wrong-result bug past the release is the
   maintainer's decision, so neither is moved under "After 0.1.0".
-  Stage 10 (Review) decides them at the latest.
+  Stage 10 (Review) decides them at the latest. #35 was fixed on
+  2026-12-28, outside the stages (see there), and #40 took its place.
 - **The coverage gaps were read.** The R side's one-sided conditions
   that a test can reach are now covered: the model's allocation
   failures, and the C check of `A` in an update. The rest are internal
@@ -800,6 +801,15 @@ of [v0.1.0](https://github.com/pedrobtz/zuqp/issues/4).
   checked against the KKT conditions. `test-small-costs.R` carries its
   tests; design §8 has the threshold and its evidence. A singular `H`
   with binaries and small costs is not covered (#35).
+- **Branch and bound on the proximal path (#35, #37, D18 as
+  amended).** 2026-12-28, in a pull request of its own after Stage 7.
+  The incumbent's leaf is solved again as a continuous problem, and a
+  result it does not certify to 1e-8 of the objective's terms is
+  `optimal_inexact` without success; a binary with no curvature is
+  regularised exactly. `test-binary-check.R` and `ctest/zqp-test.c`'s
+  `binary` group carry the tests, and design §8 the threshold, `delta`
+  and the evidence. A wrong binary choice is not caught (#40), and the
+  maintainer decides it, as for #38, by Stage 10 at the latest.
 
 ## After 0.1.0
 

@@ -5,7 +5,9 @@
  * working set, NA without success (D16); x snapped to the active bounds
  * (D20); regularised from the problem DAQP solved (D19); an optimum of the
  * proximal path checked, and the duals and objective of a scaled LP in the
- * caller's units (D23). */
+ * caller's units (D23); and the incumbent of a branch and bound on the
+ * proximal path re-solved with its binaries fixed (D18 as amended,
+ * zuqp#35). */
 #include <math.h>
 #include <string.h>
 
@@ -55,29 +57,109 @@ static int zqp_success(int code, int has_binary) {
          (code == DAQP_EXIT_OPTIMAL_INEXACT && has_binary);
 }
 
-/* 1/2 x'Hx + f'x, at the point the result reports, with the caller's f:
- * ldexp() undoes D23's scaling exactly. */
-static double objective(const zqp_problem *p, const double *x) {
-  const int n = p->n, k = p->f_exp;
-  double quad = 0, lin = 0;
-  int i, j;
-  for (i = 0; i < n; i++)
-    lin += (k > 0 ? ldexp(p->f[i], -k) : p->f[i]) * x[i];
-  if (p->H != NULL) {
-    for (j = 0; j < n; j++) {
-      const double *Hj = p->H + (size_t)j * n;
-      double s = 0;
-      for (i = 0; i < n; i++) s += Hj[i] * x[i];
-      quad += x[j] * s;
-    }
-  }
-  return 0.5 * quad + lin;
-}
-
 /* The proximal path's check (D23): a result DAQP calls optimal, without
  * binaries, from proximal-point iterations, whose stop test is absolute. */
 static int checked(int code, const zqp_problem *p, const zqp_outcome *out) {
   return code == DAQP_EXIT_OPTIMAL && !p->has_binary && out->n_prox > 0;
+}
+
+/* Snap (D20): DAQP forms x from the dual, so an active bound is missed by
+ * rounding; x is set to the bound for every bound in the final working set,
+ * which moves it by less than primal_tol. After branch and bound the final
+ * working set is not the incumbent's (bnb.c cleans it down to the
+ * equalities), so that misses the binaries: each binary bound that is
+ * within primal_tol of one of its sides is set to that side (D20). */
+static void snap(const zqp_problem *p, zqp_outcome *out) {
+  int i;
+  for (i = 0; i < p->n; i++) {
+    if (!out->active[i]) continue;
+    {
+      const double b = out->lower[i] ? p->blower[i] : p->bupper[i];
+      if (b > -DAQP_INF && b < DAQP_INF) out->x[i] = b;
+    }
+  }
+  if (p->has_binary) {
+    const double tol = p->settings.primal_tol;
+    for (i = 0; i < p->n; i++) {
+      if (!(p->sense[i] & DAQP_BINARY)) continue;
+      if (fabs(out->x[i] - p->blower[i]) <= tol)
+        out->x[i] = p->blower[i];
+      else if (fabs(out->x[i] - p->bupper[i]) <= tol)
+        out->x[i] = p->bupper[i];
+    }
+  }
+}
+
+/* What follows the snap of a solve without binaries: polish (D20), when
+ * asked, on a success, and D23's check of an optimum of the proximal path,
+ * whose relative stationarity goes into *kkt. Returns 1 when the check
+ * fails: optimal_inexact. The work arrays are R's, freed when the .Call
+ * returns. Polish sees the problem DAQP solved, a scaled LP's included, as
+ * its tolerances are in that problem's units (D23). */
+static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
+                            double *kkt) {
+  const int code = out->exitflag;
+  out->polished = 0;
+  if (p->polish && zqp_success(code, 0)) {
+    const double nw = zqp_polish_work_size(p, out);
+    const double niw = zqp_polish_iwork_size(p, out);
+    double *work = (double *)R_alloc((size_t)nw, sizeof(double));
+    int *iwork = (int *)R_alloc((size_t)niw, sizeof(int));
+    zqp_polish(p, out, work, iwork);
+  }
+  /* D23: the point and multipliers reported, polished or not, checked
+   * against the KKT conditions relative to the problem's terms; past
+   * ZQP_KKT_TOL it is optimal_inexact, with the point and no duals, and
+   * code stays DAQP's 1. */
+  if (checked(code, p, out)) {
+    double *g = (double *)R_alloc((size_t)p->n, sizeof(double));
+    *kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
+    return !(*kkt <= ZQP_KKT_TOL);
+  }
+  return 0;
+}
+
+/* What the re-solve of an incumbent found, for the raw result. */
+typedef struct {
+  int code;   /* its exit flag */
+  double gap; /* zqp_incumbent_gap(), NA when it failed */
+  double kkt; /* its D23 check, NA when not checked */
+  int kept;   /* 1 when its point is the one reported */
+} zqp_resolve;
+
+/* D18 as amended (zuqp#35, #37): DAQP's branch and bound on the proximal
+ * path branches on a problem it regularised with fixed weights, so its
+ * incumbent is that problem's optimum. Its leaf, each binary bound and row
+ * fixed at the incumbent's side, the caller's H and f without exact
+ * regularisation, is solved again as a continuous problem in
+ * a workspace of its own (zqp_run_once(), so a model's is untouched), with
+ * the snap, polish and D23's check of qp_solve(). When the re-solve passes,
+ * its point is the one reported. Returns 1 when the incumbent is not
+ * certified: the re-solve failed, or it beats the incumbent by more than
+ * ZQP_BNB_TOL of the objective's terms. Every buffer is R's, allocated
+ * before DAQP's setup; nothing allocates while DAQP owns memory. */
+static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
+  const int n = p->n, m = p->m;
+  zqp_problem q;
+  zqp_outcome o;
+  int pass;
+  q.blower = (double *)R_alloc((size_t)m, sizeof(double));
+  q.bupper = (double *)R_alloc((size_t)m, sizeof(double));
+  q.sense = (int *)R_alloc((size_t)m, sizeof(int));
+  q.H = p->reg != NULL ? (double *)R_alloc((size_t)n * n, sizeof(double))
+                       : NULL;
+  zqp_fix_binaries(p, out->x, &q);
+  zqp_alloc_outcome(&q, &o);
+  zqp_run_once(&q, &o);
+  rs->code = o.exitflag;
+  if (o.exitflag > 0) snap(&q, &o);
+  pass = o.exitflag > 0 && !polish_and_check(&q, &o, &rs->kkt) &&
+         zqp_success(o.exitflag, 0);
+  if (!pass) return 1;
+  rs->gap = zqp_incumbent_gap(p, out->x, o.x);
+  memcpy(out->x, o.x, (size_t)n * sizeof(double));
+  rs->kept = 1;
+  return !(rs->gap <= ZQP_BNB_TOL);
 }
 
 static const char *field_names[] = {
@@ -85,6 +167,7 @@ static const char *field_names[] = {
     "active",     "regularised", "iterations", "nodes", "solve_time",
     "setup_time", "code"};
 #define ZQP_N_RESULT 12
+#define ZQP_N_RAW 12
 
 SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   const int n = p->n, m = p->m, code = out->exitflag;
@@ -92,26 +175,30 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
   const int has_x = code > 0;
-  /* What DAQP's flag says; the check below can take it back (D23). */
+  /* What DAQP's flag says; the checks below can take it back (D23, D18 as
+   * amended). */
   const int daqp_success = zqp_success(code, has_binary);
-  int success, has_duals, inexact = 0;
+  int success, has_duals, inexact = 0, resolved = 0, flagged = 0;
   double kkt = NA_REAL;
+  zqp_resolve rs = {NA_INTEGER, NA_REAL, NA_REAL, 0};
   SEXP res, names, x, duals, active, daqp = R_NilValue;
   int i, nprotect = 0;
 
   /* What DAQP itself left, before the snap, for the tests: its point, the
    * side of each constraint in the working set, and how it solved; then
-   * D23's exponent and check. */
+   * D23's exponent and check, and the re-solve's outcome. */
   if (raw) {
-    const char *daqp_names[] = {"x",          "lower",      "reduced",
-                                "n_prox",     "setup_flag", "polished",
-                                "f_exp",      "kkt"};
+    const char *daqp_names[] = {"x",          "lower",       "reduced",
+                                "n_prox",     "setup_flag",  "polished",
+                                "f_exp",      "kkt",         "resolve_code",
+                                "resolve_gap", "resolve_kkt", "resolve_kept"};
     SEXP v, dn;
-    daqp = PROTECT(Rf_allocVector(VECSXP, 8));
+    daqp = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RAW));
     nprotect++;
-    dn = PROTECT(Rf_allocVector(STRSXP, 8));
+    dn = PROTECT(Rf_allocVector(STRSXP, ZQP_N_RAW));
     nprotect++;
-    for (i = 0; i < 8; i++) SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
+    for (i = 0; i < ZQP_N_RAW; i++)
+      SET_STRING_ELT(dn, i, Rf_mkChar(daqp_names[i]));
     Rf_setAttrib(daqp, R_NamesSymbol, dn);
     v = Rf_allocVector(REALSXP, n);
     SET_VECTOR_ELT(daqp, 0, v);
@@ -124,58 +211,20 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     SET_VECTOR_ELT(daqp, 4, Rf_ScalarInteger(out->setup_flag));
   }
 
-  /* Snap (D20): DAQP forms x from the dual, so an active bound is missed
-   * by rounding; x is set to the bound for every bound in the final
-   * working set, which moves it by less than primal_tol. */
-  if (has_x) {
-    for (i = 0; i < n; i++) {
-      if (!out->active[i]) continue;
-      {
-        const double b = out->lower[i] ? p->blower[i] : p->bupper[i];
-        if (b > -DAQP_INF && b < DAQP_INF) out->x[i] = b;
-      }
-    }
-  }
+  if (has_x) snap(p, out);
 
-  /* After branch and bound the final working set is not the incumbent's
-   * (bnb.c cleans it down to the equalities), so the snap above misses the
-   * binaries. Each binary bound that is within primal_tol of one of its
-   * sides is set to that side (D20). */
-  if (has_x && has_binary) {
-    const double tol = p->settings.primal_tol;
-    for (i = 0; i < n; i++) {
-      if (!(p->sense[i] & DAQP_BINARY)) continue;
-      if (fabs(out->x[i] - p->blower[i]) <= tol)
-        out->x[i] = p->blower[i];
-      else if (fabs(out->x[i] - p->bupper[i]) <= tol)
-        out->x[i] = p->bupper[i];
-    }
-  }
-
-  /* Polish (D20), when asked, on a solution whose working set is its own:
-   * a success, and no branch and bound, which leaves the last node's. The
-   * work arrays are R's, freed when the .Call returns. It sees the problem
-   * DAQP solved, a scaled LP's included, as its tolerances are in that
-   * problem's units (D23). */
   out->polished = 0;
-  if (p->polish && daqp_success && !has_binary) {
-    const double nw = zqp_polish_work_size(p, out);
-    const double niw = zqp_polish_iwork_size(p, out);
-    double *work = (double *)R_alloc((size_t)nw, sizeof(double));
-    int *iwork = (int *)R_alloc((size_t)niw, sizeof(int));
-    zqp_polish(p, out, work, iwork);
+  if (!has_binary) {
+    /* Polish and the check on a solution whose working set is its own: no
+     * branch and bound, which leaves the last node's. */
+    if (has_x) inexact = polish_and_check(p, out, &kkt);
+  } else if (has_x && out->n_prox > 0 &&
+             (code == DAQP_EXIT_OPTIMAL || code == DAQP_EXIT_OPTIMAL_INEXACT)) {
+    /* An incumbent of the proximal path, re-solved (D18 as amended). */
+    resolved = 1;
+    flagged = resolve(p, out, &rs);
   }
-
-  /* D23: an optimum of the proximal path is the point and multipliers
-   * reported, polished or not, checked against the KKT conditions relative
-   * to the problem's terms; past ZQP_KKT_TOL it is optimal_inexact, with
-   * the point and no duals, and code stays DAQP's 1. */
-  if (checked(code, p, out)) {
-    double *g = (double *)R_alloc((size_t)n, sizeof(double));
-    kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
-    inexact = !(kkt <= ZQP_KKT_TOL);
-  }
-  success = daqp_success && !inexact;
+  success = daqp_success && !inexact && !flagged;
   /* DAQP leaves the previous lam in place on failure, and bnb.c the last
    * node's, so neither is reported then (D16). */
   has_duals = success && !has_binary;
@@ -188,6 +237,10 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     SET_VECTOR_ELT(daqp, 5, Rf_ScalarLogical(out->polished));
     SET_VECTOR_ELT(daqp, 6, Rf_ScalarInteger(p->f_exp));
     SET_VECTOR_ELT(daqp, 7, Rf_ScalarReal(kkt));
+    SET_VECTOR_ELT(daqp, 8, Rf_ScalarInteger(resolved ? rs.code : NA_INTEGER));
+    SET_VECTOR_ELT(daqp, 9, Rf_ScalarReal(rs.gap));
+    SET_VECTOR_ELT(daqp, 10, Rf_ScalarReal(rs.kkt));
+    SET_VECTOR_ELT(daqp, 11, Rf_ScalarLogical(rs.kept));
   }
 
   res = PROTECT(Rf_allocVector(VECSXP, ZQP_N_RESULT));
@@ -203,9 +256,10 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   for (i = 0; i < n; i++) REAL(x)[i] = has_x ? out->x[i] : NA_REAL;
 
   SET_VECTOR_ELT(res, 1,
-                 Rf_ScalarReal(has_x ? objective(p, out->x) : NA_REAL));
-  SET_VECTOR_ELT(res, 2, Rf_mkString(inexact ? "optimal_inexact"
-                                              : zqp_status_name(code)));
+                 Rf_ScalarReal(has_x ? zqp_objective(p, out->x) : NA_REAL));
+  SET_VECTOR_ELT(res, 2, Rf_mkString(inexact || flagged
+                                         ? "optimal_inexact"
+                                         : zqp_status_name(code)));
   SET_VECTOR_ELT(res, 3, Rf_ScalarLogical(success));
 
   duals = Rf_allocVector(REALSXP, m);

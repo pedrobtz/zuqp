@@ -27,8 +27,9 @@ A \code{zuqp_result} prints as a summary: the status, then the solution, its
 objective, how many constraints are in DAQP's final working set, the
 iterations, and whether DAQP regularised the problem. The status names
 DAQP's exit flag when it is \code{"unknown"}, and when it is
-\code{"optimal_inexact"} because DAQP's optimum failed zuqp's KKT check (see
-\code{\link[=qp_solve]{qp_solve()}}). The times are left
+\code{"optimal_inexact"} because DAQP's optimum failed one of zuqp's checks:
+the KKT check, or after a branch and bound the re-solve of its incumbent
+(see \code{\link[=qp_solve]{qp_solve()}}). The times are left
 out, so that what prints does not change between runs. Numbers are
 formatted with \code{\link[=format]{format()}}, so R's \code{digits} and \code{OutDec} options apply.
 The result itself is the list \code{\link[=qp_solve]{qp_solve()}} describes.
