@@ -139,20 +139,25 @@
   small one-shot solves are slower than `solve.QP()`, by the R wrapper’s
   overhead ([\#33](https://github.com/pedrobtz/zuqp/issues/33)).
 
-- [`qp_settings()`](https://pedrobtz.github.io/zuqp/reference/qp_settings.md)
+- A small
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+  is about six times faster
+  ([\#33](https://github.com/pedrobtz/zuqp/issues/33)). At `n = 10` it
+  took 113 µs and now takes 19 µs, and from `n = 20` it is faster than
+  [`quadprog::solve.QP()`](https://rdrr.io/pkg/quadprog/man/solve.QP.html).
+  [`qp_settings()`](https://pedrobtz.github.io/zuqp/reference/qp_settings.md)
   with no argument returns its defaults checked once, when zuqp is
   built, and
   [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md),
   [`qp_model()`](https://pedrobtz.github.io/zuqp/reference/qp_model.md)
   and
   [`qp_solve_quadprog()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_quadprog.md)
-  take them without checking them again
-  ([\#33](https://github.com/pedrobtz/zuqp/issues/33)). Settings changed
-  after
+  take them without checking them again. Settings changed after
   [`qp_settings()`](https://pedrobtz.github.io/zuqp/reference/qp_settings.md)
-  are still checked and converted on every call. At `n = 10` a
-  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
-  with the default settings takes 51 µs instead of 113 µs.
+  are still checked and converted on every call. Plain double inputs
+  that need no conversion are checked by a fast path, their values in
+  one pass in C. Any other input gets the full checks, with the same
+  errors, warnings and conversions as before.
 
 - Invalid input is an error of class `zuqp_invalid_argument`, and a
   setup DAQP refuses for a reason other than infeasibility one of class
