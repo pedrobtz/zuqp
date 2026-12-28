@@ -390,3 +390,71 @@ SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   UNPROTECT(2);
   return out;
 }
+
+/* ---------------------------------------------------------------------
+ * zqp_prepare_fast()'s values (zuqp#33, R/qp-solve.R).
+ * -------------------------------------------------------------------*/
+
+/* A double vector of `length` finite entries. */
+static int fast_finite(SEXP v, R_xlen_t length) {
+  const double *x;
+  R_xlen_t i;
+  if (TYPEOF(v) != REALSXP || XLENGTH(v) != length) return 0;
+  x = REAL(v);
+  for (i = 0; i < length; i++)
+    if (!R_FINITE(x[i])) return 0;
+  return 1;
+}
+
+/* Two double vectors of `length` sides that zqp_sides() accepts as they
+ * are: a lower side -Inf or finite, an upper side Inf or finite, a finite
+ * side smaller in size than DAQP_INF, and lower at most upper. NaN fails
+ * every comparison, so it fails here. */
+static int fast_sides(SEXP s_lo, SEXP s_up, R_xlen_t length) {
+  const double *lo, *up;
+  R_xlen_t i;
+  if (TYPEOF(s_lo) != REALSXP || XLENGTH(s_lo) != length) return 0;
+  if (TYPEOF(s_up) != REALSXP || XLENGTH(s_up) != length) return 0;
+  lo = REAL(s_lo);
+  up = REAL(s_up);
+  for (i = 0; i < length; i++) {
+    if (!(lo[i] == R_NegInf || (lo[i] > -DAQP_INF && lo[i] < DAQP_INF)))
+      return 0;
+    if (!(up[i] == R_PosInf || (up[i] > -DAQP_INF && up[i] < DAQP_INF)))
+      return 0;
+    if (!(lo[i] <= up[i])) return 0;
+  }
+  return 1;
+}
+
+/* TRUE when H (or NULL) is finite and symmetric to the bit, f (or NULL)
+ * and A (or NULL) are finite, and the sides, lower and upper then bl and
+ * bu, are as zqp_sides() accepts them unchanged: the values
+ * zqp_prepare_checked() would leave as they are. n is lower's length and r
+ * bl's. FALSE for anything else, a type or a length other than R's
+ * included, so that R takes the checked path. It signals nothing, and
+ * allocates nothing but its value. */
+SEXP zqp_fast_values_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_lower,
+                          SEXP s_upper, SEXP s_bl, SEXP s_bu) {
+  R_xlen_t n, r, i, j;
+  if (TYPEOF(s_lower) != REALSXP || TYPEOF(s_bl) != REALSXP)
+    return Rf_ScalarLogical(0);
+  n = XLENGTH(s_lower);
+  r = XLENGTH(s_bl);
+  if (n < 1 || n > ZQP_MAX_N || r > INT_MAX) return Rf_ScalarLogical(0);
+  if (s_H != R_NilValue) {
+    const double *h;
+    if (!fast_finite(s_H, n * n)) return Rf_ScalarLogical(0);
+    h = REAL(s_H);
+    /* -0 and 0 are equal, as R's H - t(H) == 0 has them. */
+    for (j = 0; j < n; j++)
+      for (i = j + 1; i < n; i++)
+        if (h[i + j * n] != h[j + i * n]) return Rf_ScalarLogical(0);
+  }
+  if (s_f != R_NilValue && !fast_finite(s_f, n)) return Rf_ScalarLogical(0);
+  if (s_A != R_NilValue && !fast_finite(s_A, r * n))
+    return Rf_ScalarLogical(0);
+  if (!fast_sides(s_lower, s_upper, n) || !fast_sides(s_bl, s_bu, r))
+    return Rf_ScalarLogical(0);
+  return Rf_ScalarLogical(1);
+}

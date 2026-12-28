@@ -60,5 +60,7 @@ SEXP zqp_model_state_call(SEXP ptr);
 SEXP zqp_test_model_counts_call(void);
 SEXP zqp_test_foreign_pointer_call(void);
 SEXP zqp_test_model_fail_alloc_call(SEXP s_k);
+SEXP zqp_fast_values_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_lower,
+                          SEXP s_upper, SEXP s_bl, SEXP s_bu);
 
 #endif /* ZQP_R_H */

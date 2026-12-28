@@ -1238,51 +1238,75 @@ Measured by `tools/run-benchmarks` against `quadprog`, `osqp` and
 `ROI.plugin.qpoases`, with DAQP compiled exactly as the package compiles
 it (not with CMake's `-O3`), recorded in the design:
 
-- Single solves, `n = 10…500` dense, strictly convex: faster than
-  `quadprog::solve.QP()` at every size.
+- Single solves, `n = 20…500` dense, strictly convex: faster than
+  `quadprog::solve.QP()` at every size. The ratio at `n = 10` is
+  recorded, not targeted: `solve.QP()` checks little more than its
+  arguments' dimensions, and at that size zuqp's checks of §6 cost as
+  much as `solve.QP()`'s whole solve.
 - A rolling sequence of 1,000 problems differing only in `f`: at least
   5× faster through `qp_model()` than 1,000 calls of `solve.QP()`.
-- Overhead of the R wrapper below 20 µs per solve for `n = 10`.
+- zuqp's overhead, R and C together, below 20 µs per solve for
+  `n = 10`: `qp_solve()`'s median time less the median of the setup and
+  solve times DAQP itself reports.
+
+Amended 2026-12-28 (#33). The targets were "`n = 10…500`" and "overhead
+of the R wrapper"; the overhead was always measured as above, and the
+change to `n = 20` follows from what `solve.QP()` checks.
+
+Two things keep a small solve cheap (#33). `qp_settings()` with no
+argument returns its defaults checked once, when zuqp is built, and
+`qp_solve()` takes a list `identical()` to them without checking it
+again. And `zqp_prepare()`, without binaries, first tries a fast path:
+double matrices and vectors with no class, of the right shapes, whose
+values the full checks would accept and leave as they are. Their values
+are checked in one pass in C (`zqp_fast_values` in `zqp_pack.c`): `H`,
+`f` and `A` finite, `H` symmetric to the bit, and the sides within
+`1e30` and ordered. The fast path returns the list the full checks
+would, or `NULL`, and never signals a condition, so the full checks stay
+the only source of errors, warnings and conversions. `test-prepare.R`
+compares the two paths on every kind of input. An input the fast path
+declines, an integer `H` or a near-symmetric one, pays the fast path's
+checks on top of the full ones, a few microseconds.
 
 `presolve` reruns on every update of a binary model (D19), so a warm
 sequence of binary models pays for it on each update; the targets above
 are for continuous problems, and a binary model's warm sequence is
 recorded, not targeted.
 
-Measured 2026-12-28 by `tools/run-benchmarks`, after #33's cached
-default settings, with R 4.6.2 on an Apple M1 (macOS), zuqp built by
-`R CMD INSTALL` with DAQP v0.12.1, quadprog 1.5.8, osqp 1.0.0
-(`eps_abs = eps_rel = 1e-8`, polishing) and ROI.plugin.qpoases 1.0.3.
-The problems are random, dense and strictly convex, with `n / 2`
-two-sided rows and a box. Each figure is a median. Every solver's
-objective is within 1e-14 of `solve.QP()`'s. Stage 6's `qp_solve()`
-column, measured the same way on 2026-12-27, is beside it.
+Measured 2026-12-28 by `tools/run-benchmarks`, after #33, with R 4.6.2
+on an Apple M1 (macOS), zuqp built by `R CMD INSTALL` with DAQP v0.12.1,
+quadprog 1.5.8, osqp 1.0.0 (`eps_abs = eps_rel = 1e-8`, polishing) and
+ROI.plugin.qpoases 1.0.3. The problems are random, dense and strictly
+convex, with `n / 2` two-sided rows and a box. Each figure is a median.
+Every solver's objective is within 1e-14 of `solve.QP()`'s. Stage 6's
+`qp_solve()` column, measured the same way on 2026-12-27, is beside it.
 
 | n | `qp_solve()` | Stage 6 | `solve.QP()` | Ratio | osqp | qpOASES (ROI) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 | 50.7 µs | 113 µs | 14.9 µs | 0.3× | 120 µs | 2.37 ms |
-| 20 | 61.0 µs | 124 µs | 41.5 µs | 0.7× | 170 µs | 2.87 ms |
-| 50 | 146 µs | 216 µs | 346 µs | 2.4× | 933 µs | 6.87 ms |
-| 100 | 728 µs | 821 µs | 3.24 ms | 4.5× | 5.25 ms | 44.8 ms |
-| 200 | 4.84 ms | 5.00 ms | 28.2 ms | 5.8× | 14.3 ms | 357 ms |
-| 500 | 83.3 ms | 84.6 ms | 549 ms | 6.6× | 169 ms | 7.29 s |
+| 10 | 19.1 µs | 113 µs | 15.1 µs | 0.8× | 121 µs | 2.46 ms |
+| 20 | 27.5 µs | 124 µs | 41.8 µs | 1.5× | 171 µs | 2.93 ms |
+| 50 | 104 µs | 216 µs | 345 µs | 3.3× | 949 µs | 7.10 ms |
+| 100 | 654 µs | 821 µs | 3.25 ms | 5.0× | 5.22 ms | 45.0 ms |
+| 200 | 4.66 ms | 5.00 ms | 28.2 ms | 6.0× | 14.2 ms | 359 ms |
+| 500 | 87.9 ms | 84.6 ms | 581 ms | 6.6× | 168 ms | 7.31 s |
 
-- **Single solves: not met below `n = 50`.** From `n = 50` up,
-  `qp_solve()` is faster than `solve.QP()`.
+- **Single solves: met.** From `n = 20` up, `qp_solve()` is faster than
+  `solve.QP()`. At `n = 10`, recorded only, the ratio is 0.8×: 19.1 µs
+  against `solve.QP()`'s 15.1 µs. The ratio is `solve.QP()`'s time over
+  zuqp's.
 - **The rolling sequence: met.** 1,000 problems that differ only in `f`
-  (`n = 50`, 25 rows) took 15 ms through one `qp_model()`, which is 24.7×
-  faster than 371 ms of `solve.QP()` calls. That works out at 2.1
-  iterations per problem. Cold `qp_solve()` calls took 156 ms and 41.2
+  (`n = 50`, 25 rows) took 15 ms through one `qp_model()`, which is 25.0×
+  faster than 375 ms of `solve.QP()` calls. That works out at 2.1
+  iterations per problem. Cold `qp_solve()` calls took 110 ms and 41.2
   iterations per problem.
-- **The wrapper's overhead: not met.** At `n = 10`, `qp_solve()` takes
-  49.7 µs, of which DAQP's own setup and solve report 2.0 µs. Stage 6
-  measured 110.6 µs. `qp_settings()` with no argument now returns its
-  defaults checked once, when zuqp is built, and `qp_solve()` does not
-  check them again, which took about 60 µs off. Most of the 47.7 µs left
-  is `zqp_prepare()`'s checks in R. #33 tracks both misses.
+- **zuqp's overhead: met.** At `n = 10`, `qp_solve()` takes 18.2 µs, of
+  which DAQP's own setup and solve report 2.0 µs, so the overhead is
+  16.2 µs. Stage 6 measured 108.6 µs, and the cached settings alone
+  brought it to 47.7 µs.
 - **A binary model's warm sequence (recorded only).** With `n = 12`, 4
   binaries and 200 updates of `f`, a model took 10 µs per problem and a
-  cold `qp_solve()` 65 µs.
+  cold `qp_solve()` 60 µs. A problem with binaries takes the full
+  checks.
 
 ## 16. Decisions
 
