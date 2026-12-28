@@ -795,7 +795,14 @@ for (t in seq_len(T)) {
     - Measured 2026-12-28, before and after, at `s` from 1 to 1e-100
       against optima certified by the KKT system of their active sets
       (hscale.R's families, 40 problems each, the build with the
-      tolerance as "before"): HF_RESULTS
+      tolerance as "before"). In `pd_Hf` (positive definite `H`, `H`
+      and `f` times `s`) the wrong successes were 38 at 1e-12, 11 at 1e-15, 2 at
+      1e-20 and 1 at 1e-100; in `semi_Hf` (semidefinite `H`) 2 at 1e-11,
+      35 at 1e-12, 20 at 1e-15, 1 at 1e-20 and 5 at 1e-100. After, all
+      40 of each family are right at every scale, and every solve was a
+      success both before and after. `semi_Hf`'s median iterations at
+      1e-12 and below go from 5 to 12.5. `pd_H` gives the same `x` and
+      status in all 320 solves, to the bit.
     - What it misses. A QP with costs of order 1 and an `H` below
       `zero_tol` (`pd_H` above) is still solved on DAQP's diagonal path:
       at `s = 1e-12`, 2 wrong successes and 1 off the constraints of 40,
