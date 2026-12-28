@@ -886,6 +886,14 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
 - Memory: DAQP allocates with `malloc` and does not check for failure.
   zuqp validates sizes before setup; an allocation failure inside DAQP
   is out of scope, as it is for every vendored C library in the family.
+  Measured 2026-12-27 (Stage 7): swept with nothing exempt, most of
+  DAQP's failed allocations crash, and one does worse. A null `work->v`
+  makes DAQP ignore `f` and report the wrong point as optimal (zuqp#38,
+  remedy undecided). `alloc-failure.yaml` therefore exempts `zuqp.so`'s
+  own allocations and sweeps R's. A model's own arrays are failed one at
+  a time through a test hook, `zqp_model_fail_alloc()`: each failure is
+  the `zuqp_error` "zuqp could not allocate memory for the model.", and
+  the finalizer frees what was made.
 
 ## 12. Memory model
 
@@ -1016,6 +1024,22 @@ an R error cannot leave DAQP memory behind.
   optimum. The knapsack against enumeration, with its pruning settings.
   Polish at small scale. The check, on a semidefinite QP and on made-up
   outcomes. `f = 0` and subnormal costs.
+- **zuqp's plain C without R** (Stage 7): `ctest/zqp-test.c` checks the
+  four files that include no R header against generated problems,
+  `daqp_quadprog()` and answers worked out by hand. It is the suite of
+  the weekly mutation run (Mull, under AddressSanitizer), whose
+  survivors are read and are not gated. On 2026-12-27, 46 of the 341
+  mutants survived (86%). Each was read: equivalent (`>` for `>=` in a
+  running maximum, a flag DAQP never returns, a loop bound that reads
+  one element into the same work buffer), or a term made redundant by
+  stationarity. The first run had 76 survivors (77%). Tests were added
+  for each real gap it showed: polish's residual, rank tolerance,
+  pivoting, limits and lower bounds; a second row; the warm start after
+  an `H` update; and `n_prox` of an eliminated LP.
+- **Allocation failure** (Stage 7): `tools/alloc-exercise.R` takes every
+  `.Call` path once, with each answer worked out by hand. `alloc-failure`
+  fails each of R's allocations in it in turn, and each must end in R's
+  error. DAQP's own allocations are exempt (§11, zuqp#38).
 - **Mapping tests**: duals' signs and order against the stationarity
   identity of §5, `active` as the final working set, `NA` duals and
   `active` when `success` is `FALSE` and after branch and bound (D16),

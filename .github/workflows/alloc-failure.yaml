@@ -1,0 +1,67 @@
+# Allocation-failure injection (pedrobtz/r-actions' alloc-failure.yml): the
+# workload runs once per allocation, failing a different one each time. A
+# failed allocation must end it with R's error, never with a signal
+# (.agents/assurance.md).
+on:
+  # The sweep restarts R once per allocation, so this runs on a schedule and
+  # on demand, never on pull requests:
+  # `gh workflow run alloc-failure.yaml --ref <branch>`.
+  # zuqp's slot in the portfolio's weekend window (ci.md): Saturday 17:xx UTC.
+  schedule:
+    - cron: "48 17 * * 6"
+  workflow_dispatch:
+
+name: alloc-failure
+
+permissions:
+  contents: read
+
+jobs:
+  # tools/alloc-exercise.R takes every path of zuqp's .Call routines once,
+  # each result checked against its answer by hand; the baseline is the
+  # same script stopped before its first step, so the floor covers R's
+  # start-up, library(zuqp) and the problems' data.
+  #
+  # zuqp.so's own allocations are exempt. DAQP's, which are most of them,
+  # allocate with malloc() and check none of them (design section 11): a
+  # failed one is a null pointer DAQP writes through, which no change zuqp
+  # can make outside DAQP handles, and design section 11 puts it out of
+  # scope, as for every vendored C library in the family. Swept on
+  # 2026-12-27 with nothing exempt, 93 of 1,380 positions crashed and three
+  # solved at a wrong point, which is #38: a null work->v makes DAQP ignore
+  # f. zuqp's own C
+  # allocates through R (R_alloc(), R's vectors), from libR, so those are
+  # still counted and failed, and they are what this sweep is for: an R
+  # error that unwinds out of zuqp's C must leave nothing DAQP owns behind
+  # (design section 12). The one exception, a model's own arrays
+  # (calloc() in src/zqp_model_run.c), is failed one by one through the
+  # test hook zqp_model_fail_alloc() in test-model-state.R and
+  # ctest/zqp-test.c instead.
+  #
+  # R's JIT is off: R's TRE crashes on a failed allocation in a regex
+  # compile, and the byte compiler compiles regexes (zuprima#24).
+  alloc-failure:
+    uses: pedrobtz/r-actions/.github/workflows/alloc-failure.yml@v1
+    with:
+      baseline-run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R startup
+      run: R_ENABLE_JIT=0 Rscript tools/alloc-exercise.R
+      exempt-callers: "zuqp.so"
+      # R's own failures: "cannot allocate vector", "cannot allocate memory
+      # block" from R_alloc(), "memory exhausted", "could not allocate";
+      # strerror()'s "Cannot allocate memory" when R cannot open the
+      # package's lazy-load database, and capture.output()'s "allocation of
+      # text connection failed".
+      expect-pattern: "[Cc]annot allocate|could not allocate|memory exhausted|Out of memory|allocation of .* failed"
+      # Every failure past the floor is inside a call to zuqp, which the
+      # exercise names.
+      target-pattern: "zuqp alloc-exercise failed in"
+      # A sweep that stops reaching zuqp goes red. On 2026-12-28 (run
+      # 52090962846) 8 of the 1,258 positions past the floor reached it;
+      # at the rest the failure was absorbed (R collects and retries a
+      # failed heap page or vector) and the run gave its answers. 6 leaves
+      # room for R's allocation order to shift by a step or two.
+      min-target-hits: 6
+      # R's regex engine and gzfile() crash on a failed allocation
+      # themselves; listed apart, unless the crash is under zuqp.
+      ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|regexpr|gregexpr|strsplit|gzfile)\\("
+      max-allocations: 4000

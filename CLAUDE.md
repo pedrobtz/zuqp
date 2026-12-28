@@ -47,6 +47,8 @@ Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`. Stage 4 (#9,
 `polish` setting, and tested semidefinite problems and LPs. Stage 6
 (#11, 2026-12-27) added the Maros–Mészáros set in two tiers, the
 design's edge cases as regression tests, and `tools/run-benchmarks`.
+Stage 7 (#12, 2026-12-27) added the `alloc-failure` and `mutation`
+workflows and `ctest/zqp-test.c`, zuqp's plain C tested without R.
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -128,8 +130,11 @@ To be written as stages land; see design §4. So far:
   model unowned; and `qp_update()`'s checks, all before the first write
   to the model. `zqp_test_model_counts` (models made and freed) and
   `zqp_test_foreign_pointer` (a pointer of another tag) are test-only
-  entry points. `R/model.R` validates as `zqp_prepare()` does and keeps
-  only the pointer and `x`'s names in the list.
+  entry points, and so is `zqp_test_model_fail_alloc`, which arms
+  `zqp_model_run.c`'s test hook `zqp_model_fail_alloc(k)`: the k-th
+  allocation of the next model fails, and only that model's.
+  `R/model.R` validates as `zqp_prepare()` does and keeps only the
+  pointer and `x`'s names in the list.
 - `R/qp-solve-quadprog.R` is `qp_solve_quadprog()`: quadprog's
   arguments checked under their own names, then `zqp_prepare()` and the
   one-shot solve, then quadprog's list. It is R only.
@@ -154,8 +159,15 @@ To be written as stages land; see design §4. So far:
 - `ctest/` builds DAQP as `src/Makevars` does, without R, and runs
   `daqp-test.c` (`make -C ctest`, `make -C ctest canary`, `make -C ctest
   sanitize`). `generate.c` is a port of DAQP's Julia `generate_test_QP()`
-  (problems with a known solution and multipliers) that later stages and
-  the mutation check reuse. It is not in the package tarball.
+  (problems with a known solution and multipliers). `zqp-test.c` links
+  zuqp's four files without R's headers (`zqp_run.c`, `zqp_scale.c`,
+  `zqp_polish.c`, `zqp_model_run.c`) and checks them against generated
+  problems, `daqp_quadprog()` and answers worked out by hand; it is the
+  suite `mutation.yaml` runs, and its `--perturb` canary must fail every
+  group. None of `ctest/` is in the package tarball.
+- `tools/alloc-exercise.R` is `alloc-failure.yaml`'s workload: every
+  `.Call` path once, each result against its answer by hand; `startup`
+  stops it before the first step, for the baseline.
 
 ## Invariants that are easy to break
 
@@ -257,12 +269,15 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 | `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
 | `maros-meszaros.yaml` | zuqp's own: the CI tier of Maros–Mészáros (`tools/maros-meszaros/ci-tier.R`), the 72 dense problems of qpbenchmark at a pinned commit, against `00README.QP` and the expected-failure list; gated by `changes.yml` |
 | `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |
+| `alloc-failure.yaml` | `alloc-failure.yml` over `tools/alloc-exercise.R`, weekly and on dispatch: R's allocations failed one at a time; `zuqp.so`'s own (DAQP's, which it never checks, design §11, and a model's arrays, which the test hook fails) exempt |
+| `mutation.yaml` | `mutation.yml`, Mull over the four plain-C files, `ctest/zqp-test` as the suite, built under AddressSanitizer; weekly and on dispatch, never gating |
 | `pkgdown.yaml` | the site, with `CLAUDE.md` and `AGENTS.md` kept off it |
 <!-- markdownlint-enable MD013 -->
 
 zuqp's weekly slot is **Saturday 17:00–18:00 UTC** (R-CMD-check at :03,
 coverage :08, native-checks :13, vendor :18, platforms :23,
-vendor-upstream :28, maros-meszaros :33, assurance :38). gctorture runs daily at
+vendor-upstream :28, maros-meszaros :33, assurance :38, alloc-failure :48,
+mutation :53). gctorture runs daily at
 17:43 while the roadmap is implemented; it goes weekly, in the slot, once
 0.1.0 is released.
 

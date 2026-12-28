@@ -511,6 +511,7 @@ test_that("the model's C entry points refuse on their own what R never sends the
     list(bu = c(1, 2)),
     list(H = diag(3)),
     list(A = matrix(1, 2, 2)),
+    list(A = matrix(1, 1, 3)),
     list(A = c(1, 1)),
     list(A = matrix(1L, 1, 2))
   )
@@ -522,6 +523,13 @@ test_that("the model's C entry points refuse on their own what R never sends the
     ""
   )
   expect_identical(classes, rep("zuqp_internal_error", length(internal)))
+  # A model without rows has no A to update, whatever its shape (#12).
+  free <- model_of(qp_problem(diag(2), c(-1, -1)))
+  expect_error(
+    .Call(zqp_model_update, free$ptr, NULL, NULL, NULL, NULL, NULL, NULL,
+          matrix(1, 0, 2)),
+    class = "zuqp_internal_error"
+  )
   # A crossed side that C holds as infinite is named as R wrote it.
   crossed <- function(...) {
     err <- tryCatch(update_c(...), error = identity)
@@ -693,6 +701,74 @@ test_that("a model is freed once, when its last copy is collected (owner)", {
   rm(m)
   gc()
   expect_identical(model_counts() - start, c(3L, 3L))
+})
+
+test_that("a model whose allocation fails is refused and freed (#12)", {
+  # zqp_test_model_fail_alloc fails the k-th allocation of the next model
+  # (src/zqp_model_run.c): the model, then H, f, A, the two sides and the
+  # sense, so seven for seq_problem() and six for an LP, which has no H.
+  # Each failure must be a zuqp_error, raised before DAQP is set up, with
+  # what was allocated freed by the finalizer, once: the counters move by
+  # the same amount. k one past the last allocation fails nothing, and the
+  # model solves as the cold solve. Only the next model is armed, so the
+  # one after a failure is made. The full profile runs this under valgrind
+  # and AddressSanitizer, which see a leak or a double free. Collected and
+  # asserted once, for gctorture.
+  withr::defer(fail_model_alloc(0L))
+  lp <- qp_problem(
+    NULL,
+    c(1, 1),
+    A = matrix(1, 1, 2),
+    bl = -1,
+    bu = 3,
+    lower = c(0, 0),
+    upper = c(2, 2)
+  )
+  cases <- list(
+    qp = list(problem = seq_problem(), allocations = 7L),
+    lp = list(problem = lp, allocations = 6L)
+  )
+  message <- "zuqp could not allocate memory for the model."
+  wrong <- character()
+  for (name in names(cases)) {
+    problem <- cases[[name]]$problem
+    for (k in seq_len(cases[[name]]$allocations + 1L)) {
+      what <- sprintf("%s, allocation %d", name, k)
+      gc()
+      start <- model_counts()
+      fail_model_alloc(k)
+      made <- tryCatch(model_of(problem), zuqp_error = function(e) e)
+      fails <- k <= cases[[name]]$allocations
+      if (fails) {
+        if (!inherits(made, "zuqp_error") ||
+            !identical(conditionMessage(made), message)) {
+          wrong <- c(wrong, paste(what, "was not refused as out of memory"))
+        }
+        # The next model is not armed.
+        made <- tryCatch(model_of(problem), zuqp_error = function(e) e)
+      }
+      if (!inherits(made, "zuqp_model")) {
+        wrong <- c(wrong, paste(what, "left the next model unmade"))
+      } else {
+        d <- warm_cold_diff(problem, qp_solve_model(made), cold_of(problem))
+        if (length(d) > 0) wrong <- c(wrong, paste(what, d))
+      }
+      rm(made)
+      gc()
+      # A failed first allocation makes no model; any later one makes one
+      # that the finalizer frees.
+      counted <- 1L + (fails && k > 1L)
+      if (!identical(model_counts() - start, c(counted, counted))) {
+        wrong <- c(wrong, sprintf(
+          "%s: made and freed %s, not %d each",
+          what,
+          paste(model_counts() - start, collapse = " and "),
+          counted
+        ))
+      }
+    }
+  }
+  expect_identical(wrong, character())
 })
 
 test_that("format() and print() describe a model without solving it", {
