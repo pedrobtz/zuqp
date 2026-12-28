@@ -223,6 +223,13 @@ model_counts <- function() {
   .Call(zqp_test_model_counts)
 }
 
+# The settings a model's workspace reads (src/zqp_model.c), as
+# daqp_view()'s `settings`: eta_prox among them, formed again on updates
+# (zuqp#42).
+model_settings <- function(m) {
+  .Call(zqp_test_model_settings, m$ptr)
+}
+
 # Fails the k-th allocation of the next model qp_model() makes, through
 # src/zqp_model_run.c's test hook; 0 disarms it.
 fail_model_alloc <- function(k) {

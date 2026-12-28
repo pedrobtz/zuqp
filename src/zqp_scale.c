@@ -17,6 +17,10 @@
  *   test can be, and is optimal_inexact when it fails. That covers what
  *   scaling cannot: a semidefinite QP whose costs are small in H's null
  *   space.
+ * - A QP whose costs are all below 1 in size is given an eta relative to
+ *   them, where DAQP's automatic one is absolute (zuqp#42): its stop then
+ *   bounds the stationarity residual relative to the costs, as the check
+ *   does.
  *
  * DAQP's branch and bound with a singular H regularises it with fixed
  * weights and branches on that problem (daqp_prox.c:605-623), so its
@@ -54,6 +58,33 @@ static int cost_exponent(const zqp_problem *p) {
   return k > ZQP_MAX_F_EXP ? ZQP_MAX_F_EXP : k;
 }
 
+void zqp_form_eta(zqp_problem *p) {
+  double big = 0, floor_ = 0, bx = 1, eta;
+  int j;
+  p->settings.eta_prox = p->user_eta_prox;
+  /* An LP is scaled instead (D23), and an eta the caller set is theirs. */
+  if (p->H == NULL || !(p->user_eta_prox < 0)) return;
+  for (j = 0; j < p->n; j++)
+    if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
+  /* f = 0 needs no stop relative to it, and max|f| >= 1 is DAQP's own. */
+  if (!(big > 0) || big >= 1) return;
+  for (j = 0; j < p->n; j++) {
+    const double h = fabs(p->H[(size_t)j * p->n + j]);
+    const double l = fabs(p->blower[j]), u = fabs(p->bupper[j]);
+    if (h > floor_) floor_ = h;
+    if (l < DAQP_INF && l > bx) bx = l;
+    if (u < DAQP_INF && u > bx) bx = u;
+  }
+  floor_ = ZQP_ETA_FLOOR * floor_ * bx;
+  if (floor_ > big) big = floor_;
+  if (big >= 1) return;
+  eta = DAQP_AUTO_ETA_CAP;
+  if (p->settings.dual_tol != DAQP_DEFAULT_DUAL_TOL &&
+      0.1 * p->settings.dual_tol < eta)
+    eta = 0.1 * p->settings.dual_tol;
+  p->settings.eta_prox = eta * big;
+}
+
 void zqp_form_costs(zqp_problem *p) {
   int j, k;
   if (p->reg != NULL) {
@@ -75,6 +106,7 @@ void zqp_form_costs(zqp_problem *p) {
                                  ? p->user_fval_bound - c
                                  : p->user_fval_bound;
     p->settings.abs_subopt = p->user_abs_subopt;
+    zqp_form_eta(p);
     return;
   }
   k = cost_exponent(p);
@@ -91,6 +123,7 @@ void zqp_form_costs(zqp_problem *p) {
       k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
   p->settings.abs_subopt =
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
+  zqp_form_eta(p);
 }
 
 void zqp_regularise_binaries(zqp_problem *p) {
@@ -205,6 +238,8 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
     sense[i] = DAQP_ACTIVE + DAQP_IMMUTABLE;
   }
   q->has_binary = 0;
+  /* The leaf's own eta, from its costs and bounds (zuqp#42). */
+  zqp_form_eta(q);
   /* DAQP stops a solve whose objective passes fval_bound (daqp.c:37), and
    * the caller's is for the tree, in its terms. */
   q->settings.fval_bound = DAQP_INF;

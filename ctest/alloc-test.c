@@ -128,6 +128,7 @@ static void problem_of(const problem *t, zqp_problem *p, double *H, double *f,
   daqp_default_settings(&p->settings);
   p->user_fval_bound = p->settings.fval_bound;
   p->user_abs_subopt = p->settings.abs_subopt;
+  p->user_eta_prox = p->settings.eta_prox;
 }
 
 /* A success (D18, without zuqp's R-side checks) at `want`, to 1e-6. */

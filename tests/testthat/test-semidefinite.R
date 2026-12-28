@@ -13,7 +13,10 @@ test_that("the inner problems in the split form match zuactglm's oracle, with po
   # rows' values are not snapped (D20), so there the coefficients are to
   # 1e-9 and the patterns are not asserted. And why polish exists: without
   # it, at scale 1e-3, some case misses 1e-9, as DAQP's proximal stop test
-  # is absolute. The oracle runs once per case for all three.
+  # is absolute: at eta_prox = 1e-6, DAQP's automatic value, set here since
+  # zuqp's eta relative to small costs (zuqp#42) leaves the worst at 1.1e-9,
+  # too near 1e-9 to assert either way. The oracle runs once per case for
+  # all three.
   s <- qp_settings(primal_tol = 1e-12, polish = TRUE)
   bad <- character()
   unpolished <- numeric()
@@ -59,7 +62,7 @@ test_that("the inner problems in the split form match zuactglm's oracle, with po
       p$f,
       lower = p$lower,
       upper = p$upper,
-      settings = qp_settings(primal_tol = 1e-12)
+      settings = qp_settings(primal_tol = 1e-12, eta_prox = 1e-6)
     )
     unpolished[[i]] <- rel_err(inner_beta(res$x), ora$beta)
   }

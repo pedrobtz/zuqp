@@ -326,6 +326,8 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
    * regularisation's linear part and constant (zqp_scale.c). */
   p->user_fval_bound = p->settings.fval_bound;
   p->user_abs_subopt = p->settings.abs_subopt;
+  /* zuqp#42: eta_prox relative to a QP's small costs (zqp_form_eta()). */
+  p->user_eta_prox = p->settings.eta_prox;
   zqp_form_costs(p);
 }
 

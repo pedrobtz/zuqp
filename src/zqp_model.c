@@ -287,6 +287,10 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   if (s_f != R_NilValue || (p->reg != NULL && (sides || s_H != R_NilValue))) {
     zqp_form_costs(p);
     mask |= DAQP_UPDATE_v;
+  } else if (sides || s_H != R_NilValue) {
+    /* zuqp#42: H's diagonal and the bounds set eta's floor. eta is a
+     * setting, read at each solve, so DAQP needs no update for it. */
+    zqp_form_eta(p);
   }
   if (mask == 0) return R_NilValue;
   flag = zqp_model_update(mdl, mask);
@@ -365,6 +369,13 @@ SEXP zqp_test_model_counts_call(void) {
 SEXP zqp_test_foreign_pointer_call(void) {
   return R_MakeExternalPtr(&models_made, Rf_install("not_a_model"),
                                R_NilValue);
+}
+
+/* For the tests: the settings a model's workspace reads, so that a test
+ * can compare them with daqp_view() of the problem the model holds after
+ * its updates (zuqp#42: eta_prox is formed again from them). */
+SEXP zqp_test_model_settings_call(SEXP ptr) {
+  return zqp_settings_list(&model_of(ptr)->p.settings);
 }
 
 /* For the tests: the k-th allocation of the next model fails (#12), so that

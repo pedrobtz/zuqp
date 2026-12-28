@@ -10,7 +10,7 @@ RFC is now a pointer here.
   Revised 2026-10-13 against the DAQP source (see section 21), and
   2026-12-26 with the decisions D16 to D22 on open questions 2 to 8 (see
   section 22). D23, on small costs (zuqp#31), was added 2026-12-27
-  (section 8).
+  (section 8) and amended 2026-12-28 (zuqp#42).
 - **Date:** 2026-10-09; revised 2026-10-13 and 2026-12-26.
 - **Package:** `zuqp` (repository skeleton created; neither `zuqp` nor
   `daqp` was in CRAN's package index on 2026-10-13). Vendors DAQP.
@@ -618,8 +618,10 @@ for (t in seq_len(T)) {
   `eps * |f|`. So an LP with small costs is "optimal" at a point that is
   not. The expert's C sweep found 4,066 of 9,900 such solves at the
   defaults, from `max|f|` near 9.5e-3 down. It is reported upstream as
-  darnstrom/daqp#313, and DAQP stays unpatched (D19). There are two
-  remedies, both in `src/zqp_scale.c`.
+  darnstrom/daqp#313, and DAQP stays unpatched (D19). There are three
+  remedies, all in `src/zqp_scale.c`: scaling for an LP, the tolerance
+  for a QP (amended 2026-12-28, zuqp#42), and the check for what is
+  left.
   - **Scaling.** When `H` is `NULL` and `0 < max|f| < 1`, DAQP is given
     `f * 2^k`, where `k` puts `max|f| * 2^k` in [1, 2), from `frexp()`.
     `k` is at most 1023, since `2^1023` is the largest power of two a
@@ -643,6 +645,101 @@ for (t in seq_len(T)) {
     - `qp_solve_quadprog()` reaches neither remedy. It factors `Dmat`,
       so `H` is positive definite, and it uses the default settings, so
       there are no proximal iterations.
+  - **Tolerance** (zuqp#42). Decided 2026-12-28 by the maintainer, from
+    the expert recommendation. For a QP DAQP stops at
+    `max|x - x_old| <= eta / eps` (`daqp_prox.c:211`). A step moves `x`
+    by about `eps` times the stationarity residual, so the stop bounds
+    `|H x + f + A' lam|` by `eta`, in absolute terms, and the automatic
+    `eta` is 1e-6 whatever the costs. With costs near 1e-6 that is as
+    large as the costs. In the expert's sweep, 300 QPs with a singular
+    `H` (`random_miqp()`, `set.seed(43)`, `n` from 4 to 8, the binaries
+    dropped, costs times 1, 1e-3 and 1e-6 in turn), every solve was flag
+    1 on the proximal path. At 1 and 1e-3 all 200 are right. At 1e-6, 33
+    of 100 are wrong successes, up to 356% of the value off. The oracle
+    certifies each optimum by the KKT system of its active set
+    (residual within 1e-12 of its terms, the signs checked), because
+    HiGHS's default regularisation was off by more than 1e-8 on 42 of
+    those 100, and clarabel at its tightest on 11.
+    - The check could not catch them. Their `rho` runs from 4.2e-9 to
+      7.3e-6, and the right results' reaches 7.0e-7, so no threshold
+      separates the two. A lower threshold, 1e-8, caught 125 of 183
+      wrong successes over this sweep and a family below and lost 7
+      right ones.
+    - The rule (`zqp_form_eta()`). When `H` is given, the caller's
+      `eta_prox` is automatic (negative) and `0 < max|f| < 1`, DAQP is
+      given `eta = e * max(max|f|, 1e-10 * max|H_jj| * max(1, b))`.
+      `e` is DAQP's own automatic value, 1e-6, or `0.1 * dual_tol` when
+      `dual_tol` is not DAQP's default and that is smaller
+      (`daqp_prox.c:89-101`). `b` is the largest finite size of a
+      variable's bound. When the maximum is 1 or more, DAQP's automatic
+      `eta` is no tighter, and it is left to DAQP.
+    - The floor (`ZQP_ETA_FLOOR`, 1e-10) is the rounding of `H x`.
+      Without it, `eta = 1e-6 * max|f|` ran to the iteration limit
+      (10,000) once the costs were below about 1e-14 of `H x`; with the
+      floor but not the bounds' factor it still did with the bounds
+      times 1e4. With both, 40 problems at 8 scales from 1e-6 to 1e-300,
+      the bounds times 1 and 1e4, had no wrong success and no iteration
+      limit. At the smallest scales the stop then comes early and the
+      check flags it: `optimal_inexact`, not a wrong point.
+    - Only the proximal path reads `eta`. A positive definite QP, which
+      DAQP solves in one pass, an LP, whose costs are scaled instead,
+      and a QP with `max|f| >= 1` are solved as before, to the bit
+      (2026-12-28: 200 positive definite QPs at costs times 1 to 1e-300,
+      120 LPs at small costs and 100 semidefinite QPs with
+      `max|f| >= 1`, through the build before and after, the same to
+      the bit). An
+      `eta_prox` the caller sets is used as it is.
+    - A model forms `eta` again on each update of `f`, `H` or the
+      bounds. DAQP reads it at each solve, so DAQP needs no update for
+      it. A branch and bound's re-solved leaf forms its own, from the
+      leaf (`zqp_fix_binaries()`). The branch and bound takes the `eta`
+      of `f` as DAQP is given it, exact regularisation's linear part
+      included.
+    - Measured 2026-12-28, before and after. In the sweep above the 33
+      wrong successes at costs times 1e-6, and the 1 within 2.8e-8, are
+      right, so all 100 are; at 1 and 1e-3 nothing changes. Its largest
+      `rho` at 1e-6 falls from 7.3e-6 to 6.7e-12, and its iterations
+      from a median of 7 (16 at most) to 9 (25). On 60 more such QPs at
+      nine cost scales from 1e-2 to 1e-300, `H` fixed, the wrong
+      successes go from 25 (1e-6), 52 (1e-8, 1e-10) and 21 (1e-12) to
+      none at any scale, with no iteration limit; with `H` and `f`
+      scaled together, the 54 to 60 results without success at each
+      scale from 1e-6 to 1e-10 are all right successes, and below that
+      the 47 wrong at 1e-12 are zuqp#47's, before and after. The
+      Maros–Mészáros CI tier is unchanged: 70 of 72 pass, with the 2
+      expected failures, and every status, iteration count, objective
+      error and KKT residual is the same; only VALUES, `max|f|` 0.98, is
+      a QP on the proximal path with costs below 1. The 300 MIQPs of
+      #40's sweep are unchanged: the same successes and the 1 wrong. The
+      Klee–Minty grid of the re-solve (below) goes from 85 successes to
+      103. In the suite, three tests that relied on DAQP's absolute stop
+      now set `eta_prox = 1e-6` (`test-small-costs.R`'s check of a
+      semidefinite QP, `test-binary-check.R`'s failed re-solve, and
+      `test-semidefinite.R`'s case for polish).
+    - Cost: at `n` from 20 to 200 (`H` of rank `n / 2`, `n / 4` rows, 10
+      problems each), DAQP's solve time is unchanged at costs times 1
+      (the same iterations), 1.0 to 1.15 times at 1e-3, 1.31 to 1.69
+      times at 1e-6 and 12 to 41 times at 1e-9, in the median, where the
+      build before was wrong on 6 to 9 of each 10; one solve of 10 at
+      `n = 200` and 1e-9 now stops at the iteration limit, without success,
+      606 times as long. The extra time is convergence, not the
+      tolerance: a factor of 1e-4 or 1e-5 instead of 1e-6 costs the
+      same.
+    - What it misses: costs of order 1 in `H`'s range and small in its
+      null space. `max|f|` is then 1 or more, so neither scaling nor the
+      tolerance applies, and DAQP's absolute stop leaves `x` off in the
+      null space's directions. In 60 such problems (the range part of
+      size 5, the null-space part `5 s`), at `s = 1e-8` 23 successes have
+      `x` more than 1e-6 off, up to 121%, the value right to 1.1e-7 of
+      itself and `rho` at most 1.0e-8, below the check. The value is
+      right to the size of the null-space part, which is what `x` there
+      is worth.
+    - An `H` whose off-diagonal entries are all at most DAQP's
+      `zero_tol` (1e-11) is a separate failure: DAQP takes it as
+      diagonal (zuqp#47, reported as darnstrom/daqp#318).
+    - Upstream: the QP half of darnstrom/daqp#313, with this sweep and
+      a reproducer in C, in a comment of 2026-12-28
+      (<https://github.com/darnstrom/daqp/issues/313#issuecomment-8156536577>).
   - **The check.** When DAQP returns flag 1 from proximal iterations
     (`n_prox > 0`) without binary constraints, zuqp computes `rho`. It
     is the largest entry of `H x + f + lam_b + A' lam_r` over the
@@ -664,13 +761,19 @@ for (t in seq_len(T)) {
       node's (D16), and a mutant that checks them fails `test-binary.R`.
       Its incumbent's leaf is re-solved and checked instead (D18 as
       amended, below).
-  - **The threshold, 1e-4,** measured 2026-12-27.
+  - **The threshold, 1e-4,** measured 2026-12-27, before the
+    tolerance; measured again 2026-12-28 with it (zuqp#42) where noted.
     - DAQP's absolute test bounds the stationarity error near
       `eta = 1e-6`. So `rho > 1e-4` needs the largest term below about
-      1e-2, and a problem of order 1 cannot be flagged.
-    - Correct results: the suite's largest `rho` is 3.51e-5, on
+      1e-2, and a problem of order 1 cannot be flagged. Since the
+      tolerance, that holds for an LP and for a QP with `max|f| >= 1`;
+      below, a QP's `eta` is relative to its costs.
+    - Correct results: the suite's largest `rho` was 3.51e-5, on
       `test-semidefinite.R`'s unpolished split-form inner cases at scale
-      1e-3. The CRAN tier's is 2.1e-10. The CI tier's 48 proximal solves
+      1e-3; with the tolerance their largest is 2.3e-9, and the
+      suite's, apart from the tests that set `eta_prox = 1e-6`, is
+      2.5e-7, on `test-semidefinite.R`'s forced `eps_prox` with costs of
+      order 1. The CRAN tier's is 2.1e-10. The CI tier's 48 proximal solves
       reach 4.6e-7; on macOS arm64, 70 of its 72 pass with the 2
       expected failures (QCAPRI, QFORPLAN) and no other. The sweep
       below, with scaling, reaches 6.5e-13 over its 9,900 solves.
@@ -685,9 +788,14 @@ for (t in seq_len(T)) {
     - Flagged though the objective is right: 568 and 63 of those QP
       solves, at scales of 5.6e-3 and below. Their duals do not certify
       the point, so they lose success. That is what is known about them.
-    - Not flagged: the unpolished inner cases at 1e-3, whose `beta` is
+    - Not flagged: the unpolished inner cases at 1e-3, whose `beta` was
       up to 1.1e-5 off and which D20 documents as inexact. A threshold
-      of 1e-5 would flag them.
+      of 1e-5 would have flagged them. With the tolerance `beta` is
+      within 1.1e-9 (`rho` at most 2.3e-9), so the test of why polish
+      exists sets `eta_prox = 1e-6`, DAQP's absolute value.
+    - The QP counts above (`H = diag(s, 0, ...)` and `diag(1, 0, ...)`)
+      were taken with DAQP's automatic `eta` and were not measured
+      again.
   - **Withdrawn:** #31 suggested `qp_settings(eta_prox = 1e-12)`. It
     fails with costs of 1e-12, and on the n = 7 cube at scale 100 it
     stops at the iteration limit.
@@ -863,7 +971,8 @@ for (t in seq_len(T)) {
       and 194 become `optimal_inexact` without success), and no right
       result loses its success. The Klee–Minty grid is unchanged (85
       successes, 1 wrong), the MILPs stay right, and the suite passes
-      unchanged.
+      unchanged. With the tolerance (2026-12-28, zuqp#42) the grid has
+      103 successes, 1 wrong (below), and the sweep is unchanged.
     - The sweep's oracle is enumeration with HiGHS leaves. HiGHS's
       default `qp_regularization_value`, 1e-7, biases a leaf at costs
       1e-6: case 68's optimum moved by 9%. With 1e-12, the oracle of
@@ -898,7 +1007,12 @@ for (t in seq_len(T)) {
     - That grid had 88 wrong successes before. 84 are now right, 95
       have no success (40 whose re-solve fails D23's check, 54 flagged,
       1 cycling), and 19 that were right lost their success, at cost
-      scales of 1e-6 and below with the box.
+      scales of 1e-6 and below with the box. With the tolerance
+      (zuqp#42) the leaf of each re-solve is solved relative to its own
+      costs: 18 of those without success, whose leaves stopped at `rho`
+      0.125 to 0.5, are right successes (their leaves' `rho` at most
+      6e-10), so the grid has 103 successes, 102 right and the 1 wrong
+      above, and 76 `optimal_inexact`.
 - Tolerances are DAQP's defaults, exposed in `qp_settings()` with
   DAQP's names (§5).
 
@@ -1053,7 +1167,12 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   below 1, by `2^k` with `k` at most 1023; the KKT check flags `rho`
   above `1e-4`. `test-small-costs.R` straddles both: `max|f|` at
   `1 - 2^-53`, 1 and `1 + 2^-52`, at `2^-1022`, `2^-1023` and `2^-1024`,
-  and `rho` at `1e-4` and a part in a million either side. A branch and
+  and `rho` at `1e-4` and a part in a million either side. A QP's
+  automatic `eta_prox` is relative to its costs when `max|f|` is below
+  1, with a floor of `1e-10 max|H_jj| max(1, b)`, and DAQP's own when
+  that is 1 or more (zuqp#42): `test-small-costs.R` straddles `max|f|`
+  at `1 - 2^-53`, 1 and `1 + 2^-52`, and the floor at costs of 1e-300;
+  `ctest/zqp-test.c` checks the same by hand. A branch and
   bound's re-solved leaf is flagged above `1e-8` (D18 as amended, §8);
   `ctest/zqp-test.c` straddles both thresholds of `zqp_kkt_passes()` by
   a part in a million.
@@ -1233,7 +1352,13 @@ free functions skip after an early failure (they stop at a null
   planted-optimum sweep. A model updated to small costs with another
   optimum. The knapsack against enumeration, with its pruning settings.
   Polish at small scale. The check, on a semidefinite QP and on made-up
-  outcomes. `f = 0` and subnormal costs.
+  outcomes. `f = 0` and subnormal costs. The tolerance (zuqp#42): three
+  QPs of the expert's sweep against optima certified by their active
+  sets' KKT systems, the `eta` DAQP is given either side of
+  `max|f| = 1`, under a set `eta_prox` and `dual_tol` and at its floor,
+  a positive definite QP solved to the bit whatever `eta` is, a model's
+  `eta` after updates of `f`, `H` and the bounds against a cold one,
+  and a branch and bound's re-solved leaf against its optimum by hand.
 - **Branch and bound on the proximal path** (D18 as amended,
   `test-binary-check.R`): Klee–Minty with `x1` binary, three `H`, costs
   from 1 to 1e-7 and `b3` up to 1e7, boxed or not, never a wrong
@@ -1381,7 +1506,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s. Stage 6's
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
 | D22 | Inputs and the model object (question 8) | the input rules of §6, the model-object rules of §7, `zuqp_invalid_model`, `zuqp_warning`, the shared fields' types (§5, §10) |
-| D23 | Small costs (zuqp#31) | an LP whose costs are all below 1 in size is solved with `f` scaled by a power of two, its duals and pruning settings in the caller's units; an optimum of the proximal path without binaries that fails a relative KKT check at `1e-4` is `optimal_inexact` (§5, §8) |
+| D23 | Small costs (zuqp#31) | an LP whose costs are all below 1 in size is solved with `f` scaled by a power of two, its duals and pruning settings in the caller's units; an optimum of the proximal path without binaries that fails a relative KKT check at `1e-4` is `optimal_inexact` (§5, §8). Amended 2026-12-28 (zuqp#42): a QP whose costs are all below 1 in size, with the automatic `eta_prox`, is given DAQP's automatic `eta` times its largest cost in size, with a floor from `H` and the bounds (§8) |
 
 D16 to D22 were decided on 2026-12-26 by the maintainer, from the
 expert recommendation: each takes the recommendation recorded under its
@@ -1473,6 +1598,19 @@ Reasons where they are not in the section cited:
   `eta_prox = 1e-12`, the workaround #31 suggested, was withdrawn: it
   fails at smaller costs and stops at the iteration limit on larger
   ones.
+- D23, amended 2026-12-28 (maintainer, from the expert recommendation
+  on zuqp#42; evidence §8). A QP's proximal stop bounds the
+  stationarity residual by `eta` in absolute terms too
+  (`daqp_prox.c:211`), so with costs near `1e-6` a third of the expert's
+  sweep of semidefinite QPs was "optimal" at the wrong point, and the
+  check passed them: their `rho` overlapped the right results', so no
+  threshold could. Making `eta` relative to the costs is a setting
+  DAQP already has, it leaves positive definite QPs and LPs to the bit,
+  and it fixed every case with no right result lost. Scaling `H` and
+  `f` together, the other candidate, fixed them too but changes what
+  DAQP solves for every such QP, and costs more. Withdrawn #31's fixed
+  `eta_prox` is not this: the tolerance is relative, with a floor.
+  DAQP stays unpatched (D19); the evidence is on darnstrom/daqp#313.
 
 ## 17. Open questions
 
