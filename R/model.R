@@ -34,9 +34,10 @@
 #'   `eq_reduction = 1`.
 #'
 #' `qp_model()` validates its arguments as `qp_solve()` does, and raises the
-#' same errors: `zuqp_invalid_argument` for invalid input, and
+#' same errors: `zuqp_invalid_argument` for invalid input,
 #' `zuqp_setup_error` when DAQP refuses the problem for a reason other than
-#' infeasibility. A problem DAQP finds infeasible as it sets it up (such as
+#' infeasibility, and `zuqp_alloc_error` when the model's memory or DAQP's
+#' cannot be allocated. A problem DAQP finds infeasible as it sets it up (such as
 #' `0 x = 1`) still makes a model: its solves report `"infeasible"` until an
 #' update DAQP accepts.
 #'
@@ -142,6 +143,9 @@ zqp_call_model <- function(problem, settings) {
 #' does for the same problem; the model still holds the updated problem, and
 #' each solve reports that status. Either way DAQP forms the refused part
 #' again at each solve, and the next update it accepts clears it (D19).
+#' A model set up again this way, whose memory DAQP could not allocate,
+#' raises `zuqp_alloc_error` from the update or solve that set it up; it
+#' holds the problem, and the next update or solve tries again.
 #'
 #' @param m A model, from [qp_model()].
 #' @param f The linear term, a vector of length `n`.

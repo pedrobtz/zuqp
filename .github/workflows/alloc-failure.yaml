@@ -23,13 +23,18 @@ jobs:
   # start-up, library(zuqp) and the problems' data.
   #
   # zuqp.so's own allocations are exempt. DAQP's, which are most of them,
-  # allocate with malloc() and check none of them (design section 11): a
-  # failed one is a null pointer DAQP writes through, which no change zuqp
-  # can make outside DAQP handles, and design section 11 puts it out of
-  # scope, as for every vendored C library in the family. Swept on
-  # 2026-12-27 with nothing exempt, 93 of 1,380 positions crashed and three
-  # solved at a wrong point, which is #38: a null work->v makes DAQP ignore
-  # f. zuqp's own C
+  # allocate with malloc() and check none of them (design section 11).
+  # Swept on 2026-12-27 with nothing exempt, 93 of 1,380 positions crashed
+  # and three solved at a wrong point, which is #38: a null work->v makes
+  # DAQP ignore f. Since #38 zuqp checks the workspace after each setup
+  # that returns and raises zuqp_alloc_error on a missing array, so a
+  # failure that setup survives is an error, never an answer. One that
+  # setup writes through before it returns is still a crash no change
+  # outside DAQP can stop (darnstrom/daqp#317), and design section 11
+  # puts it out of scope, as for every vendored C library in the family:
+  # 77 of 210 positions failed one at a time through a counter hook
+  # (ctest/alloc-test.c sweeps them without R), hence the exemption.
+  # zuqp's own C
   # allocates through R (R_alloc(), R's vectors), from libR, so those are
   # still counted and failed, and they are what this sweep is for: an R
   # error that unwinds out of zuqp's C must leave nothing DAQP owns behind

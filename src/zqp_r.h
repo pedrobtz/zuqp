@@ -15,6 +15,10 @@
  * "condition"), with `message`, or of the root class alone when `class_`
  * is NULL; does not return. */
 void zqp_raise(const char *class_, const char *message);
+/* zuqp_alloc_error (zuqp#38): DAQP's setup returned without an array it
+ * should have allocated (ZQP_EXIT_NO_MEMORY). Raised only once DAQP's
+ * memory is freed. */
+void zqp_alloc_error(void);
 /* The same with the `k` classes before "zuqp_error", most specific first. */
 void zqp_raise_classes(const char *const *classes, int k,
                        const char *message);
@@ -62,5 +66,6 @@ SEXP zqp_test_foreign_pointer_call(void);
 SEXP zqp_test_model_fail_alloc_call(SEXP s_k);
 SEXP zqp_fast_values_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_lower,
                           SEXP s_upper, SEXP s_bl, SEXP s_bu);
+SEXP zqp_test_drop_v_call(SEXP s_k);
 
 #endif /* ZQP_R_H */

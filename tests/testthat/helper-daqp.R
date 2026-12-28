@@ -73,3 +73,10 @@ made_up_result <- function(
     )
   )
 }
+
+# zuqp#38: the k-th DAQP setup from now, one-shot, a re-solve's or a
+# model's, loses work->v as a failed allocation leaves it, through
+# src/zqp_run.c's test hook (zqp_daqp_drop_v()); 0 disarms it.
+drop_v <- function(k) {
+  invisible(.Call(zqp_test_drop_v, as.integer(k)))
+}

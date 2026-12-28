@@ -126,6 +126,17 @@ int zqp_model_setup(zqp_model *mdl, double *setup_time) {
     mdl->ready = 0;
     return flag;
   }
+  if (!zqp_daqp_allocated(&mdl->work, qp)) {
+    /* An array setup should have made is missing (zuqp#38): freed as
+     * zqp_run_once() frees it, and the model is not ready, so the next
+     * update or solve sets it up again. */
+    mdl->work.settings = NULL;
+    free_daqp_workspace(&mdl->work);
+    free_daqp_ldp(&mdl->work);
+    memset(&mdl->work, 0, sizeof(mdl->work));
+    mdl->ready = 0;
+    return ZQP_EXIT_NO_MEMORY;
+  }
   /* D12: from now on the problem's sense is the workspace's, so an update
    * of H or A, which needs DAQP_UPDATE_sense, keeps the working set. */
   qp->sense = mdl->work.sense;
@@ -168,8 +179,11 @@ void zqp_model_solve(zqp_model *mdl, zqp_outcome *out) {
       out->n_prox = 0;
       out->reduced = 0;
       out->solve_time = 0;
-      mdl->solves++;
-      mdl->last_code = flag;
+      /* An incomplete workspace (zuqp#38) is an error, not a solve. */
+      if (flag != ZQP_EXIT_NO_MEMORY) {
+        mdl->solves++;
+        mdl->last_code = flag;
+      }
       return;
     }
   }

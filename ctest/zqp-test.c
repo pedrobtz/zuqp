@@ -33,6 +33,10 @@
  *               for bit as its twin that it did not run on, with its
  *               allocations failed in turn.
  *
+ *   alloc       zqp_daqp_allocated() (zuqp#38) on workspaces DAQP set up,
+ *               each array it checks set to NULL in turn; the test hook
+ *               zqp_daqp_drop_v() through zqp_run_once() and a model.
+ *
  *   zqp-test             run every group; exit 0 when all pass
  *   zqp-test --perturb   move every group's oracle; exit 0 only when every
  *                        group then fails (the canary)
@@ -1698,6 +1702,181 @@ static int test_binary(void) {
   return failures - start;
 }
 
+/* --- alloc ------------------------------------------------------------------ */
+
+/* zqp_daqp_allocated() (zuqp#38) on workspaces DAQP set up: complete, then
+ * with each array it checks set to NULL in turn, and the arrays it must
+ * not ask for (M and Mu without general rows) absent; and the test hook
+ * zqp_daqp_drop_v() through zqp_run_once() and a model, k counted across
+ * setups. ctest/alloc-test.c fails DAQP's real allocations. */
+
+/* One pointer field of a workspace, by address. */
+#define ZQP_FIELD(w, f) ((void **)&(w).f)
+
+static int null_each(const char *g, DAQPWorkspace *w, const DAQPProblem *qp,
+                     void **fields[], const char *names[], int k) {
+  int i, missed = 0;
+  char msg[160];
+  for (i = 0; i < k; i++) {
+    void *keep = *fields[i];
+    *fields[i] = NULL;
+    snprintf(msg, sizeof(msg), "a null %s is refused", names[i]);
+    if (!check(zqp_daqp_allocated(w, qp) == 0, g, msg)) missed++;
+    *fields[i] = keep;
+  }
+  return missed;
+}
+
+static int test_alloc(void) {
+  const char *g = "alloc";
+  int start = failures;
+  /* A QP with a row and a binary: min 1/2 x'Hx - x1 - x2, x1 + x2 <= 1.5,
+   * x1 in {0, 1}, 0 <= x2 <= 2. */
+  double H[4] = {2, 0.5, 0.5, 1}, f[2] = {-1, -1}, A[2] = {1, 1};
+  double up[3] = {1, 2, 1.5}, lo[3] = {0, 0, -DAQP_INF};
+  int sense[3] = {DAQP_BINARY, 0, 0};
+  DAQPProblem qp;
+  DAQPWorkspace w;
+  DAQPSettings settings;
+  daqp_default_settings(&settings);
+  memset(&qp, 0, sizeof(qp));
+  qp.n = 2;
+  qp.m = 3;
+  qp.ms = 2;
+  qp.H = H;
+  qp.f = f;
+  qp.A = A;
+  qp.bupper = up;
+  qp.blower = lo;
+  qp.sense = sense;
+  memset(&w, 0, sizeof(w));
+  w.settings = &settings;
+  if (check(setup_daqp_main(&qp, &w, NULL, 0) >= 0, g, "the setup")) {
+    void **fields[] = {
+        ZQP_FIELD(w, lam),        ZQP_FIELD(w, lam_star),
+        ZQP_FIELD(w, WS),         ZQP_FIELD(w, D),
+        ZQP_FIELD(w, xldl),       ZQP_FIELD(w, zldl),
+        ZQP_FIELD(w, L),          ZQP_FIELD(w, u),
+        ZQP_FIELD(w, xold),       ZQP_FIELD(w, prox_mask),
+        ZQP_FIELD(w, scaling),    ZQP_FIELD(w, dupper),
+        ZQP_FIELD(w, dlower),     ZQP_FIELD(w, sense),
+        ZQP_FIELD(w, M),          ZQP_FIELD(w, Mu),
+        ZQP_FIELD(w, v),          ZQP_FIELD(w, bnb->bin_ids),
+        ZQP_FIELD(w, bnb->tree),  ZQP_FIELD(w, bnb->tree_WS),
+        ZQP_FIELD(w, bnb->fixed_ids), ZQP_FIELD(w, bnb->root_WS),
+        ZQP_FIELD(w, bnb->RinvD), ZQP_FIELD(w, bnb->reg),
+        ZQP_FIELD(w, bnb->xtmp),  ZQP_FIELD(w, bnb->mark)};
+    const char *names[] = {
+        "lam",           "lam_star",       "WS",           "D",
+        "xldl",          "zldl",           "L",            "u",
+        "xold",          "prox_mask",      "scaling",      "dupper",
+        "dlower",        "sense",          "M",            "Mu",
+        "v",             "bnb->bin_ids",   "bnb->tree",    "bnb->tree_WS",
+        "bnb->fixed_ids", "bnb->root_WS",  "bnb->RinvD",   "bnb->reg",
+        "bnb->xtmp",     "bnb->mark"};
+    const int k = (int)(sizeof(names) / sizeof(names[0]));
+    check(zqp_daqp_allocated(&w, &qp) == (perturb ? 0 : 1), g,
+          "a complete workspace passes");
+    null_each(g, &w, &qp, fields, names, k);
+    /* H's factor: Rinv, or RinvD for a diagonal H; neither is refused. */
+    {
+      void *keep = w.Rinv, *keep_d = w.RinvD;
+      w.Rinv = NULL;
+      w.RinvD = NULL;
+      check(zqp_daqp_allocated(&w, &qp) == 0, g,
+            "neither Rinv nor RinvD is refused");
+      w.RinvD = keep != NULL ? keep : keep_d;
+      check(zqp_daqp_allocated(&w, &qp) == 1, g, "RinvD alone passes");
+      w.Rinv = keep;
+      w.RinvD = keep_d;
+    }
+    w.settings = NULL;
+    free_daqp_workspace(&w);
+    free_daqp_ldp(&w);
+  }
+  /* Without general rows M is n x 0 and Mu NULL: neither is asked for. */
+  {
+    double ub[2] = {1, 2}, lb[2] = {0, 0};
+    DAQPProblem q2 = qp;
+    q2.m = 2;
+    q2.A = NULL;
+    q2.bupper = ub;
+    q2.blower = lb;
+    q2.sense = NULL;
+    memset(&w, 0, sizeof(w));
+    w.settings = &settings;
+    if (check(setup_daqp_main(&q2, &w, NULL, 0) >= 0, g, "a box's setup")) {
+      void *keep = w.M;
+      w.M = NULL;
+      check(w.Mu == NULL && zqp_daqp_allocated(&w, &q2) == 1, g,
+            "without rows M and Mu are not asked for");
+      w.M = keep;
+      w.settings = NULL;
+      free_daqp_workspace(&w);
+      free_daqp_ldp(&w);
+    }
+  }
+  /* The hook, through zqp_run_once(): the k-th setup from now loses v, and
+   * only that one. min 1/2 |x|^2 - x1 - x2, x1 + x2 <= 1: (1/2, 1/2). */
+  {
+    double H2[4] = {1, 0, 0, 1}, f2[2] = {-1, -1}, A2[2] = {1, 1};
+    double lo2[3] = {0, 0, -DAQP_INF}, up2[3] = {2, 2, 1};
+    const double x_want[2] = {0.5, 0.5};
+    zqp_problem p;
+    zqp_outcome out;
+    int flags[3], i, right = 1;
+    problem_of(&p, 2, 3, H2, f2, A2, lo2, up2, NULL);
+    outcome_alloc(&out, 2, 3);
+    zqp_daqp_drop_v(2);
+    for (i = 0; i < 3; i++) {
+      zqp_run_once(&p, &out);
+      flags[i] = out.setup_flag;
+      if (i != 1 && !(out.exitflag == DAQP_EXIT_OPTIMAL &&
+                      max_abs_diff(out.x, x_want, 2) <= want(1e-12)))
+        right = 0;
+    }
+    check(flags[0] == 1 && flags[1] == ZQP_EXIT_NO_MEMORY && flags[2] == 1 &&
+              out.exitflag == DAQP_EXIT_OPTIMAL && right,
+          g, "the hook's second setup is refused, the others solve");
+    zqp_run_once(&p, &out);
+    zqp_daqp_drop_v(1);
+    zqp_run_once(&p, &out);
+    check(out.setup_flag == ZQP_EXIT_NO_MEMORY &&
+              out.exitflag == ZQP_EXIT_NO_MEMORY && out.iterations == 0 &&
+              out.nodes == 0 && out.n_prox == 0 && out.reduced == 0,
+          g, "a refused setup's outcome");
+    /* A model: its setup refused leaves it not ready, and the next setup
+     * makes it. */
+    {
+      zqp_model *mdl = zqp_model_alloc();
+      zqp_outcome mo;
+      outcome_alloc(&mo, 2, 3);
+      if (check(mdl != NULL && zqp_model_init(mdl, &p), g, "a model")) {
+        zqp_daqp_drop_v(1);
+        check(zqp_model_setup(mdl, NULL) == ZQP_EXIT_NO_MEMORY &&
+                  mdl->ready == 0 && mdl->work.lam == NULL,
+              g, "a model's refused setup: not ready, its workspace zeroed");
+        zqp_daqp_drop_v(1);
+        zqp_model_solve(mdl, &mo);
+        check(mo.setup_flag == ZQP_EXIT_NO_MEMORY && mdl->ready == 0 &&
+                  mdl->solves == 0,
+              g, "a solve that sets the model up again, refused: no solve");
+        zqp_model_solve(mdl, &mo);
+        check(mdl->ready == 1 && mo.exitflag == DAQP_EXIT_OPTIMAL &&
+                  max_abs_diff(mo.x, x_want, 2) <= 1e-12 && mdl->solves == 1,
+              g, "the next solve sets it up and solves");
+      }
+      zqp_model_free(mdl);
+      outcome_free(&mo);
+    }
+    outcome_free(&out);
+  }
+  printf("%s %s: zqp_daqp_allocated() refuses each missing array; the"
+         " drop hook through a solve and a model\n",
+         verdict(start), g);
+  return failures - start;
+}
+
 int main(int argc, char **argv) {
   int i, groups_failed = 0, groups = 0;
   for (i = 1; i < argc; i++) {
@@ -1715,6 +1894,7 @@ int main(int argc, char **argv) {
   groups++, groups_failed += test_polish() > 0;
   groups++, groups_failed += test_model() > 0;
   groups++, groups_failed += test_binary() > 0;
+  groups++, groups_failed += test_alloc() > 0;
   if (perturb) {
     printf("%s canary: %d of %d groups saw their oracle move\n",
            groups_failed == groups ? "ok  " : "FAIL", groups_failed, groups);

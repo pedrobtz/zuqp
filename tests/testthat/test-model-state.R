@@ -782,7 +782,7 @@ test_that("a model whose allocation fails is refused and freed (#12)", {
       made <- tryCatch(make(problem), zuqp_error = function(e) e)
       fails <- k <= cases[[name]]$allocations
       if (fails) {
-        if (!inherits(made, "zuqp_error") ||
+        if (!inherits(made, "zuqp_alloc_error") ||
             !identical(conditionMessage(made), message)) {
           wrong <- c(wrong, paste(what, "was not refused as out of memory"))
         }

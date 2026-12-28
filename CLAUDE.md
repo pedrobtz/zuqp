@@ -49,7 +49,8 @@ Stage 3 (#8, 2026-12-27) added `qp_solve_quadprog()`. Stage 4 (#9,
 design's edge cases as regression tests, and `tools/run-benchmarks`.
 Stage 7 (#12, 2026-12-27) added the `alloc-failure` and `mutation`
 workflows and `ctest/zqp-test.c`, zuqp's plain C tested without R.
-Outside the stages, on 2026-12-28, #35 and #37 were fixed (D18 as
+Outside the stages, on 2026-12-28, #38 was fixed (DAQP's workspace
+checked after setup, `zuqp_alloc_error`), and #35 and #37 were fixed (D18 as
 amended): a branch and bound's incumbent on the proximal path is
 re-solved, and binaries with no curvature are regularised exactly. The
 re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
@@ -157,6 +158,11 @@ To be written as stages land; see design §4. So far:
   entry points, and so is `zqp_test_model_fail_alloc`, which arms
   `zqp_model_run.c`'s test hook `zqp_model_fail_alloc(k)`: the k-th
   allocation of the next model fails, and only that model's.
+  `zqp_test_drop_v` arms `zqp_run.c`'s `zqp_daqp_drop_v(k)`, which frees
+  `work->v` after the k-th DAQP setup, as a failed allocation leaves it.
+  After every setup that returns, `zqp_daqp_allocated()` checks DAQP's
+  workspace, and a missing array is `ZQP_EXIT_NO_MEMORY`, which the R
+  side raises as `zuqp_alloc_error` (zuqp#38).
   `R/model.R` validates as `zqp_prepare()` does and keeps only the
   pointer and `x`'s names in the list.
 - `R/qp-solve-quadprog.R` is `qp_solve_quadprog()`: quadprog's
@@ -188,7 +194,12 @@ To be written as stages land; see design §4. So far:
   `zqp_polish.c`, `zqp_model_run.c`) and checks them against generated
   problems, `daqp_quadprog()` and answers worked out by hand; it is the
   suite `mutation.yaml` runs, and its `--perturb` canary must fail every
-  group. None of `ctest/` is in the package tarball.
+  group. `alloc-test.c` (zuqp#38) links the same files with a second
+  build of DAQP, each file compiled with `-include hook.h`, whose
+  `malloc()` and `calloc()` go through `hook.c`'s counter; it fails each
+  allocation in turn in a forked child and must see no wrong success
+  (not on Windows, and not under `make sanitize`). None of `ctest/` is
+  in the package tarball.
 - `tools/alloc-exercise.R` is `alloc-failure.yaml`'s workload: every
   `.Call` path once, each result against its answer by hand; `startup`
   stops it before the first step, for the baseline.
@@ -304,7 +315,7 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 | `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
 | `maros-meszaros.yaml` | zuqp's own: the CI tier of Maros–Mészáros (`tools/maros-meszaros/ci-tier.R`), the 72 dense problems of qpbenchmark at a pinned commit, against `00README.QP` and the expected-failure list; gated by `changes.yml` |
 | `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |
-| `alloc-failure.yaml` | `alloc-failure.yml` over `tools/alloc-exercise.R`, weekly and on dispatch: R's allocations failed one at a time; `zuqp.so`'s own (DAQP's, which it never checks, design §11, and a model's arrays, which the test hook fails) exempt |
+| `alloc-failure.yaml` | `alloc-failure.yml` over `tools/alloc-exercise.R`, weekly and on dispatch: R's allocations failed one at a time; `zuqp.so`'s own (DAQP's, which it never checks and `ctest/alloc-test.c` fails one by one, design §11, and a model's arrays, which the test hook fails) exempt |
 | `mutation.yaml` | `mutation.yml`, Mull over the four plain-C files, `ctest/zqp-test` as the suite, built under AddressSanitizer; weekly and on dispatch, never gating |
 | `pkgdown.yaml` | the site, with `CLAUDE.md` and `AGENTS.md` kept off it |
 <!-- markdownlint-enable MD013 -->

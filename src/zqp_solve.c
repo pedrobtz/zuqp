@@ -21,8 +21,10 @@ SEXP zqp_solve_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
 
   zqp_run_once(&p, &out);
 
-  /* A setup DAQP refuses is an error, except INFEASIBLE, which is a status
-   * (design sections 5 and 10, D19). */
+  /* A workspace DAQP's setup left incomplete (zuqp#38), then a setup DAQP
+   * refuses, are errors, except INFEASIBLE, which is a status (design
+   * sections 5 and 10, D19). */
+  if (out.setup_flag == ZQP_EXIT_NO_MEMORY) zqp_alloc_error();
   if (out.setup_flag < 0 && out.setup_flag != DAQP_EXIT_INFEASIBLE) {
     snprintf(message, sizeof(message),
              "DAQP's setup refused the problem: %s (DAQP exit flag %d).",
@@ -30,4 +32,15 @@ SEXP zqp_solve_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
     zqp_raise("zuqp_setup_error", message);
   }
   return zqp_result(&p, &out, Rf_asLogical(s_raw) == TRUE);
+}
+
+/* For the tests (zuqp#38): the k-th DAQP setup from now, one-shot, a
+ * re-solve's or a model's, loses work->v as a failed allocation leaves it
+ * (zqp_daqp_drop_v()); 0 disarms it. */
+SEXP zqp_test_drop_v_call(SEXP s_k) {
+  if (TYPEOF(s_k) != INTSXP || XLENGTH(s_k) != 1 ||
+      INTEGER(s_k)[0] == NA_INTEGER || INTEGER(s_k)[0] < 0)
+    zqp_raise("zuqp_internal_error", "zqp_test_drop_v: k is not a count");
+  zqp_daqp_drop_v(INTEGER(s_k)[0]);
+  return R_NilValue;
 }

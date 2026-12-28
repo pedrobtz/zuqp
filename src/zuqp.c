@@ -24,6 +24,7 @@ static const R_CallMethodDef call_methods[] = {
   {"zqp_test_model_counts", (DL_FUNC)&zqp_test_model_counts_call, 0},
   {"zqp_test_foreign_pointer", (DL_FUNC)&zqp_test_foreign_pointer_call, 0},
   {"zqp_test_model_fail_alloc", (DL_FUNC)&zqp_test_model_fail_alloc_call, 1},
+  {"zqp_test_drop_v", (DL_FUNC)&zqp_test_drop_v_call, 1},
   {NULL, NULL, 0}
 };
 

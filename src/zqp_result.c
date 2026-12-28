@@ -156,6 +156,9 @@ static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
   zqp_fix_binaries(p, out->x, &q);
   zqp_alloc_outcome(&q, &o);
   zqp_run_once(&q, &o);
+  /* The leaf's workspace was freed: an incomplete one is an error, as for
+   * any solve (zuqp#38), not a re-solve that failed. */
+  if (o.setup_flag == ZQP_EXIT_NO_MEMORY) zqp_alloc_error();
   rs->code = o.exitflag;
   if (o.exitflag > 0) snap(&q, &o);
   pass = o.exitflag > 0 && !polish_and_check(&q, &o, &rs->kkt, 1) &&
