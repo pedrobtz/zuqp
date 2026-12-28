@@ -50,7 +50,9 @@
 #'   singular `H` only; `0` for none, so that a singular `H` is refused at
 #'   setup (`zuqp_setup_error`, status `"nonconvex"`); positive to
 #'   regularise every solve, a positive definite `H` included. A linear
-#'   program is always solved by proximal-point iterations. A finite
+#'   program is always solved by proximal-point iterations. zuqp makes an
+#'   automatic one positive for a QP whose every variable is boxed and
+#'   whose costs dwarf `H` (see [qp_solve()], "Exactness"). A finite
 #'   number.
 #' @param eq_reduction Elimination of equality constraints before the
 #'   solve: `0` when DAQP judges it worthwhile, `1` always, `-1` never.

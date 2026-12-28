@@ -57,7 +57,8 @@ re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
 A wrong binary choice is still open (#40). #42 gave a QP with small
 costs an `eta_prox` relative to them (D23's third remedy, Tolerance),
 and #47 scaled `H` and `f` of a QP that DAQP would take as diagonal
-(D23's Diagonal).
+(D23's Diagonal). #50 and #52 send a boxed QP whose costs dwarf `H` to
+DAQP's proximal path (D23's Proximal).
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -120,7 +121,12 @@ To be written as stages land; see design §4. So far:
   `zqp_form_costs()` scales a QP's `H` and `f` together when every
   off-diagonal entry is within `zero_tol` and the objective is below 1
   (`objective_exponent()`), and `zqp_unscale_objective()` undoes it
-  before a model's update. For D18 as amended
+  before a model's update. For D23's Proximal (zuqp#50, zuqp#52),
+  `zqp_form_prox()` sets `settings.eps_prox` from `user_eps_prox`,
+  positive for a boxed QP whose `kappa` is above `ZQP_PROX_RATIO`;
+  `zqp_form_costs()` calls it last and `zqp_fix_binaries()` for the
+  leaf, and a model's update re-factors `H` when it changes. For D18 as
+  amended
   (zuqp#35, zuqp#37), `zqp_regularise_binaries()` gives each binary with
   no curvature `delta` on `H`'s diagonal and `zqp_form_costs()` moves `f`
   and `fval_bound` to match; after a branch and bound on the proximal
@@ -260,6 +266,10 @@ These are fixed by the design before any code exists.
   (`zqp_form_eta()`) wherever `f`, `H` or a variable's bounds change, a
   hand-built `zqp_problem` in `ctest/` included, or a QP with small costs
   stops on DAQP's absolute 1e-6.
+- **`settings.eps_prox` is formed too** (D23's Proximal, zuqp#50): the
+  caller's is `user_eps_prox`, which every hand-built `zqp_problem` must
+  set; left at 0 by a `memset()`, `zqp_form_prox()` turns regularisation
+  off and a singular `H` is refused.
 
 ## Testing
 
@@ -317,9 +327,11 @@ Glass, planted optima) and `small_cost_diff()`, which compares in the
 problem's own units, for `test-small-costs.R` (D23), and three QPs of
 zuqp#42's sweep with optima certified by their active sets
 (`s1_small_cost_cases()`, checked by `active_set_certificate()`;
-`certified_diff()`). Test files define
-nothing at file scope: `devtools::test(shuffle = TRUE)` runs their top
-level out of order.
+`certified_diff()`). `kkt_certified()` certifies the KKT point of the
+active set a guess names, in base R, and `certified_leaf()` is
+enumeration's leaf from it, for `test-tiny-h.R` (zuqp#50, zuqp#52).
+Test files define nothing at file scope: `devtools::test(shuffle =
+TRUE)` runs their top level out of order.
 
 ## Continuous integration
 

@@ -138,10 +138,12 @@ test_that("DAQP is given a positive eps_prox only for a boxed QP above kappa 1e7
 
 test_that("a model's eps_prox follows its updates across the rule, warm as cold", {
   # model50.R's walk (zuqp#50): a pd_H problem at 1e-12, then updates that
-  # take it out of the rule and back by each route, f, H and the bounds.
+  # take it out of the rule and back by each route, f, H and the bounds (a
+  # variable's upper bound made infinite, then finite again).
   # Each warm solve against the cold solve of the problem the model holds
-  # (warm_cold_diff()), and the model's eps_prox against the cold
-  # problem's (daqp_view()). On main warm and cold differed on 14 of 360
+  # (warm_cold_diff()), on the same path (`regularised`, so that the model
+  # factored H again), and the model's eps_prox against the cold problem's
+  # (daqp_view()). On main warm and cold differed on 14 of 360
   # such solves.
   withr::local_seed(50)
   out <- list()
@@ -156,6 +158,8 @@ test_that("a model's eps_prox follows its updates across the rule, warm as cold"
       H_out = list(H = b$H * 1e-6),
       H_in = list(H = b$H * 1e-12),
       bounds = list(lower = b$lower * 2, upper = b$upper * 2),
+      unboxed = list(upper = c(Inf, b$upper[-1])),
+      boxed = list(upper = b$upper),
       out_again = list(f = b$f * 1e-9),
       bounds_back = list(lower = b$lower, upper = b$upper),
       in_again = list(f = b$f)
@@ -166,8 +170,12 @@ test_that("a model's eps_prox follows its updates across the rule, warm as cold"
         p <- updated(p, steps[[name]])
       }
       eps <- model_settings(m)$eps_prox
+      warm <- qp_solve_model(m)
+      cold <- cold_of(p)
       diff <- c(
-        warm_cold_diff(p, qp_solve_model(m), cold_of(p), tol = 1e-7),
+        warm_cold_diff(p, warm, cold, tol = 1e-7),
+        # A new eps_prox is a new factor: the model's path is the cold one's.
+        if (!identical(warm$regularised, cold$regularised)) "regularised",
         if (!identical(eps, daqp_view(p)$settings$eps_prox)) {
           sprintf("eps_prox %g, cold %g", eps, daqp_view(p)$settings$eps_prox)
         }
@@ -175,7 +183,7 @@ test_that("a model's eps_prox follows its updates across the rule, warm as cold"
       out[[sprintf("%d %s", i, name)]] <- c(eps = eps, diffs = length(diff))
     }
   }
-  forced <- c("setup", "f_in", "H_in", "bounds", "in_again")
+  forced <- c("setup", "f_in", "H_in", "bounds", "boxed", "in_again")
   want <- lapply(names(out), function(key) {
     c(eps = if (sub("^[0-9]+ ", "", key) %in% forced) 1e-6 else -1e-6, diffs = 0)
   })

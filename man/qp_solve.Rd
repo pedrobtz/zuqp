@@ -138,6 +138,15 @@ it sums, must be at most \code{1e-4}. A result that fails is
 \code{"optimal_inexact"}, with \code{x} and without success, and \code{code} stays
 DAQP's 1. A semidefinite \code{H} with small costs in its null space is the
 case scaling cannot reach.
+
+Costs that dwarf \code{H} are the opposite case (D23, zuqp#50). When
+\code{max(abs(f))} is more than \code{1e7} times \code{max(abs(diag(H)))} times the
+largest size of a bound (and 1), every variable has two finite bounds,
+binaries included, and \code{eps_prox} is automatic, DAQP is given \code{eps_prox}
+made positive: it then solves the problem by proximal-point iterations,
+\code{regularised} is \code{TRUE}, and the check above applies. In a direction
+where \code{H} is far flatter than \code{abs(eps_prox)}, \code{x} can be off while the
+value is right.
 }
 
 \section{Binary constraints}{
