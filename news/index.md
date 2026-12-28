@@ -140,6 +140,25 @@
   with costs of 1 or more and a tiny `H` is not reached. DAQP’s test is
   reported upstream as darnstrom/daqp#318.
 
+- A QP whose costs dwarf a tiny `H`, every variable boxed, is solved at
+  its optimum ([\#50](https://github.com/pedrobtz/zuqp/issues/50)), and
+  so is a branch and bound of one
+  ([\#52](https://github.com/pedrobtz/zuqp/issues/52)). DAQP forms `x`
+  from differences of numbers of size `max(abs(f)) / H`, and for a
+  positive definite `H` times 1e-10 with costs of order 1 it returned
+  points off their constraints, or off the optimum, as `"optimal"`; with
+  binaries, 89 of 90 such MIQPs were wrong successes. When `max(abs(f))`
+  is more than 1e7 times `max(abs(diag(H)))` times the largest size of a
+  bound (and 1), every variable has two finite bounds and `eps_prox` is
+  automatic, zuqp now gives DAQP that `eps_prox` made positive, so that
+  it solves the problem by proximal-point iterations, which D23’s check
+  and the re-solve of a branch and bound then cover. `regularised` is
+  `TRUE` for these. In the families that found it, every result is right
+  at every scale down to `H` times 1e-100. Every other problem is solved
+  as before, to the bit, and an `eps_prox` you set is used as it is. In
+  directions where `H` is far flatter than 1e-6, `x` can be off while
+  the value is right.
+
 - A QP with a singular `H` whose costs are small is solved at its
   optimum ([\#42](https://github.com/pedrobtz/zuqp/issues/42)). DAQP’s
   automatic `eta_prox` stops the proximal iterations when the

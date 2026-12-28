@@ -199,6 +199,14 @@ it sums, must be at most <code>1e-4</code>. A result that fails is
 <code>"optimal_inexact"</code>, with <code>x</code> and without success, and <code>code</code> stays
 DAQP's 1. A semidefinite <code>H</code> with small costs in its null space is the
 case scaling cannot reach.</p>
+<p>Costs that dwarf <code>H</code> are the opposite case (D23, zuqp#50). When
+<code>max(abs(f))</code> is more than <code>1e7</code> times <code>max(abs(diag(H)))</code> times the
+largest size of a bound (and 1), every variable has two finite bounds,
+binaries included, and <code>eps_prox</code> is automatic, DAQP is given <code>eps_prox</code>
+made positive: it then solves the problem by proximal-point iterations,
+<code>regularised</code> is <code>TRUE</code>, and the check above applies. In a direction
+where <code>H</code> is far flatter than <code>abs(eps_prox)</code>, <code>x</code> can be off while the
+value is right.</p>
     </div>
     <div class="section level2">
     <h2 id="binary-constraints">Binary constraints<a class="anchor" aria-label="anchor" href="#binary-constraints"></a></h2>

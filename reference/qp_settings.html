@@ -108,7 +108,9 @@ automatic, with <code>abs(eps_prox)</code> as its size, which regularises a
 singular <code>H</code> only; <code>0</code> for none, so that a singular <code>H</code> is refused at
 setup (<code>zuqp_setup_error</code>, status <code>"nonconvex"</code>); positive to
 regularise every solve, a positive definite <code>H</code> included. A linear
-program is always solved by proximal-point iterations. A finite
+program is always solved by proximal-point iterations. zuqp makes an
+automatic one positive for a QP whose every variable is boxed and
+whose costs dwarf <code>H</code> (see <code><a href="qp_solve.html">qp_solve()</a></code>, "Exactness"). A finite
 number.</p></dd>
 
 

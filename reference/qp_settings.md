@@ -63,7 +63,11 @@ qp_settings(
   only; `0` for none, so that a singular `H` is refused at setup
   (`zuqp_setup_error`, status `"nonconvex"`); positive to regularise
   every solve, a positive definite `H` included. A linear program is
-  always solved by proximal-point iterations. A finite number.
+  always solved by proximal-point iterations. zuqp makes an automatic
+  one positive for a QP whose every variable is boxed and whose costs
+  dwarf `H` (see
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md),
+  "Exactness"). A finite number.
 
 - eq_reduction:
 
