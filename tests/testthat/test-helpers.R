@@ -651,7 +651,8 @@ test_that("kkt_certified() certifies the KKT point a guess names, and only it", 
   fixed <- updated(p, list(lower = c(-1, -1), upper = c(-1, 1)))
   empty <- updated(p, list(A = matrix(1, 1, 2), bl = 5, bu = Inf))
   near <- function(o, x, mu, value) {
-    max(abs(o$x - x)) <= 1e-14 && max(abs(o$mu - mu)) <= 1e-14 &&
+    max(abs(o$x - x)) <= 1e-14 &&
+      max(abs(o$mu - mu)) <= 1e-14 &&
       abs(o$value - value) <= 1e-14
   }
   leaf <- certified_leaf(p)

@@ -29,14 +29,18 @@ test_that("a boxed QP whose costs dwarf H is solved at its certified optimum", {
       if (is.null(o)) {
         o <- kkt_certified(p, cold_of(p, qp_settings(eps_prox = 1e-6))$x)
       }
-      if (is.null(o)) next
+      if (is.null(o)) {
+        next
+      }
       certified <- certified + 1L
       diff <- c(
         if (!isTRUE(res$success)) sprintf("status %s", res$status),
         if (isTRUE(res$success) && rel_err(res$x, o$x) > 1e-8) {
           sprintf("x off by %g", rel_err(res$x, o$x))
         },
-        if (isTRUE(res$success) && abs(res$value - o$value) > 1e-8 * abs(o$value)) {
+        if (
+          isTRUE(res$success) && abs(res$value - o$value) > 1e-8 * abs(o$value)
+        ) {
           sprintf("value %.12g, certified %.12g", res$value, o$value)
         },
         if (!isTRUE(res$regularised)) "not on the proximal path"
@@ -44,7 +48,10 @@ test_that("a boxed QP whose costs dwarf H is solved at its certified optimum", {
       if (length(diff)) out[[sprintf("%d at %g", i, s)]] <- diff
     }
   }
-  expect_identical(list(certified = certified, out = out), list(certified = 120L, out = list()))
+  expect_identical(
+    list(certified = certified, out = out),
+    list(certified = 120L, out = list())
+  )
 })
 
 test_that("a boxed MIQP whose costs dwarf H finds its enumerated optimum", {
@@ -95,7 +102,12 @@ test_that("DAQP is given a positive eps_prox only for a boxed QP above kappa 1e7
   down <- function(x) x * (1 - .Machine$double.eps / 2)
   expect_gt(up(1e7), 1e7)
   expect_lt(down(1e7), 1e7)
-  p <- qp_problem(diag(c(1, 0.5)), c(up(1e7), -up(1e7) / 2), lower = -1, upper = 1)
+  p <- qp_problem(
+    diag(c(1, 0.5)),
+    c(up(1e7), -up(1e7) / 2),
+    lower = -1,
+    upper = 1
+  )
   below <- updated(p, list(f = c(1e7, -5e6)))
   res <- lapply(list(below = below, above = p), cold_of)
   expect_identical(
@@ -186,7 +198,10 @@ test_that("a model's eps_prox follows its updates across the rule, warm as cold"
   }
   forced <- c("setup", "f_in", "H_in", "bounds", "boxed", "in_again")
   want <- lapply(names(out), function(key) {
-    c(eps = if (sub("^[0-9]+ ", "", key) %in% forced) 1e-6 else -1e-6, diffs = 0)
+    c(
+      eps = if (sub("^[0-9]+ ", "", key) %in% forced) 1e-6 else -1e-6,
+      diffs = 0
+    )
   })
   names(want) <- names(out)
   expect_identical(out, want)
@@ -222,7 +237,10 @@ test_that("a problem below the rule reaches DAQP with the caller's eps_prox", {
     vapply(problems, function(p) daqp_view(p, settings)$settings$eps_prox, 1)
   }
   expect_identical(
-    list(default = unique(eps(qp_settings())), set = unique(eps(qp_settings(eps_prox = 1e-5)))),
+    list(
+      default = unique(eps(qp_settings())),
+      set = unique(eps(qp_settings(eps_prox = 1e-5)))
+    ),
     list(default = -1e-6, set = 1e-5)
   )
 })
