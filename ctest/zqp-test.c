@@ -482,6 +482,60 @@ static void test_eta(const char *g) {
   eta_case(g, 1, 1e8, 1e3, 1e-300, -1, d, -1, "a floor of 10: DAQP's own");
 }
 
+/* zuqp#47: a QP whose off-diagonal entries are within zero_tol has H and f
+ * scaled together by 2^k, the larger of max|H_ij| and max|f| into [1, 2),
+ * with fval_bound and
+ * abs_subopt; the objective is the caller's, eta is formed from the scaled
+ * costs, and zqp_unscale_objective() gives back the caller's H and f to the
+ * bit. H = [[2, 1], [1, 2]] 1e-11, f = -(1, 1) 1e-11: k = 36. An exactly
+ * diagonal H, one whose max|H_ij| is 1, and costs of 1 are left. */
+static void test_hscale(const char *g) {
+  const double H0[4] = {2e-11, 1e-11, 1e-11, 2e-11}, f0[2] = {-1e-11, -1e-11};
+  const double x[2] = {1.0 / 3, 1.0 / 3};
+  double H[4], f[2], lo[2] = {-10, -10}, up[2] = {10, 10}, before;
+  zqp_problem p;
+  int i, same = 1;
+  memcpy(H, H0, sizeof(H));
+  memcpy(f, f0, sizeof(f));
+  problem_of(&p, 2, 2, H, f, NULL, lo, up, NULL);
+  before = zqp_objective(&p, x);
+  p.user_fval_bound = 3e-12;
+  p.user_abs_subopt = 1e-15;
+  zqp_form_costs(&p);
+  for (i = 0; i < 4; i++) same = same && H[i] == ldexp(H0[i], 36);
+  for (i = 0; i < 2; i++) same = same && f[i] == ldexp(f0[i], 36);
+  check(p.f_exp == 36 && same, g, "hscale: H and f times 2^36");
+  check(p.settings.fval_bound == ldexp(3e-12, 36) &&
+            p.settings.abs_subopt == ldexp(1e-15, 36),
+        g, "hscale: fval_bound and abs_subopt times 2^36");
+  check(p.settings.eta_prox == DAQP_AUTO_ETA_CAP * ldexp(1e-11, 36), g,
+        "hscale: eta from the scaled costs");
+  check(zqp_objective(&p, x) == before, g,
+        "hscale: the objective is the caller's, to the bit");
+  zqp_unscale_objective(&p);
+  same = p.f_exp == 0;
+  for (i = 0; i < 4; i++) same = same && H[i] == H0[i];
+  for (i = 0; i < 2; i++) same = same && f[i] == f0[i];
+  check(same, g, "hscale: unscaled, the caller's H and f to the bit");
+  /* Left: H exactly diagonal; max|H_ij| of 1. */
+  H[0] = H[3] = 2e-11;
+  H[1] = H[2] = 0;
+  zqp_form_costs(&p);
+  check(p.f_exp == 0 && H[0] == 2e-11 && f[0] == -1e-11, g,
+        "hscale: an exactly diagonal H is left");
+  H[0] = 1;
+  H[1] = H[2] = 1e-11;
+  zqp_form_costs(&p);
+  check(p.f_exp == 0 && H[0] == 1 && H[1] == 1e-11, g,
+        "hscale: max|H_ij| of 1 is left");
+  /* Tiny H, costs of 1: f bounds k, so nothing is scaled. */
+  H[0] = H[3] = 2e-11;
+  f[0] = 1;
+  zqp_form_costs(&p);
+  check(p.f_exp == 0 && H[0] == 2e-11 && f[0] == 1, g,
+        "hscale: max|f| of 1 is left");
+}
+
 static int test_scale(void) {
   const char *g = "scale";
   int start = failures;
@@ -508,8 +562,10 @@ static int test_scale(void) {
             p.settings.fval_bound == want(3) && p.settings.abs_subopt == 0.25,
         g, "f = 0 is not scaled");
   test_eta(g);
+  test_hscale(g);
   printf("%s %s: the exponent, f and the settings at the threshold and the"
-         " cap; eta_prox relative to a QP's small costs\n",
+         " cap; eta_prox relative to a QP's small costs; a QP's H and f"
+         " scaled when DAQP would take H for diagonal\n",
          verdict(start), g);
   return failures - start;
 }

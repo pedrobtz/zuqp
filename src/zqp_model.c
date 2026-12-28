@@ -212,7 +212,7 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   const int sides = s_bl != R_NilValue || s_bu != R_NilValue ||
                     s_lower != R_NilValue || s_upper != R_NilValue;
   double *lo = NULL, *up = NULL, *A = NULL;
-  int mask = 0, flag, i, j;
+  int mask = 0, flag, i, j, k0, reform;
 
   /* Everything is checked first, and into R_alloc() buffers: an error
    * leaves the model as it was (the unwind guard). */
@@ -255,7 +255,15 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   }
 
   /* From here to DAQP's flag nothing calls R: the model takes the whole
-   * update, and DAQP forms it. */
+   * update, and DAQP forms it. A QP's f, H or bounds form its costs again
+   * (eta's floor reads H and the bounds, zuqp#42), an LP's f too. A QP
+   * whose H was scaled (zuqp#47) holds H, and f without exact
+   * regularisation, times 2^f_exp: back to the caller's units first,
+   * exactly, so that the update writes into them. */
+  k0 = p->f_exp;
+  reform = p->H != NULL ? s_f != R_NilValue || sides || s_H != R_NilValue
+                        : s_f != R_NilValue;
+  if (reform) zqp_unscale_objective(p);
   if (s_f != R_NilValue) {
     /* The caller's costs: kept apart under exact regularisation (zuqp#35),
      * else in f, to be scaled again (D23). */
@@ -284,13 +292,13 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
    * H change, which move its linear part and constant. The exponent,
    * fval_bound and abs_subopt follow. A power of two does not move the
    * optimal working set, so the warm start stands. */
-  if (s_f != R_NilValue || (p->reg != NULL && (sides || s_H != R_NilValue))) {
+  if (reform) {
     zqp_form_costs(p);
-    mask |= DAQP_UPDATE_v;
-  } else if (sides || s_H != R_NilValue) {
-    /* zuqp#42: H's diagonal and the bounds set eta's floor. eta is a
+    if (s_f != R_NilValue || p->reg != NULL) mask |= DAQP_UPDATE_v;
+    /* A new exponent moves every entry of H and f (zuqp#47). eta is a
      * setting, read at each solve, so DAQP needs no update for it. */
-    zqp_form_eta(p);
+    if (p->H != NULL && p->f_exp != k0)
+      mask |= DAQP_UPDATE_Rinv | DAQP_UPDATE_v;
   }
   if (mask == 0) return R_NilValue;
   flag = zqp_model_update(mdl, mask);
