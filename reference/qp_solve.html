@@ -120,11 +120,11 @@ none; named from <code>colnames(H)</code>, else <code>names(f)</code>.</p></li>
 <code>"constrained_point"</code>, <code>"unsupported"</code>, or <code>"unknown"</code> for an exit flag
 this version of zuqp does not know. <code>"optimal_inexact"</code> is DAQP's, or
 zuqp's when DAQP's optimum fails its KKT check (see "Exactness") or
-the re-solve of a branch and bound's incumbent (see "Binary
+the checks of a branch and bound's incumbent (see "Binary
 constraints").</p></li>
 <li><p><code>success</code>: <code>TRUE</code> for <code>"optimal"</code> and <code>"soft_optimal"</code>, and for
 <code>"optimal_inexact"</code> on a problem with binary constraints, where a
-singular <code>H</code> makes it routine, unless zuqp's re-solve gave that status;
+singular <code>H</code> makes it routine, unless zuqp's checks gave that status;
 <code>FALSE</code> otherwise, <code>"feasible"</code> included; never <code>NA</code>.
 <code>status == "optimal"</code> is the strict test.</p></li>
 <li><p><code>duals</code>: DAQP's multipliers, bounds first then the rows of <code>A</code>:
@@ -235,9 +235,13 @@ at its side, as a continuous problem, and reports that point. When the
 leaf's optimum is better than the incumbent by more than <code>1e-8</code> of the
 objective's terms (<code>sum(abs(f * x)) + sum(abs(H * outer(x, x))) / 2</code>),
 or the leaf fails the check of "Exactness", the result is
-<code>"optimal_inexact"</code> without success, and <code>code</code> stays DAQP's. This
-checks the incumbent's leaf, not the choice of leaf: a wrong binary can
-still come back as a success.</p>
+<code>"optimal_inexact"</code> without success, and <code>code</code> stays DAQP's.</p>
+<p>The leaf's multipliers then bound every other leaf. When they cannot
+rule out a better one, zuqp solves each leaf one binary away that they
+leave open, and a better one is the point reported: a success with one
+binary or when its own multipliers rule out every other leaf, and
+<code>"optimal_inexact"</code> without success otherwise. A better leaf two or more
+binaries away is not searched for.</p>
 <p>A binary variable whose row and column of <code>H</code> are zero is given the term
 <code>delta / 2 * (x - lower) * (x - upper)</code>, with <code>delta</code> the largest
 diagonal entry of <code>H</code>. It is 0 at both sides, so the problem is the

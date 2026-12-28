@@ -113,9 +113,9 @@
   through a term that is 0 at both of its sides, so the problem is
   unchanged; `value` and `fval_bound` stay the caller’s, and
   `regularised` can then be `FALSE`. The re-solve costs one continuous
-  solve, about 0.03 ms at 20 variables. It checks the incumbent’s leaf,
-  not the choice of leaf, so a wrong binary can still come back as a
-  success ([\#40](https://github.com/pedrobtz/zuqp/issues/40)).
+  solve, about 0.03 ms at 20 variables. It checks the incumbent’s leaf;
+  the choice of leaf is checked too since
+  [\#40](https://github.com/pedrobtz/zuqp/issues/40) (below).
 
 - The re-solve of a branch and bound’s leaf now passes D23’s KKT check
   only when it is good to 1e-8 of the problem’s terms, not 1e-4
@@ -158,6 +158,20 @@
   as before, to the bit, and an `eps_prox` you set is used as it is. In
   directions where `H` is far flatter than 1e-6, `x` can be off while
   the value is right.
+
+- A branch and bound on the proximal path now checks its choice of
+  binaries, not only the leaf it chose
+  ([\#40](https://github.com/pedrobtz/zuqp/issues/40)). When the
+  re-solve of the incumbent’s leaf passes, its multipliers bound every
+  other leaf; when they cannot rule out a better one, zuqp solves the
+  leaves one binary away that they leave open. A better one is the point
+  reported: a success with one binary, or when its own multipliers rule
+  out every other leaf, and `"optimal_inexact"` with `success = FALSE`
+  otherwise. In the sweeps that found it, the last two wrong successes
+  go (a Klee–Minty cube now reaches `(0, 0, 1e7)`), and no right result
+  loses its success. Such a branch and bound takes 1.2 to 1.7 times as
+  long in the median; a positive definite `H` and problems without
+  binaries are untouched.
 
 - A QP with a singular `H` whose costs are small is solved at its
   optimum ([\#42](https://github.com/pedrobtz/zuqp/issues/42)). DAQP’s
