@@ -367,8 +367,9 @@ s1_small_cost_cases <- function() {
 # largest term it sums, every active side is met and every other bound and
 # row too, to `tol` relative to the side and 1, each multiplier has its
 # side's sign (at most 0 at a lower side, at least 0 at an upper one) to
-# `sign_tol` of max|f|, and `value` is the objective at x, to 1e-12 of its
-# terms. For a convex
+# `sign_tol` of max|f|, but for an equality (its two sides the same, a fixed
+# binary among them), whose multiplier has either sign, and `value` is the
+# objective at x, to 1e-12 of its terms. For a convex
 # problem a KKT point is optimal, so this certifies the optimum with none
 # of zuqp's code and no solver.
 active_set_certificate <- function(case, tol = 1e-12, sign_tol = 1e-10) {
@@ -380,6 +381,7 @@ active_set_certificate <- function(case, tol = 1e-12, sign_tol = 1e-10) {
   M <- rbind(diag(n), p$A)
   on <- which(o$active > 0)
   side <- ifelse(o$active[on] == 1, lo[on], up[on])
+  signed <- lo[on] != up[on]
   E <- M[on, , drop = FALSE]
   g <- as.vector(p$H %*% o$x) + p$f + as.vector(crossprod(E, o$mu))
   terms <- max(abs(sweep(p$H, 2, o$x, `*`)), abs(p$f), abs(E * o$mu))
@@ -397,8 +399,8 @@ active_set_certificate <- function(case, tol = 1e-12, sign_tol = 1e-10) {
     },
     if (any(v < lo - max(slack) | v > up + max(slack))) "infeasible",
     if (
-      any(o$mu[o$active[on] == 1] > sign_tol * max(abs(p$f))) ||
-        any(o$mu[o$active[on] == 2] < -sign_tol * max(abs(p$f)))
+      any(o$mu[signed & o$active[on] == 1] > sign_tol * max(abs(p$f))) ||
+        any(o$mu[signed & o$active[on] == 2] < -sign_tol * max(abs(p$f)))
     ) {
       "a multiplier of the wrong sign"
     },
@@ -407,6 +409,68 @@ active_set_certificate <- function(case, tol = 1e-12, sign_tol = 1e-10) {
     }
   )
   if (is.null(out)) character() else out
+}
+
+# zuqp#50: the KKT point of the active set that `x` suggests, certified by
+# active_set_certificate(), as list(x, active, mu, value), or NULL. Each
+# bound and row within `tol` of a finite side (relative to the side and 1)
+# is taken as active there, and the KKT system of that set, H x + f + E' mu
+# = 0 and E x = e, is solved by SVD in base R (singular values below 1e-14
+# of the first dropped). Tried at `tol` 1e-9, 1e-7, 1e-5 and 1e-3 in turn, so
+# that a guess a little off still names its set. The guess may come from
+# any solver: it is checked, never trusted, and for a convex problem a KKT
+# point is optimal.
+kkt_certified <- function(problem, x) {
+  n <- length(problem$f)
+  r <- if (is.null(problem$A)) 0L else nrow(problem$A)
+  lo <- c(rep_len(problem$lower, n), rep_len(problem$bl, r))
+  up <- c(rep_len(problem$upper, n), rep_len(problem$bu, r))
+  M <- rbind(diag(n), problem$A)
+  v <- as.vector(M %*% x)
+  for (tol in c(1e-9, 1e-7, 1e-5, 1e-3)) {
+    at_lo <- is.finite(lo) & abs(v - lo) <= tol * pmax(1, abs(lo))
+    at_up <- !at_lo & is.finite(up) & abs(v - up) <= tol * pmax(1, abs(up))
+    active <- ifelse(at_lo, 1L, ifelse(at_up, 2L, 0L))
+    on <- which(active > 0)
+    k <- length(on)
+    E <- M[on, , drop = FALSE]
+    K <- rbind(cbind(problem$H, t(E)), cbind(E, matrix(0, k, k)))
+    rhs <- c(-problem$f, ifelse(active[on] == 1, lo[on], up[on]))
+    s <- svd(K)
+    keep <- s$d > 1e-14 * s$d[1]
+    u <- crossprod(s$u[, keep, drop = FALSE], rhs) / s$d[keep]
+    sol <- as.vector(s$v[, keep, drop = FALSE] %*% u)
+    xs <- sol[seq_len(n)]
+    o <- list(
+      x = xs,
+      active = active,
+      mu = sol[n + seq_len(k)],
+      value = sum(problem$f * xs) + 0.5 * sum(xs * (problem$H %*% xs))
+    )
+    if (!length(active_set_certificate(list(problem = problem, optimum = o)))) {
+      return(o)
+    }
+  }
+  NULL
+}
+
+# A leaf for enumerate_binaries() (zuqp#52): `solve` (qp_solve() through
+# cold_of()) of the leaf with eps_prox 1e-6, then with the defaults, each
+# point a guess for kkt_certified(); NULL when the first calls the leaf
+# infeasible. A leaf no guess certifies is an error, so the oracle never
+# takes a leaf on trust.
+certified_leaf <- function(problem, solve = cold_of) {
+  for (eps in c(1e-6, -1e-6)) {
+    res <- solve(problem, qp_settings(eps_prox = eps))
+    if (identical(res$status, "infeasible") && eps > 0) {
+      return(NULL)
+    }
+    o <- if (all(is.finite(res$x))) kkt_certified(problem, res$x)
+    if (!is.null(o)) {
+      return(o[c("x", "value")])
+    }
+  }
+  stop("certified_leaf: no guess is a certified KKT point")
 }
 
 # How `res`, a solve of case$problem, differs from its certified optimum, as

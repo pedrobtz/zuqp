@@ -15,7 +15,9 @@
  *   scale       zqp_form_costs() (D23) at the edges of its threshold and
  *               of its exponent, against ldexp() and frexp() by hand;
  *               zqp_form_eta() (zuqp#42) either side of max|f| = 1, with
- *               the caller's eta_prox and dual_tol, and at its floor.
+ *               the caller's eta_prox and dual_tol, and at its floor;
+ *               zqp_form_prox() (zuqp#50) either side of ZQP_PROX_RATIO,
+ *               with the bounds, and the problems and settings it leaves.
  *   stationarity  zqp_relative_stationarity() on problems worked out by
  *               hand; zqp_kkt_passes() either side of ZQP_KKT_TOL, and of
  *               ZQP_BNB_TOL for a branch and bound's leaf (zuqp#40).
@@ -111,6 +113,7 @@ static void problem_of(zqp_problem *p, int n, int m, double *H, double *f,
   p->user_fval_bound = p->settings.fval_bound;
   p->user_abs_subopt = p->settings.abs_subopt;
   p->user_eta_prox = p->settings.eta_prox;
+  p->user_eps_prox = p->settings.eps_prox;
 }
 
 /* An outcome's arrays, every field set to a value no solve leaves, so that
@@ -536,6 +539,64 @@ static void test_hscale(const char *g) {
         "hscale: max|f| of 1 is left");
 }
 
+/* zqp_form_prox() (zuqp#50, zuqp#52) through zqp_form_costs(), which calls
+ * it last, on min 1/2 (h x0^2 + h/2 x1^2) + big x0 - big/2 x1 over the box
+ * [-b, b]^2 (b = 0: x1 without an upper bound), the caller's eps_prox
+ * `user`: the eps_prox it leaves, against `eps` by hand. kappa is
+ * big / (h max(1, b)), and above ZQP_PROX_RATIO DAQP's automatic size is
+ * made positive. H is exactly diagonal, so nothing is scaled (zuqp#47). */
+static void prox_case(const char *g, int is_qp, double h, double b,
+                      double big, double user, double eps, const char *what) {
+  double H[4] = {0, 0, 0, 0}, f[2], lo[2], up[2];
+  zqp_problem p;
+  char msg[160];
+  H[0] = h;
+  H[3] = h / 2;
+  f[0] = big;
+  f[1] = -big / 2;
+  lo[0] = lo[1] = b > 0 ? -b : -1;
+  up[0] = b > 0 ? b : 1;
+  up[1] = b > 0 ? b : DAQP_INF;
+  problem_of(&p, 2, 2, is_qp ? H : NULL, f, NULL, lo, up, NULL);
+  p.user_eps_prox = user;
+  p.settings.eps_prox = -7; /* overwritten from the caller's */
+  zqp_form_costs(&p);
+  snprintf(msg, sizeof(msg), "%s: eps_prox %.17g, not %.17g", what,
+           p.settings.eps_prox, eps);
+  check(p.settings.eps_prox == want(eps), g, msg);
+  snprintf(msg, sizeof(msg), "%s: f and H as given", what);
+  check(p.f_exp == 0 && f[0] == big && (!is_qp || H[0] == h), g, msg);
+}
+
+static void test_prox(const char *g) {
+  const double e = DAQP_DEFAULT_EPS_PROX; /* -1e-6, automatic */
+  const double r = ZQP_PROX_RATIO;
+  /* kappa either side of ZQP_PROX_RATIO, by one bit. */
+  prox_case(g, 1, 1, 1, r, e, e, "kappa 1e7");
+  prox_case(g, 1, 1, 1, nextafter(r, 0), e, e, "kappa below 1e7");
+  prox_case(g, 1, 1, 1, nextafter(r, DAQP_INF), e, -e, "kappa above 1e7");
+  prox_case(g, 1, 1, 1, -nextafter(r, DAQP_INF), e, -e,
+            "kappa above 1e7, the larger cost negative");
+  /* The bounds' size counts, and below 1 counts as 1; H's too. */
+  prox_case(g, 1, 1, 10, 10 * r, e, e, "bounds 10, kappa 1e7");
+  prox_case(g, 1, 1, 10, nextafter(10 * r, DAQP_INF), e, -e,
+            "bounds 10, kappa above 1e7");
+  prox_case(g, 1, 1, 0.5, nextafter(r, DAQP_INF), e, -e,
+            "bounds 0.5 count as 1");
+  prox_case(g, 1, 1e-12, 1, nextafter(1e-12 * r, DAQP_INF), e, -e,
+            "H 1e-12, costs 1e-5");
+  prox_case(g, 1, 1e-12, 1, 1, e, -e, "H 1e-12, costs 1");
+  /* Left as they are: a variable without two finite bounds, an LP, H with
+   * no curvature, and an eps_prox the caller set. */
+  prox_case(g, 1, 1, 0, 1e300, e, e, "a variable without an upper bound");
+  prox_case(g, 0, 1, 1, 1e300, e, e, "an LP");
+  prox_case(g, 1, 0, 1, 1e300, e, e, "H of zeros");
+  prox_case(g, 1, 1, 1, 1e300, 1e-5, 1e-5, "eps_prox 1e-5, set");
+  prox_case(g, 1, 1, 1, 1e300, 0, 0, "eps_prox 0, set");
+  prox_case(g, 1, 1, 1, 1e300, -1e-4, 1e-4, "automatic eps_prox of 1e-4");
+  prox_case(g, 1, 1, 1, 1e300, e, -e, "costs 1e300");
+}
+
 static int test_scale(void) {
   const char *g = "scale";
   int start = failures;
@@ -563,9 +624,11 @@ static int test_scale(void) {
         g, "f = 0 is not scaled");
   test_eta(g);
   test_hscale(g);
+  test_prox(g);
   printf("%s %s: the exponent, f and the settings at the threshold and the"
          " cap; eta_prox relative to a QP's small costs; a QP's H and f"
-         " scaled when DAQP would take H for diagonal\n",
+         " scaled when DAQP would take H for diagonal; eps_prox made positive"
+         " for a boxed QP whose costs dwarf H\n",
          verdict(start), g);
   return failures - start;
 }
@@ -1603,6 +1666,36 @@ static int test_binary(void) {
               qsense[0] == DAQP_ACTIVE + DAQP_IMMUTABLE && qsense[1] == 0 &&
               qlo[2] == -DAQP_INF && qup[2] == 4.5,
           g, "without reg the leaf shares H and f; x0 = 0.6 fixed at 1");
+  }
+
+  /* The leaf's own eps_prox (zuqp#52): formed from the leaf, whose x0 is
+   * fixed, so its kappa is max|f| / (1 * 5). Costs of 1, then x1's cost
+   * -1e8 (kappa 2e7, and DAQP's automatic size made positive), then the
+   * same with eps_prox 0, the caller's, which stands. */
+  {
+    pair pp;
+    const double x[2] = {0.6, 3};
+    const double user[3] = {DAQP_DEFAULT_EPS_PROX, DAQP_DEFAULT_EPS_PROX, 0};
+    const double cost[3] = {-1, -1e8, -1e8};
+    const double eps[3] = {DAQP_DEFAULT_EPS_PROX, -DAQP_DEFAULT_EPS_PROX, 0};
+    double qlo[3], qup[3];
+    int qsense[3], c;
+    zqp_problem q;
+    for (c = 0; c < 3; c++) {
+      pair_of(&pp);
+      pp.f[1] = cost[c];
+      pp.p.user_eps_prox = user[c];
+      q.blower = qlo;
+      q.bupper = qup;
+      q.sense = qsense;
+      q.H = NULL;
+      zqp_fix_binaries(&pp.p, x, &q);
+      snprintf(msg, sizeof(msg), "the leaf's eps_prox at cost %g: %g, not %g",
+               cost[c], q.settings.eps_prox, eps[c]);
+      check(q.settings.eps_prox == want(eps[c]) &&
+                q.user_eps_prox == user[c],
+            g, msg);
+    }
   }
 
   /* The gap, relative to the terms: at x_re = (0, 4.5) J = -4.5, the terms

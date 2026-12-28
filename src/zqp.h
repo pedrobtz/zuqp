@@ -33,6 +33,11 @@ typedef struct {
                      QP that DAQP would take as diagonal, H too (zuqp#47),
                      whose f is formed from f_user under exact
                      regularisation; 0 for any other problem */
+  double user_eps_prox; /* the caller's eps_prox: settings.eps_prox is it,
+                     or, for a QP whose costs dwarf its curvature over its
+                     box, DAQP's automatic size made positive, so that DAQP
+                     solves it by proximal iterations (zqp_form_prox(),
+                     zuqp#50, zuqp#52) */
   double user_eta_prox; /* the caller's eta_prox: settings.eta_prox is it,
                      or, for a QP with costs below 1 in size and the
                      automatic eta, an explicit eta relative to the costs
@@ -97,6 +102,27 @@ void zqp_unscale_objective(zqp_problem *p);
  * zqp_fix_binaries() and a model's update of H or the bounds. Plain C. */
 #define ZQP_ETA_FLOOR 1e-10
 void zqp_form_eta(zqp_problem *p);
+
+/* zuqp#50, zuqp#52: kappa = max|f_j| / (max|H_jj| * b), b the largest size
+ * of a bound and at least 1, is how far a QP's costs dwarf its curvature
+ * over its box. Above ZQP_PROX_RATIO the QP is all but an LP to DAQP:
+ * forming its LDP subtracts numbers of size max|f| / H from each other to
+ * get x, so x loses about kappa times the rounding (1e-14 kappa, measured),
+ * and DAQP called points off their constraints optimal. When kappa is
+ * above ZQP_PROX_RATIO, every variable has two finite bounds and the
+ * caller's eps_prox is automatic (negative), settings.eps_prox is
+ * -user_eps_prox, DAQP's own size made positive, which regularises every
+ * direction (utils.c:395): DAQP solves the problem by proximal-point
+ * iterations on a well-conditioned factor, and D23's check, or for a branch
+ * and bound the re-solve, covers the result. Binaries are included: a
+ * binary's sides are finite, and a branch and bound of such a QP was wrong
+ * in the same way. f and H are read as DAQP is given them (exact
+ * regularisation and zuqp#47's scaling included, which leave kappa as it
+ * is). Any other problem's eps_prox is user_eps_prox, to the bit.
+ * zqp_form_costs() calls it last, and so does zqp_fix_binaries(), for the
+ * leaf. Plain C. */
+#define ZQP_PROX_RATIO 1e7
+void zqp_form_prox(zqp_problem *p);
 
 /* Exact regularisation (zuqp#35, D18 as amended): DAQP's branch and bound
  * regularises a singular H with fixed weights and branches on that problem,

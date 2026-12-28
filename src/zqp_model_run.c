@@ -72,6 +72,7 @@ int zqp_model_init(zqp_model *mdl, const zqp_problem *src) {
   p->user_abs_subopt = src->user_abs_subopt;
   /* zuqp#42: the caller's eta_prox, from which updates form it again. */
   p->user_eta_prox = src->user_eta_prox;
+  p->user_eps_prox = src->user_eps_prox;
   /* Exact regularisation (zuqp#35): reg and the caller's costs, so that an
    * update of f, of the binaries' sides or of H forms f afresh. */
   p->reg_const = src->reg_const;

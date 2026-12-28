@@ -21,6 +21,9 @@
  *   them, where DAQP's automatic one is absolute (zuqp#42): its stop then
  *   bounds the stationarity residual relative to the costs, as the check
  *   does.
+ * - A boxed QP whose costs dwarf its curvature (zuqp#50) is solved by
+ *   proximal iterations, whose factor is well conditioned, rather than
+ *   through an LDP that loses x to cancellation.
  *
  * DAQP's branch and bound with a singular H regularises it with fixed
  * weights and branches on that problem (daqp_prox.c:605-623), so its
@@ -144,6 +147,30 @@ void zqp_form_eta(zqp_problem *p) {
   p->settings.eta_prox = eta * big;
 }
 
+void zqp_form_prox(zqp_problem *p) {
+  double hmax = 0, fmax = 0, bx = 1;
+  int j;
+  p->settings.eps_prox = p->user_eps_prox;
+  /* An LP is on the proximal path already, and an eps_prox the caller set
+   * (positive, or 0) is theirs. */
+  if (p->H == NULL || !(p->user_eps_prox < 0)) return;
+  for (j = 0; j < p->n; j++) {
+    const double h = fabs(p->H[(size_t)j * p->n + j]);
+    const double l = p->blower[j], u = p->bupper[j];
+    /* x's scale is the box's: a variable without two finite bounds has
+     * none, and proximal steps of size max|f| / eps might not reach it. */
+    if (!(l > -DAQP_INF) || !(u < DAQP_INF)) return;
+    if (h > hmax) hmax = h;
+    if (fabs(p->f[j]) > fmax) fmax = fabs(p->f[j]);
+    if (fabs(l) > bx) bx = fabs(l);
+    if (fabs(u) > bx) bx = fabs(u);
+  }
+  /* No curvature at all: DAQP's automatic regularisation already takes
+   * the proximal path. */
+  if (!(hmax > 0) || !(fmax > ZQP_PROX_RATIO * hmax * bx)) return;
+  p->settings.eps_prox = -p->user_eps_prox;
+}
+
 void zqp_form_costs(zqp_problem *p) {
   int j, k;
   if (p->reg != NULL) {
@@ -173,6 +200,7 @@ void zqp_form_costs(zqp_problem *p) {
     p->settings.abs_subopt =
         k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
     zqp_form_eta(p);
+    zqp_form_prox(p);
     return;
   }
   /* D23 for an LP, zuqp#47 for a QP that DAQP would take as diagonal. */
@@ -195,6 +223,7 @@ void zqp_form_costs(zqp_problem *p) {
   p->settings.abs_subopt =
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
   zqp_form_eta(p);
+  zqp_form_prox(p);
 }
 
 void zqp_regularise_binaries(zqp_problem *p) {
@@ -318,8 +347,10 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
     sense[i] = DAQP_ACTIVE + DAQP_IMMUTABLE;
   }
   q->has_binary = 0;
-  /* The leaf's own eta, from its costs and bounds (zuqp#42). */
+  /* The leaf's own eta, from its costs and bounds (zuqp#42), and its own
+   * eps_prox (zuqp#50). */
   zqp_form_eta(q);
+  zqp_form_prox(q);
   /* DAQP stops a solve whose objective passes fval_bound (daqp.c:37), and
    * the caller's is for the tree, in its terms. */
   q->settings.fval_bound = DAQP_INF;

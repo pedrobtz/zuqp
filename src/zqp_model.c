@@ -213,6 +213,7 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
                     s_lower != R_NilValue || s_upper != R_NilValue;
   double *lo = NULL, *up = NULL, *A = NULL;
   int mask = 0, flag, i, j, k0, reform;
+  double eps0;
 
   /* Everything is checked first, and into R_alloc() buffers: an error
    * leaves the model as it was (the unwind guard). */
@@ -261,6 +262,7 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
    * regularisation, times 2^f_exp: back to the caller's units first,
    * exactly, so that the update writes into them. */
   k0 = p->f_exp;
+  eps0 = p->settings.eps_prox;
   reform = p->H != NULL ? s_f != R_NilValue || sides || s_H != R_NilValue
                         : s_f != R_NilValue;
   if (reform) zqp_unscale_objective(p);
@@ -298,6 +300,9 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
     /* A new exponent moves every entry of H and f (zuqp#47). eta is a
      * setting, read at each solve, so DAQP needs no update for it. */
     if (p->H != NULL && p->f_exp != k0)
+      mask |= DAQP_UPDATE_Rinv | DAQP_UPDATE_v;
+    /* zuqp#50: a new eps_prox is a new factor. */
+    if (p->H != NULL && p->settings.eps_prox != eps0)
       mask |= DAQP_UPDATE_Rinv | DAQP_UPDATE_v;
   }
   if (mask == 0) return R_NilValue;
