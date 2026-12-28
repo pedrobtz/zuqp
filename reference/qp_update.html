@@ -132,7 +132,10 @@ refuses for another reason (a singular <code>H</code> with <code>eps_prox = 0</c
 error of class <code>zuqp_setup_error</code> naming DAQP's status, as <code><a href="qp_solve.html">qp_solve()</a></code>
 does for the same problem; the model still holds the updated problem, and
 each solve reports that status. Either way DAQP forms the refused part
-again at each solve, and the next update it accepts clears it (D19).</p>
+again at each solve, and the next update it accepts clears it (D19).
+A model set up again this way, whose memory DAQP could not allocate,
+raises <code>zuqp_alloc_error</code> from the update or solve that set it up; it
+holds the problem, and the next update or solve tries again.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

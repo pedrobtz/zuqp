@@ -126,6 +126,22 @@
   of 300 random MIQPs, 2 of the 3 wrong successes left go, and no right
   result loses its success.
 
+- A failed allocation inside DAQP no longer returns a wrong answer as a
+  success ([\#38](https://github.com/pedrobtz/zuqp/issues/38)). DAQP
+  checks none of its allocations. Without its copy of `f` it solved the
+  problem with `f` taken as 0 and called that point optimal. zuqp now
+  checks DAQP’s workspace after each setup, and raises an error of class
+  `zuqp_alloc_error` when an array is missing, from
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md),
+  [`qp_solve_quadprog()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_quadprog.md),
+  [`qp_model()`](https://pedrobtz.github.io/zuqp/reference/qp_model.md),
+  [`qp_update()`](https://pedrobtz.github.io/zuqp/reference/qp_update.md)
+  and
+  [`qp_solve_model()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_model.md).
+  A model’s own allocations raise the same class. A failure that DAQP’s
+  setup writes through still crashes; that is reported upstream
+  (darnstrom/daqp#317).
+
 - zuqp is tested against the Maros–Mészáros set of convex QPs
   ([\#11](https://github.com/pedrobtz/zuqp/issues/11)). The test suite
   solves 27 small problems: the 26 of CUTE origin, whose SIF files are

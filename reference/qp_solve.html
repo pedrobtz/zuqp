@@ -150,9 +150,10 @@ counts proximal-point iterations.</p></li>
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>A problem with no solution is an answer, not an error: <code>status</code> and
 <code>success</code> say what happened. <code>qp_solve()</code> raises an error, of class
-<code>zuqp_invalid_argument</code>, only for invalid input, and of class
+<code>zuqp_invalid_argument</code>, only for invalid input; of class
 <code>zuqp_setup_error</code> when DAQP refuses to set the problem up for a reason
-other than infeasibility.</p>
+other than infeasibility; and of class <code>zuqp_alloc_error</code> when DAQP
+could not allocate the memory the problem needs.</p>
     </div>
     <div class="section level2">
     <h2 id="inputs">Inputs<a class="anchor" aria-label="anchor" href="#inputs"></a></h2>

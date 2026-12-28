@@ -142,9 +142,10 @@ update of <code>H</code> (DAQP cannot add one,
 that it is not equality-reduced unless <code>settings</code> has
 <code>eq_reduction = 1</code>.</p></li>
 </ul><p><code>qp_model()</code> validates its arguments as <code><a href="qp_solve.html">qp_solve()</a></code> does, and raises the
-same errors: <code>zuqp_invalid_argument</code> for invalid input, and
+same errors: <code>zuqp_invalid_argument</code> for invalid input,
 <code>zuqp_setup_error</code> when DAQP refuses the problem for a reason other than
-infeasibility. A problem DAQP finds infeasible as it sets it up (such as
+infeasibility, and <code>zuqp_alloc_error</code> when the model's memory or DAQP's
+cannot be allocated. A problem DAQP finds infeasible as it sets it up (such as
 <code>0 x = 1</code>) still makes a model: its solves report <code>"infeasible"</code> until an
 update DAQP accepts.</p>
     </div>

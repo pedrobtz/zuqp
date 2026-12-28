@@ -116,9 +116,10 @@ What a model keeps for its life:
 `qp_model()` validates its arguments as
 [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
 does, and raises the same errors: `zuqp_invalid_argument` for invalid
-input, and `zuqp_setup_error` when DAQP refuses the problem for a reason
-other than infeasibility. A problem DAQP finds infeasible as it sets it
-up (such as `0 x = 1`) still makes a model: its solves report
+input, `zuqp_setup_error` when DAQP refuses the problem for a reason
+other than infeasibility, and `zuqp_alloc_error` when the model's memory
+or DAQP's cannot be allocated. A problem DAQP finds infeasible as it
+sets it up (such as `0 x = 1`) still makes a model: its solves report
 `"infeasible"` until an update DAQP accepts.
 
 ## See also

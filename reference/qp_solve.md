@@ -116,9 +116,10 @@ A list of class `zuqp_result`:
 
 A problem with no solution is an answer, not an error: `status` and
 `success` say what happened. `qp_solve()` raises an error, of class
-`zuqp_invalid_argument`, only for invalid input, and of class
+`zuqp_invalid_argument`, only for invalid input; of class
 `zuqp_setup_error` when DAQP refuses to set the problem up for a reason
-other than infeasibility.
+other than infeasibility; and of class `zuqp_alloc_error` when DAQP
+could not allocate the memory the problem needs.
 
 ## Inputs
 

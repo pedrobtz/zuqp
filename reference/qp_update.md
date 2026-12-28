@@ -88,7 +88,9 @@ reports `"infeasible"` for it. An update DAQP refuses for another reason
 does for the same problem; the model still holds the updated problem,
 and each solve reports that status. Either way DAQP forms the refused
 part again at each solve, and the next update it accepts clears it
-(D19).
+(D19). A model set up again this way, whose memory DAQP could not
+allocate, raises `zuqp_alloc_error` from the update or solve that set it
+up; it holds the problem, and the next update or solve tries again.
 
 ## See also
 
