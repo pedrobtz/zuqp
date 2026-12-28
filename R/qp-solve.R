@@ -71,6 +71,23 @@
 #' `"feasible"`, and a solution within the pruning tolerances of the
 #' optimum is `"optimal"`.
 #'
+#' With a singular `H` or a linear program, DAQP's branch and bound
+#' regularises the problem with fixed weights and branches on that, so its
+#' incumbent can be off the optimum, or break a bound or a row by more than
+#' `primal_tol`. zuqp solves the incumbent's leaf again, every binary fixed
+#' at its side, as a continuous problem, and reports that point. When the
+#' leaf's optimum is better than the incumbent by more than `1e-8` of the
+#' objective's terms (`sum(abs(f * x)) + sum(abs(H * outer(x, x))) / 2`),
+#' or the leaf fails the check of "Exactness", the result is
+#' `"optimal_inexact"` without success, and `code` stays DAQP's. This
+#' checks the incumbent's leaf, not the choice of leaf: a wrong binary can
+#' still come back as a success.
+#'
+#' A binary variable whose row and column of `H` are zero is given the term
+#' `delta / 2 * (x - lower) * (x - upper)`, with `delta` the largest
+#' diagonal entry of `H`. It is 0 at both sides, so the problem is the
+#' same; `value` and `fval_bound` are in the caller's terms.
+#'
 #' @param H The quadratic term, an `n` by `n` symmetric positive semidefinite
 #'   matrix, or `NULL` for a linear program.
 #' @param f The linear term, a vector of length `n`, or `NULL` for zero.
@@ -97,11 +114,14 @@
 #'   `"overdetermined_initial"`, `"feasible"`, `"soft_optimal"`,
 #'   `"constrained_point"`, `"unsupported"`, or `"unknown"` for an exit flag
 #'   this version of zuqp does not know. `"optimal_inexact"` is DAQP's, or
-#'   zuqp's when DAQP's optimum fails its KKT check (see "Exactness").
+#'   zuqp's when DAQP's optimum fails its KKT check (see "Exactness") or
+#'   the re-solve of a branch and bound's incumbent (see "Binary
+#'   constraints").
 #' * `success`: `TRUE` for `"optimal"` and `"soft_optimal"`, and for
 #'   `"optimal_inexact"` on a problem with binary constraints, where a
-#'   singular `H` makes it routine; `FALSE` otherwise, `"feasible"`
-#'   included; never `NA`. `status == "optimal"` is the strict test.
+#'   singular `H` makes it routine, unless zuqp's re-solve gave that status;
+#'   `FALSE` otherwise, `"feasible"` included; never `NA`.
+#'   `status == "optimal"` is the strict test.
 #' * `duals`: DAQP's multipliers, bounds first then the rows of `A`:
 #'   negative when the lower side is active, positive when the upper side
 #'   is, either sign for an equality, so that
@@ -111,7 +131,9 @@
 #'   constraints in DAQP's final working set. An equality the unconstrained
 #'   solution already meets is active with a dual of 0. `NA` with `duals`.
 #' * `regularised`: `TRUE` when DAQP used proximal-point iterations, as for
-#'   a singular `H` or a linear program.
+#'   a singular `H` or a linear program. It can be `FALSE` for a singular
+#'   `H` whose binaries with no curvature, once given some, leave none
+#'   singular (see "Binary constraints").
 #' * `iterations`, `nodes`: DAQP's counts, integers; with binary
 #'   constraints `nodes` counts the branch and bound's nodes and
 #'   `iterations` those of every relaxation, and without them `nodes`

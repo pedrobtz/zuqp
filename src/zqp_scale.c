@@ -1,13 +1,13 @@
-/* zqp_scale.c: what zuqp does about DAQP's absolute proximal stop test
- * (D23, design section 8, zuqp#31).
+/* zqp_scale.c: what zuqp does about DAQP's proximal path, where a singular
+ * H or an LP is solved by proximal-point iterations (D23 and zuqp#31; D18 as
+ * amended and zuqp#35).
  *
- * DAQP solves an LP, and a QP with a singular H, by proximal-point
- * iterations, and stops them at a fixed point: max|x - x_old| <= eta * eps
- * for an LP (daqp_prox.c:211), with eta at most 1e-6 unless max|f| is above
- * 1e4. A step moves x by about eps * |f|, so when the costs are small the
- * first steps look converged, and DAQP reports a point that is not optimal
- * with exit flag 1. Two remedies, both outside DAQP, which stays unpatched
- * (D19):
+ * DAQP stops its proximal iterations at a fixed point: max|x - x_old| <=
+ * eta * eps for an LP (daqp_prox.c:211), with eta at most 1e-6 unless max|f|
+ * is above 1e4. A step moves x by about eps * |f|, so when the costs are
+ * small the first steps look converged, and DAQP reports a point that is not
+ * optimal with exit flag 1. Two remedies, both outside DAQP, which stays
+ * unpatched (D19):
  *
  * - An LP whose costs are all below 1 in size is scaled by a power of two,
  *   so that DAQP solves one whose largest cost is in [1, 2). The solution is
@@ -18,9 +18,22 @@
  *   scaling cannot: a semidefinite QP whose costs are small in H's null
  *   space.
  *
+ * DAQP's branch and bound with a singular H regularises it with fixed
+ * weights and branches on that problem (daqp_prox.c:605-623), so its
+ * incumbent is the regularised problem's optimum: biased where a direction
+ * has no finite bound (weight 1), and solved past primal_tol where a box is
+ * wide (weight 1/w^2, zuqp#37). Two more remedies:
+ *
+ * - A binary with no curvature is regularised exactly: delta/2 (x_i -
+ *   l_i)(x_i - u_i) is 0 at both of its sides, so the problem is the same
+ *   and H has curvature there.
+ * - The incumbent's leaf, every binary fixed at its side, is solved again
+ *   as a continuous problem (zqp_result.c), and compared here.
+ *
  * Plain C: it calls neither R nor DAQP. */
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "zqp.h"
 
@@ -41,10 +54,32 @@ static int cost_exponent(const zqp_problem *p) {
   return k > ZQP_MAX_F_EXP ? ZQP_MAX_F_EXP : k;
 }
 
-void zqp_scale_costs(zqp_problem *p) {
-  const int k = cost_exponent(p);
-  int j;
+void zqp_form_costs(zqp_problem *p) {
+  int j, k;
+  if (p->reg != NULL) {
+    /* Exact regularisation (zuqp#35): reg[j]/2 (x_j - l_j)(x_j - u_j) is
+     * reg[j]/2 x_j^2 - reg[j] (l_j + u_j)/2 x_j + reg[j] l_j u_j / 2, whose
+     * square is on H's diagonal; the linear part goes into f, and the
+     * constant lowers the bound on the objective. A QP is never scaled. */
+    double c = 0;
+    for (j = 0; j < p->n; j++) {
+      const double r = p->reg[j];
+      p->f[j] = p->f_user[j];
+      if (!(r > 0)) continue;
+      p->f[j] -= r * (0.5 * p->blower[j] + 0.5 * p->bupper[j]);
+      c += 0.5 * r * p->blower[j] * p->bupper[j];
+    }
+    p->f_exp = 0;
+    p->reg_const = c;
+    p->settings.fval_bound = p->user_fval_bound < DAQP_INF
+                                 ? p->user_fval_bound - c
+                                 : p->user_fval_bound;
+    p->settings.abs_subopt = p->user_abs_subopt;
+    return;
+  }
+  k = cost_exponent(p);
   p->f_exp = k;
+  p->reg_const = 0;
   /* Untouched when k is 0, to the bit. A power of two times a cost below 2
    * in size neither overflows nor rounds, so the caller's f is
    * ldexp(f, -k) exactly. */
@@ -56,6 +91,133 @@ void zqp_scale_costs(zqp_problem *p) {
       k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
   p->settings.abs_subopt =
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
+}
+
+void zqp_regularise_binaries(zqp_problem *p) {
+  const int n = p->n;
+  double delta = 0;
+  int i, j;
+  if (p->reg == NULL || p->H == NULL) return;
+  /* H's largest curvature: the regularised binaries' pivots are no smaller
+   * than any other, so DAQP's factorisation never takes them for singular,
+   * and H and f scaled together scale delta with them. */
+  for (i = 0; i < n; i++)
+    if (p->H[(size_t)i * n + i] > delta) delta = p->H[(size_t)i * n + i];
+  for (i = 0; i < n; i++) {
+    /* No curvature: every entry of the binary's row and column is 0, so
+     * the new term couples it to nothing. */
+    int none = delta > 0 && (p->sense[i] & DAQP_BINARY) != 0;
+    for (j = 0; none && j < n; j++)
+      none = p->H[(size_t)i * n + j] == 0 && p->H[(size_t)j * n + i] == 0;
+    p->reg[i] = none ? delta : 0;
+  }
+  for (i = 0; i < n; i++)
+    if (p->reg[i] > 0) p->H[(size_t)i * n + i] = p->reg[i];
+}
+
+/* The caller's cost of x_j: D23's scaling undone, exactly. */
+static double user_cost(const zqp_problem *p, int j) {
+  if (p->reg != NULL) return p->f_user[j];
+  return p->f_exp > 0 ? ldexp(p->f[j], -p->f_exp) : p->f[j];
+}
+
+/* Whether row j of H is exact regularisation's alone, and so not the
+ * caller's (whose row is zero). */
+static int regularised(const zqp_problem *p, int j) {
+  return p->reg != NULL && p->reg[j] > 0;
+}
+
+double zqp_objective(const zqp_problem *p, const double *x) {
+  const int n = p->n;
+  double quad = 0, lin = 0;
+  int i, j;
+  for (i = 0; i < n; i++) lin += user_cost(p, i) * x[i];
+  if (p->H != NULL) {
+    for (j = 0; j < n; j++) {
+      const double *Hj = p->H + (size_t)j * n;
+      double s = 0;
+      /* A regularised row holds reg[j] on its diagonal and zeros, and its
+       * column zeros elsewhere: leaving the row out leaves the caller's. */
+      if (regularised(p, j)) continue;
+      for (i = 0; i < n; i++) s += Hj[i] * x[i];
+      quad += x[j] * s;
+    }
+  }
+  return 0.5 * quad + lin;
+}
+
+/* sum |f_j x_j| + sum |H_ij x_i x_j| / 2, the caller's: the scale of the
+ * objective's terms. */
+static double objective_terms(const zqp_problem *p, const double *x) {
+  const int n = p->n;
+  double quad = 0, lin = 0;
+  int i, j;
+  for (i = 0; i < n; i++) lin += fabs(user_cost(p, i) * x[i]);
+  if (p->H != NULL) {
+    for (j = 0; j < n; j++) {
+      const double *Hj = p->H + (size_t)j * n;
+      if (regularised(p, j)) continue;
+      for (i = 0; i < n; i++) quad += fabs(Hj[i] * x[i] * x[j]);
+    }
+  }
+  return 0.5 * quad + lin;
+}
+
+void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
+  double *lo = q->blower, *up = q->bupper, *H = q->H;
+  int *sense = q->sense;
+  const int n = p->n;
+  int i, j;
+  *q = *p;
+  q->blower = lo;
+  q->bupper = up;
+  q->sense = sense;
+  /* The caller's leaf, without exact regularisation: with the binaries
+   * fixed its terms are constants, and its linear part would be a large
+   * term in D23's scale wherever the costs are small. */
+  if (p->reg != NULL) {
+    memcpy(H, p->H, (size_t)n * n * sizeof(double));
+    for (i = 0; i < n; i++)
+      if (p->reg[i] > 0) H[(size_t)i * n + i] = 0;
+    q->H = H;
+    q->f = p->f_user;
+    q->reg = NULL;
+    q->f_user = NULL;
+    q->reg_const = 0;
+  }
+  for (i = 0; i < p->m; i++) {
+    double at = 0;
+    lo[i] = p->blower[i];
+    up[i] = p->bupper[i];
+    sense[i] = p->sense[i] & ~DAQP_BINARY;
+    if (!(p->sense[i] & DAQP_BINARY)) continue;
+    if (i < n) {
+      at = x[i];
+    } else {
+      const double *Ai = p->A + (size_t)(i - n) * n;
+      for (j = 0; j < n; j++) at += Ai[j] * x[j];
+    }
+    /* The incumbent's side: the nearer, as the binary snap reads it. */
+    if (fabs(at - lo[i]) <= fabs(at - up[i]))
+      up[i] = lo[i];
+    else
+      lo[i] = up[i];
+    sense[i] = DAQP_ACTIVE + DAQP_IMMUTABLE;
+  }
+  q->has_binary = 0;
+  /* DAQP stops a solve whose objective passes fval_bound (daqp.c:37), and
+   * the caller's is for the tree, in its terms. */
+  q->settings.fval_bound = DAQP_INF;
+}
+
+double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
+                         const double *x_re) {
+  const double tb = objective_terms(p, x_bnb), tr = objective_terms(p, x_re);
+  const double t = tb > tr ? tb : tr;
+  const double d = zqp_objective(p, x_bnb) - zqp_objective(p, x_re);
+  if (!isfinite(d) || !isfinite(t)) return NAN;
+  /* Every term 0: both objectives are 0, and nothing is off. */
+  return t > 0 ? d / t : 0;
 }
 
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,

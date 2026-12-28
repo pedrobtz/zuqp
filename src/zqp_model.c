@@ -254,11 +254,10 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   /* From here to DAQP's flag nothing calls R: the model takes the whole
    * update, and DAQP forms it. */
   if (s_f != R_NilValue) {
-    /* The caller's costs, scaled again for the new ones (D23): the
-     * exponent, fval_bound and abs_subopt follow f. A power of two does not
-     * move the optimal working set, so the warm start stands. */
-    memcpy(p->f, REAL(s_f), (size_t)n * sizeof(double));
-    zqp_scale_costs(p);
+    /* The caller's costs: kept apart under exact regularisation (zuqp#35),
+     * else in f, to be scaled again (D23). */
+    memcpy(p->reg != NULL ? p->f_user : p->f, REAL(s_f),
+           (size_t)n * sizeof(double));
     mask |= DAQP_UPDATE_v;
   }
   if (sides) {
@@ -267,13 +266,24 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
     mask |= DAQP_UPDATE_d;
   }
   if (s_H != R_NilValue) {
-    /* R symmetrised H to the bit, so column-major is row-major. */
+    /* R symmetrised H to the bit, so column-major is row-major. The
+     * binaries with no curvature are those of the new H (zuqp#35). */
     memcpy(p->H, REAL(s_H), (size_t)n * n * sizeof(double));
+    zqp_regularise_binaries(p);
     mask |= DAQP_UPDATE_Rinv;
   }
   if (A != NULL) {
     memcpy(p->A, A, (size_t)r * n * sizeof(double));
     mask |= DAQP_UPDATE_M;
+  }
+  /* f as DAQP is given it, from the caller's: scaled again for new costs
+   * (D23), and under exact regularisation also after the binaries' sides or
+   * H change, which move its linear part and constant. The exponent,
+   * fval_bound and abs_subopt follow. A power of two does not move the
+   * optimal working set, so the warm start stands. */
+  if (s_f != R_NilValue || (p->reg != NULL && (sides || s_H != R_NilValue))) {
+    zqp_form_costs(p);
+    mask |= DAQP_UPDATE_v;
   }
   if (mask == 0) return R_NilValue;
   flag = zqp_model_update(mdl, mask);

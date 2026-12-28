@@ -52,11 +52,14 @@ none; named from \code{colnames(H)}, else \code{names(f)}.
 \code{"overdetermined_initial"}, \code{"feasible"}, \code{"soft_optimal"},
 \code{"constrained_point"}, \code{"unsupported"}, or \code{"unknown"} for an exit flag
 this version of zuqp does not know. \code{"optimal_inexact"} is DAQP's, or
-zuqp's when DAQP's optimum fails its KKT check (see "Exactness").
+zuqp's when DAQP's optimum fails its KKT check (see "Exactness") or
+the re-solve of a branch and bound's incumbent (see "Binary
+constraints").
 \item \code{success}: \code{TRUE} for \code{"optimal"} and \code{"soft_optimal"}, and for
 \code{"optimal_inexact"} on a problem with binary constraints, where a
-singular \code{H} makes it routine; \code{FALSE} otherwise, \code{"feasible"}
-included; never \code{NA}. \code{status == "optimal"} is the strict test.
+singular \code{H} makes it routine, unless zuqp's re-solve gave that status;
+\code{FALSE} otherwise, \code{"feasible"} included; never \code{NA}.
+\code{status == "optimal"} is the strict test.
 \item \code{duals}: DAQP's multipliers, bounds first then the rows of \code{A}:
 negative when the lower side is active, positive when the upper side
 is, either sign for an equality, so that
@@ -66,7 +69,9 @@ is, either sign for an equality, so that
 constraints in DAQP's final working set. An equality the unconstrained
 solution already meets is active with a dual of 0. \code{NA} with \code{duals}.
 \item \code{regularised}: \code{TRUE} when DAQP used proximal-point iterations, as for
-a singular \code{H} or a linear program.
+a singular \code{H} or a linear program. It can be \code{FALSE} for a singular
+\code{H} whose binaries with no curvature, once given some, leave none
+singular (see "Binary constraints").
 \item \code{iterations}, \code{nodes}: DAQP's counts, integers; with binary
 constraints \code{nodes} counts the branch and bound's nodes and
 \code{iterations} those of every relaxation, and without them \code{nodes}
@@ -152,6 +157,23 @@ the pruning settings \code{fval_bound}, \code{abs_subopt} and \code{rel_subopt} 
 early: a limit reached with an integer-feasible point is the status
 \code{"feasible"}, and a solution within the pruning tolerances of the
 optimum is \code{"optimal"}.
+
+With a singular \code{H} or a linear program, DAQP's branch and bound
+regularises the problem with fixed weights and branches on that, so its
+incumbent can be off the optimum, or break a bound or a row by more than
+\code{primal_tol}. zuqp solves the incumbent's leaf again, every binary fixed
+at its side, as a continuous problem, and reports that point. When the
+leaf's optimum is better than the incumbent by more than \code{1e-8} of the
+objective's terms (\code{sum(abs(f * x)) + sum(abs(H * outer(x, x))) / 2}),
+or the leaf fails the check of "Exactness", the result is
+\code{"optimal_inexact"} without success, and \code{code} stays DAQP's. This
+checks the incumbent's leaf, not the choice of leaf: a wrong binary can
+still come back as a success.
+
+A binary variable whose row and column of \code{H} are zero is given the term
+\code{delta / 2 * (x - lower) * (x - upper)}, with \code{delta} the largest
+diagonal entry of \code{H}. It is 0 at both sides, so the problem is the
+same; \code{value} and \code{fval_bound} are in the caller's terms.
 }
 
 \examples{

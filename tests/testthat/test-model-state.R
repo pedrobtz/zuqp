@@ -706,14 +706,17 @@ test_that("a model is freed once, when its last copy is collected (owner)", {
 test_that("a model whose allocation fails is refused and freed (#12)", {
   # zqp_test_model_fail_alloc fails the k-th allocation of the next model
   # (src/zqp_model_run.c): the model, then H, f, A, the two sides and the
-  # sense, so seven for seq_problem() and six for an LP, which has no H.
-  # Each failure must be a zuqp_error, raised before DAQP is set up, with
-  # what was allocated freed by the finalizer, once: the counters move by
-  # the same amount. k one past the last allocation fails nothing, and the
-  # model solves as the cold solve. Only the next model is armed, so the
-  # one after a failure is made. The full profile runs this under valgrind
-  # and AddressSanitizer, which see a leak or a double free. Collected and
-  # asserted once, for gctorture.
+  # sense, so seven for seq_problem() and six for an LP, which has no H; a
+  # QP with a binary has exact regularisation's reg and f_user too, nine
+  # (zuqp#35). Each failure must be a zuqp_error, raised before DAQP is set
+  # up, with what was allocated freed by the finalizer, once: the counters
+  # move by the same amount. k one past the last allocation fails nothing,
+  # and the model solves as the cold solve, or for the binary to the optimum
+  # worked out by hand: x1 = 0 leaves x2 = 1, value -0.5, and x1 = 1 leaves
+  # x2 = 0.5, value -0.3 + 0.125 - 0.5 = -0.675. Only the next model is
+  # armed, so the one after a failure is made. The full profile runs this
+  # under valgrind and AddressSanitizer, which see a leak or a double free.
+  # Collected and asserted once, for gctorture.
   withr::defer(fail_model_alloc(0L))
   lp <- qp_problem(
     NULL,
@@ -724,9 +727,47 @@ test_that("a model whose allocation fails is refused and freed (#12)", {
     lower = c(0, 0),
     upper = c(2, 2)
   )
+  binary <- qp_problem(
+    diag(c(0, 1)),
+    c(-0.3, -1),
+    A = matrix(1, 1, 2),
+    bl = -Inf,
+    bu = 1.5,
+    lower = c(0, -2),
+    upper = c(1, 2)
+  )
+  binary$binary <- 1L
+  cold_diff <- function(problem, warm) {
+    warm_cold_diff(problem, warm, cold_of(problem))
+  }
+  by_hand <- function(problem, warm) {
+    if (
+      !isTRUE(warm$success) ||
+        max(abs(warm$x - c(1, 0.5))) > 1e-9 ||
+        abs(warm$value + 0.675) > 1e-9
+    ) {
+      sprintf("status %s, x %s", warm$status, toString(warm$x))
+    }
+  }
   cases <- list(
-    qp = list(problem = seq_problem(), allocations = 7L),
-    lp = list(problem = lp, allocations = 6L)
+    qp = list(
+      problem = seq_problem(),
+      allocations = 7L,
+      make = model_of,
+      diff = cold_diff
+    ),
+    lp = list(
+      problem = lp,
+      allocations = 6L,
+      make = model_of,
+      diff = cold_diff
+    ),
+    binary = list(
+      problem = binary,
+      allocations = 9L,
+      make = model_binary,
+      diff = by_hand
+    )
   )
   message <- "zuqp could not allocate memory for the model."
   wrong <- character()
@@ -737,7 +778,8 @@ test_that("a model whose allocation fails is refused and freed (#12)", {
       gc()
       start <- model_counts()
       fail_model_alloc(k)
-      made <- tryCatch(model_of(problem), zuqp_error = function(e) e)
+      make <- cases[[name]]$make
+      made <- tryCatch(make(problem), zuqp_error = function(e) e)
       fails <- k <= cases[[name]]$allocations
       if (fails) {
         if (!inherits(made, "zuqp_error") ||
@@ -745,12 +787,12 @@ test_that("a model whose allocation fails is refused and freed (#12)", {
           wrong <- c(wrong, paste(what, "was not refused as out of memory"))
         }
         # The next model is not armed.
-        made <- tryCatch(model_of(problem), zuqp_error = function(e) e)
+        made <- tryCatch(make(problem), zuqp_error = function(e) e)
       }
       if (!inherits(made, "zuqp_model")) {
         wrong <- c(wrong, paste(what, "left the next model unmade"))
       } else {
-        d <- warm_cold_diff(problem, qp_solve_model(made), cold_of(problem))
+        d <- cases[[name]]$diff(problem, qp_solve_model(made))
         if (length(d) > 0) wrong <- c(wrong, paste(what, d))
       }
       rm(made)

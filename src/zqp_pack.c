@@ -165,6 +165,14 @@ static double *copy_double(SEXP v, R_xlen_t length) {
   return out;
 }
 
+/* A copy of `length` doubles already in C. */
+static double *copy_double_buf(const double *v, R_xlen_t length) {
+  double *out = (double *)R_alloc((size_t)(length > 0 ? length : 1),
+                                  sizeof(double));
+  if (length > 0) memcpy(out, v, (size_t)length * sizeof(double));
+  return out;
+}
+
 /* R's +-Inf as DAQP's +-DAQP_INF (design section 6). R has refused NA,
  * NaN, a finite side at or beyond 1e30, +Inf as a lower side and -Inf as
  * an upper one. */
@@ -296,11 +304,24 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   zqp_pack_settings(s_settings, &p->settings);
   p->polish = pack_polish(s_settings);
 
+  /* zuqp#35: a QP with binary bounds keeps the caller's costs apart, and a
+   * binary with no curvature is regularised exactly (zqp_scale.c). */
+  p->reg = NULL;
+  p->f_user = NULL;
+  p->reg_const = 0;
+  for (i = 0, nb = 0; i < n; i++) nb += (p->sense[i] & DAQP_BINARY) != 0;
+  if (p->H != NULL && nb > 0) {
+    p->reg = (double *)R_alloc((size_t)n, sizeof(double));
+    p->f_user = copy_double_buf(p->f, n);
+    zqp_regularise_binaries(p);
+  }
+
   /* D23: an LP with small costs is given to DAQP scaled, with the bound and
-   * tolerance in the objective's units scaled with it (zqp_scale.c). */
+   * tolerance in the objective's units scaled with it; exact
+   * regularisation's linear part and constant (zqp_scale.c). */
   p->user_fval_bound = p->settings.fval_bound;
   p->user_abs_subopt = p->settings.abs_subopt;
-  zqp_scale_costs(p);
+  zqp_form_costs(p);
 }
 
 void zqp_alloc_outcome(const zqp_problem *p, zqp_outcome *out) {
