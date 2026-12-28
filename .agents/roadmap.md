@@ -23,7 +23,7 @@ adds the closing stages every package in the portfolio has.
 | 5 | [Semidefinite problems and binary constraints](#stage-5--semidefinite-problems-and-binary-constraints) | M | quick | [#10](https://github.com/pedrobtz/zuqp/issues/10) | [#30](https://github.com/pedrobtz/zuqp/pull/30) | 2026-12-27 |
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | [#34](https://github.com/pedrobtz/zuqp/pull/34) | 2026-12-27 |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | [#39](https://github.com/pedrobtz/zuqp/pull/39) | 2026-12-27 |
-| 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | | |
+| 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | [#51](https://github.com/pedrobtz/zuqp/pull/51) | |
 | 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | | |
 | 10 | [Review](#stage-10--review) | M | full | [#15](https://github.com/pedrobtz/zuqp/issues/15) | | |
 
@@ -738,6 +738,20 @@ the default branch's code.
 
 **Design.** [§13](design.md#13-build-portability-and-cran) and
 [§19](design.md#19-acceptance-criteria-for-v010).
+
+**Progress.** 2026-12-28. The full set was dispatched on `bf2f54d` (main
+after #49): R-CMD-check, native-checks, platforms, maros-meszaros, vendor,
+alloc-failure, mutation and step-100 gctorture, each green
+([#13](https://github.com/pedrobtz/zuqp/issues/13) links the runs). It
+found one gap, in the caller rather than the code: `R-CMD-check.yaml` left
+`nosuggests` and `nold` off, r-actions' default, so the full profile
+skipped two of the legs this stage names. Both are on now, in the full
+profile only. `time_limit` stops a solve on every leg: `test-status.R`'s
+"time_limit stops a solve with time_limit" runs unskipped on each R CMD
+check leg, and `ctest/daqp-test.c`'s `timer` group on each platform.
+The stage stays open until the fixes for #40 and #50, which the
+maintainer wants in 0.1.0, are merged: its closing evidence is a full run
+green on the main commit that includes them.
 
 ## Stage 9 — v0.1.0 readiness
 
