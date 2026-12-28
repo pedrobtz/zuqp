@@ -53,8 +53,9 @@ test_that("a boxed MIQP whose costs dwarf H finds its enumerated optimum", {
   # issue's family). On main 89 of these 90 were wrong successes, none of
   # them reaching the re-solve (n_prox 0). The oracle enumerates the
   # binaries, each leaf a certified KKT point (certified_leaf()). With the
-  # rule the branch and bound is on the proximal path, its leaf is solved
-  # again, and one at 1e-12 is flagged rather than reported.
+  # rule the branch and bound is on the proximal path and its leaf is
+  # solved again. One at 1e-12 is right but flagged rather than reported on
+  # macOS arm64 and a success on x86_64 Linux, so at least 89 succeed.
   withr::local_seed(17)
   wrong <- list()
   successes <- 0L
@@ -73,8 +74,8 @@ test_that("a boxed MIQP whose costs dwarf H finds its enumerated optimum", {
     }
   }
   expect_identical(
-    list(successes = successes, wrong = wrong),
-    list(successes = 89L, wrong = list())
+    list(successes = successes >= 89L, wrong = wrong),
+    list(successes = TRUE, wrong = list())
   )
 })
 
