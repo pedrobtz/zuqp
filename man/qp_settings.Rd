@@ -50,7 +50,9 @@ automatic, with \code{abs(eps_prox)} as its size, which regularises a
 singular \code{H} only; \code{0} for none, so that a singular \code{H} is refused at
 setup (\code{zuqp_setup_error}, status \code{"nonconvex"}); positive to
 regularise every solve, a positive definite \code{H} included. A linear
-program is always solved by proximal-point iterations. A finite
+program is always solved by proximal-point iterations. zuqp makes an
+automatic one positive for a QP whose every variable is boxed and
+whose costs dwarf \code{H} (see \code{\link[=qp_solve]{qp_solve()}}, "Exactness"). A finite
 number.}
 
 \item{eq_reduction}{Elimination of equality constraints before the

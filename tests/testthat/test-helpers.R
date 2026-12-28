@@ -639,6 +639,47 @@ test_that("the S1 cases are certified, and active_set_certificate() sees each br
   )
 })
 
+test_that("kkt_certified() certifies the KKT point a guess names, and only it", {
+  # min 1/2 x'x + (-2, 0.5)'x over [-1, 1]^2, by hand: the optimum is
+  # (1, -0.5), x1 at its upper side with multiplier 1 (-(x1 - 2)), value
+  # -1.625. A guess 1e-6 off names the same set; one at x1's lower side
+  # names a multiplier of the wrong sign (3), and is no certificate, unless
+  # x1 is fixed there, an equality, whose multiplier has either sign. An
+  # infeasible leaf is NULL to certified_leaf(), and a leaf no guess
+  # certifies is an error.
+  p <- qp_problem(diag(2), c(-2, 0.5), lower = -1, upper = 1)
+  fixed <- updated(p, list(lower = c(-1, -1), upper = c(-1, 1)))
+  empty <- updated(p, list(A = matrix(1, 1, 2), bl = 5, bu = Inf))
+  near <- function(o, x, mu, value) {
+    max(abs(o$x - x)) <= 1e-14 && max(abs(o$mu - mu)) <= 1e-14 &&
+      abs(o$value - value) <= 1e-14
+  }
+  leaf <- certified_leaf(p)
+  expect_identical(
+    list(
+      exact = near(kkt_certified(p, c(1, -0.5)), c(1, -0.5), 1, -1.625),
+      active = kkt_certified(p, c(1, -0.5))$active,
+      near = near(kkt_certified(p, c(1 - 1e-6, -0.5)), c(1, -0.5), 1, -1.625),
+      wrong_side = kkt_certified(p, c(-1, -0.5)),
+      equality = near(kkt_certified(fixed, c(-1, -0.5)), c(-1, -0.5), 3, 2.375),
+      leaf = max(abs(leaf$x - c(1, -0.5))) <= 1e-14 &&
+        abs(leaf$value + 1.625) <= 1e-14,
+      empty = certified_leaf(empty)
+    ),
+    list(
+      exact = TRUE,
+      active = c(2L, 0L),
+      near = TRUE,
+      wrong_side = NULL,
+      equality = TRUE,
+      leaf = TRUE,
+      empty = NULL
+    )
+  )
+  origin <- function(problem, settings) list(status = "optimal", x = c(0, 0))
+  expect_error(certified_leaf(p, solve = origin), class = "simpleError")
+})
+
 test_that("certified_diff() is empty for the optimum and names each difference", {
   case <- s1_small_cost_cases()$j17
   o <- case$optimum

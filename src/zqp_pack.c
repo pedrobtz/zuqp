@@ -328,6 +328,9 @@ void zqp_pack_problem(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   p->user_abs_subopt = p->settings.abs_subopt;
   /* zuqp#42: eta_prox relative to a QP's small costs (zqp_form_eta()). */
   p->user_eta_prox = p->settings.eta_prox;
+  /* zuqp#50: a QP that is all but an LP is solved by proximal iterations
+   * (zqp_form_prox()). */
+  p->user_eps_prox = p->settings.eps_prox;
   zqp_form_costs(p);
 }
 

@@ -54,6 +54,15 @@
 #' DAQP's 1. A semidefinite `H` with small costs in its null space is the
 #' case scaling cannot reach.
 #'
+#' Costs that dwarf `H` are the opposite case (D23, zuqp#50). When
+#' `max(abs(f))` is more than `1e7` times `max(abs(diag(H)))` times the
+#' largest size of a bound (and 1), every variable has two finite bounds,
+#' binaries included, and `eps_prox` is automatic, DAQP is given `eps_prox`
+#' made positive: it then solves the problem by proximal-point iterations,
+#' `regularised` is `TRUE`, and the check above applies. In a direction
+#' where `H` is far flatter than `abs(eps_prox)`, `x` can be off while the
+#' value is right.
+#'
 #' @section Binary constraints:
 #' `binary` names variables and `binary_rows` names rows of `A`, by index or
 #' as a logical vector, and each one named takes its lower or its upper side
