@@ -276,13 +276,13 @@ without it is refused, as one without a DAQP field is.
 | `x` | solution: double of length `n`, `NA` when there is no solution; named from `colnames(H)`, else `names(f)` (D22); exactly on every bound in the final working set (D20) |
 | `value` | objective at `x`: double of length 1 |
 | `status` | one of the statuses in the table below: a string, never `NA` |
-| `success` | logical, never `NA`: `TRUE` for `optimal` and `soft_optimal`, and for `optimal_inexact` only on a problem with binary constraints; `FALSE` otherwise (D18), and so for an optimum that fails zuqp's KKT check (D23) |
+| `success` | logical, never `NA`: `TRUE` for `optimal` and `soft_optimal`, and for `optimal_inexact` only on a problem with binary constraints; `FALSE` otherwise (D18), and so for an optimum that fails zuqp's KKT check (D23) and for an incumbent of the proximal path that zuqp's re-solve does not certify (D18 as amended, §8) |
 | `duals` | DAQP's signed multipliers, bounds first then rows (D16): negative when the lower side is active, positive for the upper side, either sign for an equality, so that `H x + f + duals[1:n] + t(A) %*% duals[-(1:n)]` is zero; `NA` when `success` is `FALSE` and after branch and bound; in the caller's units when D23 scaled the costs |
 | `active` | logical, DAQP's final working set (D16): an equality the unconstrained solution already meets is active with dual 0; `NA` when `duals` is |
-| `regularised` | `TRUE` if DAQP used proximal-point iterations (`n_prox > 0`, read from the eliminated problem when elimination ran, D19) |
+| `regularised` | `TRUE` if DAQP used proximal-point iterations (`n_prox > 0`, read from the eliminated problem when elimination ran, D19); `FALSE` when exact regularisation (§8) left DAQP an `H` that is positive definite |
 | `iterations`, `nodes` | DAQP's counters; without binary constraints `nodes` counts proximal iterations (D19) |
 | `solve_time`, `setup_time` | seconds, from DAQP's timer |
-| `code` | DAQP's raw exit flag, 1 when D23's check makes the status `optimal_inexact` |
+| `code` | DAQP's raw exit flag, 1 when D23's check makes the status `optimal_inexact`, and DAQP's 1 or 4 when the re-solve does (§8) |
 
 Decided 2026-12-27 (Stage 2): a positive `code` has a point, so `x` is
 `NA` exactly when `code <= 0`; `value` is zuqp's `½ x'Hx + f'x` at the
@@ -297,17 +297,22 @@ bounding the violation, whereas with binary constraints and a singular
 probes (D18, §17 question 4). Decided 2026-12-27 (D23): flag 1 counts
 only when the result passes zuqp's KKT check, where §8 applies it. A
 result that fails is `optimal_inexact` without binaries, so D18's rule
-gives `success = FALSE` without a new case.
+gives `success = FALSE` without a new case. Amended 2026-12-28 (D18,
+zuqp#35, zuqp#37): after a branch and bound on the proximal path, flag
+1 or 4 counts only when the re-solve of the incumbent's leaf certifies
+it (§8). One it does not certify is `optimal_inexact` with
+`success = FALSE`, the one case where `optimal_inexact` with binaries
+is not a success.
 
 Statuses, one per exit flag in `include/constants.h` at v0.12.1 (D19):
 
 | `code` | DAQP flag | `status` |
 | --- | --- | --- |
 | 5 | `FEASIBLE` | `feasible` (branch and bound stopped by a limit with an integer-feasible incumbent; not proven optimal) |
-| 4 | `OPTIMAL_INEXACT` | `optimal_inexact` (without binaries: a constraint is violated by more than `primal_tol` after cycling; with binaries and a singular `H`: the regularisation can make the incumbent suboptimal by more than the pruning tolerances) |
+| 4 | `OPTIMAL_INEXACT` | `optimal_inexact` (without binaries: a constraint is violated by more than `primal_tol` after cycling; with binaries and a singular `H`: the regularisation can make the incumbent suboptimal by more than the pruning tolerances), a `success` with binaries unless the re-solve does not certify the incumbent (D18 as amended, §8) |
 | 3 | `CONSTRAINED_POINT` | `constrained_point` (reserved; a hierarchical QP stopped early, cannot occur in 0.1.0) |
 | 2 | `SOFT_OPTIMAL` | `soft_optimal` (reserved; needs soft constraints) |
-| 1 | `OPTIMAL` | `optimal`; `optimal_inexact` when the optimum of a proximal solve without binaries fails zuqp's KKT check (D23, §8), with `x`, no duals and `success = FALSE` |
+| 1 | `OPTIMAL` | `optimal`; `optimal_inexact` when the optimum of a proximal solve without binaries fails zuqp's KKT check (D23, §8), or when the re-solve does not certify a branch and bound's incumbent on the proximal path (D18 as amended, §8), with `x`, no duals and `success = FALSE` |
 | −1 | `INFEASIBLE` | `infeasible`, from a solve or from setup and update (`0·x = 1`, inconsistent equalities, inconsistent duplicate equalities) |
 | −2 | `CYCLE` | `cycling` |
 | −3 | `UNBOUNDED` | `unbounded` |
@@ -578,7 +583,9 @@ for (t in seq_len(T)) {
   regularises a singular factorisation automatically, so zuqp has no
   retry of its own. It reports what happened (`regularised = TRUE`, from
   the eliminated problem's `n_prox` when elimination ran, D19) and
-  never silently changes the problem. With `eps_prox = 0` a singular
+  never silently changes the problem. Exact regularisation of a
+  branch and bound's binaries (below) changes only what DAQP is given:
+  its term is 0 at every side a binary can take. With `eps_prox = 0` a singular
   `H` is DAQP's `nonconvex` status (the PSD stage confirms the flag).
   Measured 2026-12-27 (Stage 2): at v0.12.1 the factorisation that
   finds it runs in setup, so `qp_solve()` raises a `zuqp_setup_error`
@@ -655,8 +662,8 @@ for (t in seq_len(T)) {
       uses them fails `test-maros-meszaros.R`.
     - A branch and bound is not checked. Its multipliers are the last
       node's (D16), and a mutant that checks them fails `test-binary.R`.
-      A singular `H` with binaries and small costs is therefore still
-      wrong (zuqp#35).
+      Its incumbent's leaf is re-solved and checked instead (D18 as
+      amended, below).
   - **The threshold, 1e-4,** measured 2026-12-27.
     - DAQP's absolute test bounds the stationarity error near
       `eta = 1e-6`. So `rho > 1e-4` needs the largest term below about
@@ -731,6 +738,130 @@ for (t in seq_len(T)) {
   within `primal_tol` of one of its sides to that side; DAQP's binaries
   were off by up to 1e-10 on the knapsack and 1e-15 on random MIQPs.
   Binary rows are not moved, as `x` would have to move to meet them.
+- Branch and bound on the proximal path (D18 as amended, zuqp#35 and
+  zuqp#37). Decided 2026-12-28 by the maintainer, from the expert
+  recommendation. With a singular `H` or an LP, DAQP's branch and
+  bound regularises the problem once, with fixed weights, and branches
+  on that problem (`daqp_bnb_prox()`, `daqp_prox.c:593-656`). Its
+  incumbent is the regularised problem's optimum, not the caller's.
+  The weight is `1/w^2` for a box of width `w` and 1 for a direction
+  with no finite bound (`prox_weight()`, lines 483 to 486), and each
+  end of it goes wrong.
+  - The unit weight biases the incumbent where the costs are small
+    next to it (#35). In the expert's sweep, flag 1 or 4 came with
+    incumbents up to 8.8e-6 of the objective's terms above the
+    enumerated optimum, and with wrong binaries, all with
+    `success = TRUE`.
+  - A wide box's weight is tiny, 3.2e-20 at `w = 1e7`. "Weigh" mode
+    then normalises the rows (`prox_rescale()`, lines 491 to 524), and
+    the scaling of the box's bound and of its row is 1.78e-10. A
+    violation of 1,833 passes `primal_tol` in the normalised space
+    (#37). This was measured on DAQP alone, through `daqp_quadprog()`,
+    so neither the snap nor polish is involved; the root node is
+    integer-feasible. At `b3 = 1e6` the binary came back at -1.77 on
+    its active lower bound, the active-residual amplification that
+    `auxiliary.c:852-856` describes.
+
+  DAQP stays unpatched (D19). There are two remedies, in
+  `src/zqp_scale.c` and `src/zqp_result.c`.
+  - **Exact regularisation.** A binary bound `i` whose row and column
+    of `H` are zero gets the term `delta/2 (x_i - l_i)(x_i - u_i)`.
+    The term is 0 at both sides, so wherever the binary may be, the
+    objective is the caller's. DAQP is given `delta` on that diagonal,
+    `f_i - delta (l_i + u_i) / 2`, and `fval_bound` less the constant
+    `sum delta l_i u_i / 2`.
+    - "No curvature" is exact: every entry of the row and the column is
+      0. A binary that `H` couples to anything, by however little,
+      keeps its row. Binary rows of `A` are not regularised; the
+      re-solve covers them.
+    - `delta` is `H`'s largest diagonal entry. Any `delta > 0` is
+      exact. It has to be large enough that DAQP's factorisation does
+      not take the new pivot for singular, and it scales with `H` and
+      `f` scaled together. A larger one weakens the relaxation: the
+      term is `-delta (u - l)^2 / 8` at the midpoint, so each node's
+      bound is lower and the tree larger. With `delta` at 0.01, 1, 100
+      and 1e4 times the largest diagonal entry, 120 indicator problems
+      took 522, 793, 1,091 and 1,138 nodes, all right, and the 60
+      Klee–Minty cases with `H = diag(0, 1, 0)` had 18, 21, 20 and 19
+      successes, with 2, 1, 1 and 0 cycling. The largest diagonal entry
+      gives the most successes at a middling cost.
+    - Nothing is done without binaries, for an LP (`H = NULL`), or
+      when no diagonal entry of `H` is above 0.
+    - `value` is the caller's objective, without the term, and so is
+      the re-solve's. `regularised` reads DAQP's `n_prox`, so it is
+      `FALSE` once the term has made `H` positive definite, as it does
+      for indicators whose other block is.
+    - A model forms `f` and the constant again when `f` or a binary's
+      sides change, and regularises again when `H` does.
+    - Evidence: 240 random MIQPs whose 3 binaries are indicators with no
+      curvature, at cost scales 1 to 1e-6. Without it, 10 of the 235
+      with a feasible assignment were wrong successes, up to 316% off;
+      with it, all 235 are right, by flag 1 without the proximal path.
+  - **The re-solve check.** After a branch and bound on the proximal
+    path (`n_prox > 0`) that ends with flag 1 or 4, zuqp fixes each
+    binary bound and row at the incumbent's side: the nearer, and the
+    lower on a tie. It solves that leaf with the caller's `H` and `f`
+    as a continuous problem, in a workspace of its own
+    (`zqp_run_once()`), with the snap, polish when asked and D23's
+    check. A model's workspace is not touched, so its warm starts
+    stand.
+    - When the re-solve passes, its point is the one reported, and
+      `value` is at that point. `fval_bound`, `abs_subopt`, `nodes`
+      and the tree are DAQP's.
+    - The result is `optimal_inexact` with `success = FALSE` when the
+      re-solve fails (no optimum, or D23's check fails), or when it
+      beats DAQP's incumbent by more than 1e-8 of the objective's
+      terms: `(J(x_bnb) - J(x_re)) / max(T(x_bnb), T(x_re)) > 1e-8`,
+      with `T(x) = sum |f_j x_j| + sum |H_ij x_i x_j| / 2`, both in the
+      caller's terms. `code` stays DAQP's. When the re-solve fails, DAQP's
+      point is kept.
+    - The check is one-sided. An incumbent below its leaf, which can only be
+      infeasible, passes, and the leaf's feasible point is reported.
+    - Cost: at `n = 20` with 4 binaries, `H` of rank 10 and 6 rows, a
+      solve took 0.225 ms before and 0.252 ms after, the median of 20
+      problems (the added 0.019 to 0.032 ms each).
+  - **The threshold, 1e-8,** measured 2026-12-28.
+    - Correct results: the suite's largest gap outside
+      `test-binary-check.R` is 8.0e-11 (`test-binary.R`). 150 random
+      MILPs at cost scales 1, 1e-3 and 1e-6 reach 7.0e-10. In the
+      expert's sweep, 300 random MIQPs with a rank-deficient `H` at the
+      same scales, no right result has a gap or an error of DAQP's own
+      above 1.4e-9 of the terms.
+    - Wrong results: all 28 incumbents of that sweep that are flagged
+      were off. DAQP's own value is 4.4e-8 to 8.8e-6 of the terms above
+      the enumerated optimum, which is 1.8% of the value or more. So
+      the threshold sits between 1.4e-9 and 4.4e-8.
+    - Flagged though the point is right: 5 of those 28. The leaf's point
+      is the optimum, but nothing certifies the binaries.
+    - No gap below -1e-8 appears in the suite outside
+      `test-binary-check.R`, the MILPs or that sweep: their smallest
+      are -7.6e-11, -5.6e-10 and -1.0e-9.
+    - The suite's statuses: 1,391 solves in 12 files, `test-binary.R`,
+      `test-semidefinite.R`, `test-small-costs.R` and
+      `test-maros-meszaros.R` among them, have the same status and
+      success before and after. Nine values move, by 2.4e-10 relative
+      at most: the leaf's optimum in place of the incumbent. The
+      Maros–Mészáros problems have no binaries, so neither remedy runs on them.
+  - **What it misses: a wrong binary choice.** The re-solve certifies
+    the incumbent's leaf, not the choice of leaf.
+    - In the expert's sweep, 3 of the 300 are still wrong successes, at
+      cost scales 1e-6 and 1e-3: 95%, 16% and 0.86% of the value off,
+      6.2e-7, 1.5e-8 and 1.6e-6 of the terms. Their leaves are right,
+      with gaps of 7.6e-9 and below. The expert had seen 10 such cases
+      before the remedy, with errors up to 0.86%, at costs of 1e-3 and
+      1e-6 relative to `H`.
+    - On a grid of 180 Klee–Minty cases (`x1` binary, three `H`, five
+      `b3`, six cost scales, `x3` boxed or not), 1 is a wrong
+      success: `H = diag(0, 1, 0)`, `b3 = 1e7`, costs times 0.01, the
+      box. DAQP's incumbent is infeasible, `x3` 15.8 above `b3`, and
+      below its leaf by 2.4e-6 of the terms, so the one-sided check
+      passes and the leaf of the wrong binary is reported, 4e-7 off.
+      A two-sided check would flag it, and 9 right successes of the
+      same grid with it. zuqp#40 tracks both kinds.
+    - That grid had 88 wrong successes before. 84 are now right, 95
+      have no success (40 whose re-solve fails D23's check, 54 flagged,
+      1 cycling), and 19 that were right lost their success, at cost
+      scales of 1e-6 and below with the box.
 - Tolerances are DAQP's defaults, exposed in `qp_settings()` with
   DAQP's names (§5).
 
@@ -1024,6 +1155,17 @@ an R error cannot leave DAQP memory behind.
   optimum. The knapsack against enumeration, with its pruning settings.
   Polish at small scale. The check, on a semidefinite QP and on made-up
   outcomes. `f = 0` and subnormal costs.
+- **Branch and bound on the proximal path** (D18 as amended,
+  `test-binary-check.R`): Klee–Minty with `x1` binary, three `H`, costs
+  from 1 to 1e-7 and `b3` up to 1e7, boxed or not, never a wrong
+  success, against its leaves worked out by hand; indicators with no
+  curvature at four scales against enumeration with `solve.QP()`
+  leaves; the re-solve on made-up outcomes either side of 1e-8, its
+  failure, and a binary row; a model updated to a case the re-solve
+  flags and back, warm as cold; exact regularisation as DAQP receives
+  it, and through `fval_bound` and model updates of `f`, the sides and
+  `H`. `ctest/zqp-test.c`'s `binary` group checks the plain C by hand,
+  and a model the re-solve ran on bit for bit as its twin.
 - **zuqp's plain C without R** (Stage 7): `ctest/zqp-test.c` checks the
   four files that include no R header against generated problems,
   `daqp_quadprog()` and answers worked out by hand. It is the suite of
@@ -1117,7 +1259,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s.
 | D15 | Name | `zuqp`; "DAQP" in the title and description |
 | D16 | Duals and `active` (question 2) | DAQP's signed multipliers, bounds then rows; `active` is DAQP's final working set; both `NA` when `success` is `FALSE` and after branch and bound; `qp_solve_quadprog()` converts with `abs()` and `which()` (§5) |
 | D17 | Binary constraints (question 3) | the general form as two arguments, `binary =` (variables) and `binary_rows =` (rows of `A`); finite sides and the count `<= n` checked by zuqp; the binary set fixed for a model's life (§6, §7) |
-| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5) |
+| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5). Amended 2026-12-28 (zuqp#35, zuqp#37): after a branch and bound on the proximal path, the incumbent's leaf is re-solved, and a result it does not certify is `optimal_inexact` without success; binaries with no curvature are regularised exactly (§8) |
 | D19 | DAQP release (question 5) | v0.12.1 (`08b456a`) under `src/vendor/daqp/` with `src/vendor/PROVENANCE`, no patches, and the amendments it brings (§2, §4, §5, §6, §8 to §12, §14) |
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
@@ -1167,6 +1309,17 @@ Reasons where they are not in the section cited:
   optimum); without them nothing bounds the violation (46% of `x` off by
   more than 1e-3 on pathological scaling). qpsolvers, ROI, JuMP and
   zuprima do not count an inexact result as success.
+- D18, amended 2026-12-28 (maintainer, from the expert recommendation
+  on zuqp#35; evidence §8). The 1.6e-8 of the 270 probes did not hold
+  with small costs: DAQP's branch and bound regularises with fixed
+  weights, and its incumbent was off by up to 8.8e-6 of the terms with
+  `success = TRUE` (#35), or infeasible past `primal_tol` at large
+  bounds (#37). Both come from `daqp_bnb_prox()`'s weights, at their
+  two ends, and DAQP stays unpatched (D19). The re-solve certifies the
+  incumbent's leaf at one extra continuous solve. Exact regularisation
+  gives a binary that has no curvature some of its own, without
+  changing the problem. A wrong binary choice is not caught
+  (zuqp#40).
 - D19 (2026-12-26; maintainer, from the expert recommendation; evidence
   §17 question 5): only v0.12.1 redoes a failed `daqp_update_ldp()`
   before the next solve, and the shared native-code rule asks for a
