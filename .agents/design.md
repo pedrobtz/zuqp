@@ -767,9 +767,10 @@ for (t in seq_len(T)) {
       family of a positive definite `H` times `s` and costs of order 1
       (`pd_H`, 40 problems), that took `f` to 1e15 times `H` at
       `s = 1e-15`, where DAQP's factor of `H` returned points off the
-      constraints by order 1 as `"optimal"`: 12 right results became
-      such successes (28 right and 12 off the constraints before, 18
-      and 20 after), though at `s = 1e-12` it fixed 3 (37 right, 2 wrong
+      constraints by order 1 as `"optimal"`: 11 right results became
+      such successes and 1 lost its success, against 2 the other way
+      (28 right and 12 off the constraints before, 18 and 20 after),
+      though at `s = 1e-12` it fixed 3 (37 right, 2 wrong
       and 1 off before, 40 right after). With the costs in the bound, a
       problem with `max|f| >= 1` is not scaled at all, so that family
       is solved as before, to the bit, both ways. The two families the
@@ -1712,7 +1713,7 @@ Reasons where they are not in the section cited:
   changes no bit of the solution, reaches only those problems, and
   passes DAQP's absolute pivot test too (`utils.c:49`), which a relative
   diagonal test upstream would not. The expert's rule scaled `max|H_ij|`
-  alone into [1, 2); measured, it turned 12 right results of a family
+  alone into [1, 2); measured, it turned 11 right results of a family
   with costs of order 1 into successes off the constraints, so the
   costs bound `k` too, and that family is left as it was. Reported
   upstream as darnstrom/daqp#318.
