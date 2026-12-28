@@ -165,8 +165,17 @@ as cycling. A whole number from 0 to <code>.Machine$integer.max</code>.</p></dd>
 
 
 <dt id="arg-eta-prox">eta_prox<a class="anchor" aria-label="anchor" href="#arg-eta-prox"></a></dt>
-<dd><p>Tolerance of the proximal-point iterations: negative for
-automatic. A finite number.</p></dd>
+<dd><p>Tolerance of the proximal-point iterations, whose stop
+bounds the stationarity residual by it: negative for automatic. A
+finite number. DAQP's automatic value is <code>1e-6</code>, or <code>0.1 * dual_tol</code>
+when <code>dual_tol</code> is not its default and that is smaller, and it is
+absolute. For a QP whose costs are all below 1 in size, zuqp passes
+DAQP that value times <code>max(abs(f))</code> instead, so that the stop is
+relative to the costs; times <code>1e-10 * max(abs(diag(H)))</code> times the
+largest finite bound of a variable (or 1) when that is larger, so that
+rounding in <code>H x</code> cannot keep the stop out of reach; and leaves it to
+DAQP when that is 1 or more (#42). An LP's costs are scaled instead.
+A value you set is used as it is.</p></dd>
 
 
 <dt id="arg-rho-soft-w-soft">rho_soft, w_soft<a class="anchor" aria-label="anchor" href="#arg-rho-soft-w-soft"></a></dt>
