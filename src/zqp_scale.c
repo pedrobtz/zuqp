@@ -259,3 +259,8 @@ double zqp_relative_stationarity(const zqp_problem *p, const double *x,
   /* Every term 0 sums to 0: nothing to be relative to, and nothing off. */
   return big > 0 ? worst / big : 0;
 }
+
+int zqp_kkt_passes(double rho, int leaf) {
+  /* NaN compares false, so it fails either way. */
+  return rho <= (leaf ? ZQP_BNB_TOL : ZQP_KKT_TOL);
+}

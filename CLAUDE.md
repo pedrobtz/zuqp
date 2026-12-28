@@ -51,8 +51,9 @@ Stage 7 (#12, 2026-12-27) added the `alloc-failure` and `mutation`
 workflows and `ctest/zqp-test.c`, zuqp's plain C tested without R.
 Outside the stages, on 2026-12-28, #35 and #37 were fixed (D18 as
 amended): a branch and bound's incumbent on the proximal path is
-re-solved, and binaries with no curvature are regularised exactly. A
-wrong binary choice is still open (#40).
+re-solved, and binaries with no curvature are regularised exactly. The
+re-solved leaf must pass D23's check at 1e-8 (#40, D18 amended again).
+A wrong binary choice is still open (#40).
 The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
@@ -113,7 +114,9 @@ To be written as stages land; see design §4. So far:
   and `fval_bound` to match; after a branch and bound on the proximal
   path, `zqp_result.c`'s `resolve()` builds the incumbent's leaf
   (`zqp_fix_binaries()`), solves it with `zqp_run_once()` in buffers of
-  its own, and compares (`zqp_incumbent_gap()`, `ZQP_BNB_TOL`).
+  its own, with D23's check at `ZQP_BNB_TOL` rather than `ZQP_KKT_TOL`
+  (`zqp_kkt_passes()`, zuqp#40), and compares (`zqp_incumbent_gap()`,
+  `ZQP_BNB_TOL`).
   `solve_raw()`'s attribute `"daqp"` has the re-solve's `resolve_code`
   (`NA` when it did not run), `resolve_gap`, `resolve_kkt` and
   `resolve_kept`. `zqp.h` is the plain-C

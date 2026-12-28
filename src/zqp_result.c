@@ -93,11 +93,13 @@ static void snap(const zqp_problem *p, zqp_outcome *out) {
 /* What follows the snap of a solve without binaries: polish (D20), when
  * asked, on a success, and D23's check of an optimum of the proximal path,
  * whose relative stationarity goes into *kkt. Returns 1 when the check
- * fails: optimal_inexact. The work arrays are R's, freed when the .Call
- * returns. Polish sees the problem DAQP solved, a scaled LP's included, as
- * its tolerances are in that problem's units (D23). */
+ * fails: optimal_inexact. `leaf` is 1 for the re-solve of a branch and
+ * bound's leaf, whose check is at ZQP_BNB_TOL (zuqp#40), not ZQP_KKT_TOL.
+ * The work arrays are R's, freed when the .Call returns. Polish sees the
+ * problem DAQP solved, a scaled LP's included, as its tolerances are in
+ * that problem's units (D23). */
 static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
-                            double *kkt) {
+                            double *kkt, int leaf) {
   const int code = out->exitflag;
   out->polished = 0;
   if (p->polish && zqp_success(code, 0)) {
@@ -109,12 +111,12 @@ static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
   }
   /* D23: the point and multipliers reported, polished or not, checked
    * against the KKT conditions relative to the problem's terms; past
-   * ZQP_KKT_TOL it is optimal_inexact, with the point and no duals, and
-   * code stays DAQP's 1. */
+   * ZQP_KKT_TOL (ZQP_BNB_TOL for a leaf) it is optimal_inexact, with the
+   * point and no duals, and code stays DAQP's 1. */
   if (checked(code, p, out)) {
     double *g = (double *)R_alloc((size_t)p->n, sizeof(double));
     *kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
-    return !(*kkt <= ZQP_KKT_TOL);
+    return !zqp_kkt_passes(*kkt, leaf);
   }
   return 0;
 }
@@ -133,11 +135,14 @@ typedef struct {
  * fixed at the incumbent's side, the caller's H and f without exact
  * regularisation, is solved again as a continuous problem in
  * a workspace of its own (zqp_run_once(), so a model's is untouched), with
- * the snap, polish and D23's check of qp_solve(). When the re-solve passes,
- * its point is the one reported. Returns 1 when the incumbent is not
- * certified: the re-solve failed, or it beats the incumbent by more than
- * ZQP_BNB_TOL of the objective's terms. Every buffer is R's, allocated
- * before DAQP's setup; nothing allocates while DAQP owns memory. */
+ * the snap, polish and D23's check of qp_solve(). The check is at
+ * ZQP_BNB_TOL, not ZQP_KKT_TOL (zuqp#40), since the leaf's gap is compared
+ * at ZQP_BNB_TOL; a leaf solved off the proximal path is not checked, as in
+ * qp_solve(). When the re-solve passes, its point is the one reported.
+ * Returns 1 when the incumbent is not certified: the re-solve failed, or it
+ * beats the incumbent by more than ZQP_BNB_TOL of the objective's terms.
+ * Every buffer is R's, allocated before DAQP's setup; nothing allocates
+ * while DAQP owns memory. */
 static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
   const int n = p->n, m = p->m;
   zqp_problem q;
@@ -153,7 +158,7 @@ static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
   zqp_run_once(&q, &o);
   rs->code = o.exitflag;
   if (o.exitflag > 0) snap(&q, &o);
-  pass = o.exitflag > 0 && !polish_and_check(&q, &o, &rs->kkt) &&
+  pass = o.exitflag > 0 && !polish_and_check(&q, &o, &rs->kkt, 1) &&
          zqp_success(o.exitflag, 0);
   if (!pass) return 1;
   rs->gap = zqp_incumbent_gap(p, out->x, o.x);
@@ -217,7 +222,7 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   if (!has_binary) {
     /* Polish and the check on a solution whose working set is its own: no
      * branch and bound, which leaves the last node's. */
-    if (has_x) inexact = polish_and_check(p, out, &kkt);
+    if (has_x) inexact = polish_and_check(p, out, &kkt, 0);
   } else if (has_x && out->n_prox > 0 &&
              (code == DAQP_EXIT_OPTIMAL || code == DAQP_EXIT_OPTIMAL_INEXACT)) {
     /* An incumbent of the proximal path, re-solved (D18 as amended). */
