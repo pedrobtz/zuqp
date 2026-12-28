@@ -144,9 +144,25 @@ double zqp_polish_iwork_size(const zqp_problem *p, const zqp_outcome *out);
 int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
                int *iwork);
 
+/* zuqp#38: DAQP checks none of its allocations (design section 11), and a
+ * null work->v makes it solve with f taken as 0 and report the wrong point
+ * as optimal. After setup_daqp_main() returns, zqp_daqp_allocated() checks
+ * every array the setup should have made in `work` for `qp`; 0 when one is
+ * missing. zuqp always passes f (D22), so v is always one of them. Its
+ * caller then frees the workspace and returns ZQP_EXIT_NO_MEMORY, which is
+ * no DAQP exit flag, as the setup's flag: R raises zuqp_alloc_error.
+ * zqp_daqp_drop_v(k), for the tests only, makes the k-th call from now
+ * (counted from 1; 0: none) first free work->v and set it to NULL, as a
+ * failed allocation leaves it. */
+#define ZQP_EXIT_NO_MEMORY (-100)
+int zqp_daqp_allocated(DAQPWorkspace *work, const DAQPProblem *qp);
+void zqp_daqp_drop_v(int k);
+
 /* The one-shot path of D14: setup_daqp_main() with DAQP_UPDATE_unconstrained
  * and DAQP_UPDATE_eliminate, daqp_solve(), the outcome read, and DAQP's
- * memory freed in design section 12's order, all without returning to R. */
+ * memory freed in design section 12's order, all without returning to R.
+ * A workspace setup left incomplete (zqp_daqp_allocated()) is freed, and
+ * the outcome's setup and exit flags are ZQP_EXIT_NO_MEMORY. */
 void zqp_run_once(zqp_problem *p, zqp_outcome *out);
 
 /* What a solve left in `work` and `res`, into `out`: the exit flag, the

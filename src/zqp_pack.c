@@ -44,6 +44,11 @@ void zqp_raise(const char *class_, const char *message) {
   zqp_raise_classes(&class_, class_ == NULL ? 0 : 1, message);
 }
 
+void zqp_alloc_error(void) {
+  zqp_raise("zuqp_alloc_error",
+            "DAQP could not allocate memory for the problem.");
+}
+
 static void internal(const char *what) {
   char message[256];
   snprintf(message, sizeof(message),

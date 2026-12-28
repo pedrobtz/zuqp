@@ -997,6 +997,13 @@ the pointer's tag; anything not of that class is a plain
 `zuqp_invalid_argument`. An update DAQP refuses with a flag other than −1
 is a `zuqp_setup_error` too, raised after the model has taken it (§7).
 
+Decided 2026-12-28 by the maintainer, from the expert recommendation on
+zuqp#38: memory that DAQP's setup or a model could not allocate is a
+`zuqp_alloc_error`. zuqp checks DAQP's workspace after every setup that
+returns (§11, §12): one-shot, a branch and bound's re-solve, and a
+model's, at `qp_model()` or when an update or solve sets it up again.
+A model's own arrays (§11) have the class too, with their message.
+
 Warnings inherit `zuqp_warning`, as zuprima's do, so `zuqp_error` is the
 root of errors only (D22); `zuqp_large_problem` (§11) is one.
 
@@ -1055,16 +1062,42 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   rows named, equal-sided ones included (§6), checked in R as a
   `zuqp_invalid_argument` and again in C.
 - Memory: DAQP allocates with `malloc` and does not check for failure.
-  zuqp validates sizes before setup; an allocation failure inside DAQP
-  is out of scope, as it is for every vendored C library in the family.
-  Measured 2026-12-27 (Stage 7): swept with nothing exempt, most of
-  DAQP's failed allocations crash, and one does worse. A null `work->v`
-  makes DAQP ignore `f` and report the wrong point as optimal (zuqp#38,
-  remedy undecided). `alloc-failure.yaml` therefore exempts `zuqp.so`'s
-  own allocations and sweeps R's. A model's own arrays are failed one at
-  a time through a test hook, `zqp_model_fail_alloc()`: each failure is
-  the `zuqp_error` "zuqp could not allocate memory for the model.", and
-  the finalizer frees what was made.
+  zuqp validates sizes before setup. Measured 2026-12-27 (Stage 7):
+  swept with nothing exempt, most of DAQP's failed allocations crash,
+  and one does worse. A null `work->v` makes DAQP ignore `f` and report
+  the wrong point as optimal (zuqp#38).
+  - Decided 2026-12-28 by the maintainer, from the expert recommendation
+    on zuqp#38: after each setup that returns, zuqp checks every array
+    it should have made (`zqp_daqp_allocated()` in `src/zqp_run.c`):
+    the iterates; the LDP's `scaling`, `dupper`, `dlower` and `sense`;
+    `M` and `Mu` with general rows; `Rinv` or `RinvD` with `H`; `v`,
+    since zuqp always passes `f` (D22); and the branch and bound's
+    arrays with binaries. On a null one it frees the workspace and
+    raises `zuqp_alloc_error` (§10). DAQP stays unpatched (D19).
+  - A crash inside setup, which writes through the null pointer before
+    it returns, stays out of zuqp's reach and out of scope, as for
+    every vendored C library in the family. `alloc-failure.yaml`
+    therefore still exempts `zuqp.so`'s own allocations and sweeps R's.
+  - Measured 2026-12-28, failing each of DAQP's allocations in turn
+    over 8 problems, 210 positions through R: before, 167 crashed, 4
+    were wrong successes (the null `v`) and 39 survived by chance;
+    after, 77 crash, 130 are `zuqp_alloc_error`, 3 survive and none is
+    wrong. Most of the 90 fewer crashes were in `daqp_solve()`, after
+    setup. `ctest/alloc-test.c` sweeps 175 positions of 8 problems
+    without R: 4 wrong before; 114 refused, 59 crashes in setup, 2
+    right and none wrong after.
+  - Upstream: darnstrom/daqp#317. At DAQP's master (`a6483bc`) the
+    null `v`, and a null `Rinv`, are `DAQP_EXIT_UNSUPPORTED` from
+    setup instead, through a check `update_ldp_qp()` gained after
+    darnstrom/daqp#308. A re-vendor would make them a
+    `zuqp_setup_error` (`unsupported`), no wrong answer but misnamed,
+    until DAQP returns a flag for out of memory.
+  - A model's own arrays are failed one at a time through a test hook,
+    `zqp_model_fail_alloc()`: each failure is the `zuqp_alloc_error`
+    "zuqp could not allocate memory for the model.", and the finalizer
+    frees what was made. A second hook, `zqp_daqp_drop_v()`, frees
+    `work->v` after the k-th setup, as a failed allocation leaves it,
+    for `test-conditions.R`.
 
 ## 12. Memory model
 
@@ -1079,7 +1112,13 @@ exactly as `daqp_quadprog()` does; forgetting this is a double free.
 One-shot `qp_solve()` builds
 the same structure on the C stack and heap and frees it before
 returning, with R allocation of the result done after DAQP returns, so
-an R error cannot leave DAQP memory behind.
+an R error cannot leave DAQP memory behind. A workspace that setup
+returned with an array missing (zuqp#38, §11) is freed the same way,
+with DAQP's own free functions and `work->settings = NULL`, before
+`zuqp_alloc_error` is raised; a model's is then zeroed and the model
+is not ready, so the next update or solve sets it up again. What DAQP's
+free functions skip after an early failure (they stop at a null
+`lam` or `sense`) may leak; that is the cost of not patching DAQP.
 
 ## 13. Build, portability and CRAN
 
@@ -1223,7 +1262,15 @@ an R error cannot leave DAQP memory behind.
 - **Allocation failure** (Stage 7): `tools/alloc-exercise.R` takes every
   `.Call` path once, with each answer worked out by hand. `alloc-failure`
   fails each of R's allocations in it in turn, and each must end in R's
-  error. DAQP's own allocations are exempt (§11, zuqp#38).
+  error. DAQP's own allocations are exempt (§11, zuqp#38). They are
+  failed one at a time without R instead: `ctest/alloc-test.c` builds
+  DAQP with `-include ctest/hook.h`, a counter on `malloc()` and
+  `calloc()`, and fails each allocation of eight problems worked out by
+  hand in a forked child; none may be a wrong success.
+  `ctest/zqp-test.c`'s `alloc` group sets each array that
+  `zqp_daqp_allocated()` checks to NULL in turn, and `test-conditions.R`
+  raises `zuqp_alloc_error` on every path through the test hook
+  `zqp_daqp_drop_v()`.
 - **Mapping tests**: duals' signs and order against the stationarity
   identity of §5, `active` as the final working set, `NA` duals and
   `active` when `success` is `FALSE` and after branch and bound (D16),

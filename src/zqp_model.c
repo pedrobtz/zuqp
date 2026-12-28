@@ -91,15 +91,18 @@ SEXP zqp_model_new_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
 
   mdl = zqp_model_alloc();
   if (mdl == NULL)
-    zqp_raise(NULL, "zuqp could not allocate memory for the model.");
+    zqp_raise("zuqp_alloc_error",
+              "zuqp could not allocate memory for the model.");
   R_SetExternalPtrAddr(ptr, mdl);
   models_made++;
   if (!zqp_model_init(mdl, &packed))
-    zqp_raise(NULL, "zuqp could not allocate memory for the model.");
+    zqp_raise("zuqp_alloc_error",
+              "zuqp could not allocate memory for the model.");
 
   /* -1 is a status, as in qp_solve() (D19): the model is made, and its
    * solves report infeasible until an update DAQP accepts. */
   flag = zqp_model_setup(mdl, NULL);
+  if (flag == ZQP_EXIT_NO_MEMORY) zqp_alloc_error();
   if (flag < 0 && flag != DAQP_EXIT_INFEASIBLE)
     setup_error("DAQP's setup refused the problem", flag, "");
 
@@ -287,6 +290,10 @@ SEXP zqp_model_update_call(SEXP ptr, SEXP s_f, SEXP s_bl, SEXP s_bu,
   }
   if (mask == 0) return R_NilValue;
   flag = zqp_model_update(mdl, mask);
+  /* A model set up again after a refusal, whose workspace DAQP left
+   * incomplete (zuqp#38): it holds the update and is not ready, so the
+   * next update or solve sets it up again. */
+  if (flag == ZQP_EXIT_NO_MEMORY) zqp_alloc_error();
 
   /* The model holds the update whatever DAQP made of it. -1 is a status,
    * which the next solve reports; any other refusal is a setup error, as
@@ -307,6 +314,9 @@ SEXP zqp_model_solve_call(SEXP ptr, SEXP s_raw) {
   /* The outcome's buffers before DAQP runs, the result after it. */
   zqp_alloc_outcome(&mdl->p, &out);
   zqp_model_solve(mdl, &out);
+  /* The setup redone before the solve left the workspace incomplete
+   * (zuqp#38): the model is not ready, as before. */
+  if (out.setup_flag == ZQP_EXIT_NO_MEMORY) zqp_alloc_error();
   return zqp_result(&mdl->p, &out, raw);
 }
 

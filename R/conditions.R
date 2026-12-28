@@ -1,8 +1,8 @@
 # Conditions (design section 10). Errors inherit zuqp_error and warnings
 # zuqp_warning, so a caller can catch either family; the specific class comes
 # first. zuqp_invalid_model is a zuqp_invalid_argument (D22). The C code
-# raises zuqp_setup_error and zuqp_internal_error with the same classes
-# (src/zqp_pack.c, zqp_raise()).
+# raises zuqp_setup_error, zuqp_alloc_error and zuqp_internal_error with the
+# same classes (src/zqp_pack.c, zqp_raise()).
 
 zqp_condition <- function(class, message, call = NULL, warning = FALSE) {
   family <- if (warning) {
@@ -41,7 +41,8 @@ zqp_infeasible <- function(message, call = NULL) {
   zqp_abort("zuqp_infeasible", message, call = call)
 }
 
-# zuqp_setup_error (a setup DAQP refuses with a flag other than -1) and
+# zuqp_setup_error (a setup DAQP refuses with a flag other than -1),
+# zuqp_alloc_error (memory DAQP or a model could not allocate, zuqp#38) and
 # zuqp_internal_error (zuqp's own bug) are raised from C, by zqp_raise() in
 # src/zqp_pack.c, with the classes zqp_condition() gives.
 

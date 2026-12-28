@@ -6,15 +6,18 @@
 # .github/workflows/mutation.yaml builds `programs` with Mull and runs
 # zqp-test.
 #
-#   make                  build DAQP, zuqp's plain C, daqp-test and zqp-test
-#                         with $(CC), fail on any compiler message about the
-#                         code from src/, run both
-#   make canary           the checks are seen to fail: daqp-test --perturb
-#                         and zqp-test --perturb must fail every group, a
+#   make                  build DAQP, zuqp's plain C, daqp-test, zqp-test
+#                         and zqp-alloc-test with $(CC), fail on any
+#                         compiler message about the code from src/, run
+#                         them
+#   make canary           the checks are seen to fail: daqp-test --perturb,
+#                         zqp-test --perturb and zqp-alloc-test --perturb
+#                         must fail every group, a
 #                         build without -DPROFILING must fail the timer, and
 #                         a deliberate warning must fail the warnings gate
 #   make sanitize         the same run under ASan and UBSan (clang or gcc;
-#                         not on Windows)
+#                         not on Windows), but for zqp-alloc-test, whose
+#                         failed allocations the sanitizers would report
 #   make programs         build, run nothing
 #   make clean
 #
@@ -56,6 +59,12 @@ OBJECTS = $(addprefix $(B)/,$(DAQP_OBJECTS)) $(B)/generate.o
 PROGRAM = $(B)/daqp-test$(EXE)
 ZQP_OBJS = $(addprefix $(B)/src/,$(ZQP_OBJECTS))
 ZQP_PROGRAM = $(B)/zqp-test$(EXE)
+# zuqp#38: DAQP again, each file built with -include hook.h, so that its
+# malloc() and calloc() go through hook.c's counter; for zqp-alloc-test
+# only. ALLOC_RUN = no leaves it out of the run (make sanitize).
+HOOK_OBJECTS = $(addprefix $(B)/hook/,$(DAQP_OBJECTS))
+ALLOC_PROGRAM = $(B)/zqp-alloc-test$(EXE)
+ALLOC_RUN = yes
 
 .NOTPARALLEL:
 .PHONY: all test programs warnings canary canary-perturb canary-profiling \
@@ -76,7 +85,11 @@ $(B)/src/%.o: $(SRC)/%.c $(SRC)/zqp.h $(SRC)/zqp_daqp.h
 	@mkdir -p $(dir $@)
 	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) $(WARN) -c $< -o $@ 2> $@.err; s=$$?; cat $@.err; exit $$s
 
-$(B)/%.o: %.c generate.h $(SRC)/zqp_daqp.h $(SRC)/zqp.h
+$(B)/hook/vendor/%.o: $(SRC)/vendor/%.c hook.h hook-api.h
+	@mkdir -p $(dir $@)
+	$(CC) $(STD) $(CPPFLAGS) -include hook.h -I. $(CFLAGS) $(WARN) -c $< -o $@ 2> $@.err; s=$$?; cat $@.err; exit $$s
+
+$(B)/%.o: %.c generate.h hook-api.h $(SRC)/zqp_daqp.h $(SRC)/zqp.h
 	@mkdir -p $(dir $@)
 	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) $(WARN) -c $< -o $@ 2> $@.err; s=$$?; cat $@.err; exit $$s
 
@@ -86,25 +99,32 @@ $(PROGRAM): $(B)/daqp-test.o $(OBJECTS)
 $(ZQP_PROGRAM): $(B)/zqp-test.o $(ZQP_OBJS) $(OBJECTS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(B)/zqp-test.o $(ZQP_OBJS) $(OBJECTS) $(LIBS)
 
-programs: $(PROGRAM) $(ZQP_PROGRAM)
+$(ALLOC_PROGRAM): $(B)/alloc-test.o $(B)/hook.o $(ZQP_OBJS) $(HOOK_OBJECTS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(B)/alloc-test.o $(B)/hook.o $(ZQP_OBJS) $(HOOK_OBJECTS) $(LIBS)
+
+programs: $(PROGRAM) $(ZQP_PROGRAM) $(ALLOC_PROGRAM)
 
 # R CMD check reports compiler warnings; so does this, for DAQP's files and
 # the programs, under stricter flags than R's.
 warnings: programs
-	@if cat $(addsuffix .err,$(OBJECTS) $(ZQP_OBJS) $(B)/daqp-test.o $(B)/zqp-test.o) | grep . > /dev/null; then \
+	@if cat $(addsuffix .err,$(OBJECTS) $(ZQP_OBJS) $(HOOK_OBJECTS) $(B)/daqp-test.o $(B)/zqp-test.o $(B)/alloc-test.o $(B)/hook.o) | grep . > /dev/null; then \
 	  echo "FAIL compiler messages about the code ($(CC) $(STD)):"; \
-	  cat $(addsuffix .err,$(OBJECTS) $(ZQP_OBJS) $(B)/daqp-test.o $(B)/zqp-test.o); exit 1; \
+	  cat $(addsuffix .err,$(OBJECTS) $(ZQP_OBJS) $(HOOK_OBJECTS) $(B)/daqp-test.o $(B)/zqp-test.o $(B)/alloc-test.o $(B)/hook.o); exit 1; \
 	else echo "ok   no compiler message about DAQP's files, zuqp's plain C or ctest/ ($(CC) $(STD) $(WARN))"; fi
 
 test: warnings
 	$(PROGRAM)
 	$(ZQP_PROGRAM)
+ifeq ($(ALLOC_RUN),yes)
+	$(ALLOC_PROGRAM)
+endif
 
 canary: canary-perturb canary-profiling canary-warnings
 
 canary-perturb: programs
 	$(PROGRAM) --perturb
 	$(ZQP_PROGRAM) --perturb
+	$(ALLOC_PROGRAM) --perturb
 
 # Without PROFILING DAQP never reads its clock (design D10): the timer group
 # must then fail, and the run with it.
@@ -130,7 +150,7 @@ canary-warnings:
 SAN = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 sanitize:
 	@$(MAKE) --no-print-directory VARIANT=$(VARIANT)-san \
-	  CFLAGS="-O1 -g $(SAN)" LDFLAGS="$(SAN)" test
+	  CFLAGS="-O1 -g $(SAN)" LDFLAGS="$(SAN)" ALLOC_RUN=no test
 
 clean:
 	rm -rf build

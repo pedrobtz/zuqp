@@ -90,9 +90,10 @@ binary: they take one of their two sides, by DAQP's branch and bound.
 \details{
 A problem with no solution is an answer, not an error: \code{status} and
 \code{success} say what happened. \code{qp_solve()} raises an error, of class
-\code{zuqp_invalid_argument}, only for invalid input, and of class
+\code{zuqp_invalid_argument}, only for invalid input; of class
 \code{zuqp_setup_error} when DAQP refuses to set the problem up for a reason
-other than infeasibility.
+other than infeasibility; and of class \code{zuqp_alloc_error} when DAQP
+could not allocate the memory the problem needs.
 }
 \section{Inputs}{
 

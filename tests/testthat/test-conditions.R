@@ -214,3 +214,69 @@ test_that("the solve entry point refuses what R would never pass, before DAQP", 
     class = "zuqp_internal_error"
   )
 })
+
+test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every path", {
+  # zuqp#38: DAQP checks none of its allocations, and without work->v it
+  # solved with f taken as 0, (0, 0) here, and called that optimal. zuqp
+  # checks the workspace after each setup. The test hook frees v after the
+  # k-th setup, as a failed allocation leaves it; each path must raise
+  # zuqp_alloc_error, and the next call, with nothing failed, must solve
+  # min 1/2 |x|^2 - x1 - x2 over x1 + x2 <= 1 to (1/2, 1/2), or what the
+  # model holds. A branch and bound's re-solve is the second setup of its
+  # solve. A model whose setup failed is not ready, so its next update or
+  # solve sets it up again. Collected and asserted once, for gctorture.
+  withr::defer(drop_v(0L))
+  p <- qp_problem(diag(2), c(-1, -1), A = matrix(1, 1, 2), bl = -Inf, bu = 1)
+  p$lower <- c(0, 0)
+  p$upper <- c(2, 2)
+  class_of <- function(expr) {
+    cnd <- tryCatch(expr, error = identity)
+    if (inherits(cnd, "condition")) class(cnd) else "no error"
+  }
+  right <- function(res, x = c(0.5, 0.5)) {
+    isTRUE(res$success) && max(abs(res$x - x)) <= 1e-6 * max(1, abs(x))
+  }
+  alloc <- c("zuqp_alloc_error", "zuqp_error", "error", "condition")
+  out <- list()
+  drop_v(1L)
+  out$qp_solve <- class_of(cold_of(p))
+  out$qp_solve_after <- right(cold_of(p))
+  drop_v(1L)
+  out$quadprog <- class_of(
+    qp_solve_quadprog(diag(2), c(1, 1), matrix(-1, 2, 1), -1)
+  )
+  # Klee-Minty with x1 binary and a singular H: its branch and bound ends
+  # on the proximal path, so its incumbent's leaf is re-solved.
+  km <- km_binary(diag(c(0, 1, 0)))
+  out$resolved <- !is.na(attr(solve_raw(km), "daqp")$resolve_code)
+  drop_v(2L)
+  out$resolve <- class_of(solve_binary(km))
+  out$resolve_after <- right(solve_binary(km), c(0, 0, 125))
+  drop_v(1L)
+  out$qp_model <- class_of(model_of(p))
+  # 0 x >= 1: DAQP's setup calls it infeasible, and the model is not ready
+  # until an update makes it consistent.
+  m <- model_of(updated(p, list(A = matrix(0, 1, 2), bl = 1, bu = 3)))
+  drop_v(1L)
+  out$qp_update <- class_of(
+    qp_update(m, A = matrix(1, 1, 2), bl = -Inf, bu = 1)
+  )
+  drop_v(1L)
+  out$qp_solve_model <- class_of(qp_solve_model(m))
+  out$qp_solve_model_after <- right(qp_solve_model(m))
+  expect_identical(
+    out,
+    list(
+      qp_solve = alloc,
+      qp_solve_after = TRUE,
+      quadprog = alloc,
+      resolved = TRUE,
+      resolve = alloc,
+      resolve_after = TRUE,
+      qp_model = alloc,
+      qp_update = alloc,
+      qp_solve_model = alloc,
+      qp_solve_model_after = TRUE
+    )
+  )
+})
