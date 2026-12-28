@@ -114,6 +114,11 @@ qp_settings <- function(
   refactor_tol = 1e-9,
   w_soft = 0
 ) {
+  # With no argument, the defaults, checked once when zuqp is built
+  # (zuqp#33): built afresh, they cost about 30 µs a call.
+  if (nargs() == 0L) {
+    return(zqp_settings_cache)
+  }
   zqp_check_settings(
     list(
       primal_tol = primal_tol,
@@ -264,3 +269,11 @@ zqp_check_setting <- function(v, name, kind, call) {
   )
   v
 }
+
+# qp_settings() with no argument: its defaults, checked when zuqp is built
+# (zuqp#33). Not `zqp_default_settings`, which is a registered .Call routine.
+# zqp_settings_arg() takes a list identical() to it without checking it
+# again.
+zqp_settings_cache <- zqp_check_settings(
+  lapply(formals(qp_settings), eval, envir = baseenv())
+)
