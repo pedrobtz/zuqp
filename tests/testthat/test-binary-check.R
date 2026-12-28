@@ -12,7 +12,8 @@
 test_that("Klee-Minty with a binary is never a wrong success, at any scale or bound", {
   # zuqp#35's repro (H = diag(0, 1, 0)), the binary in H's range
   # (diag(1, 0, 0)) and the MILP, at small costs with b3 = 125 and at unit
-  # costs with wide sides; and zuqp#37's, with x3 boxed by b3 as well. A
+  # costs with wide sides, and at costs 1e-2 with b3 = 1e7 (zuqp#40); and
+  # zuqp#37's, with x3 boxed by b3 as well. A
   # success must be the enumerated optimum and feasible; anything else must
   # say it is not a success. At unit costs and b3 = 125 every one is.
   modes <- list(
@@ -22,7 +23,9 @@ test_that("Klee-Minty with a binary is never a wrong success, at any scale or bo
   )
   configs <- c(
     lapply(c(1, 1e-2, 1e-4, 1e-6, 1e-7), function(s) c(s = s, b3 = 125)),
-    lapply(c(1e5, 1e6, 1e7), function(b3) c(s = 1, b3 = b3))
+    lapply(c(1e5, 1e6, 1e7), function(b3) c(s = 1, b3 = b3)),
+    # zuqp#40: boxed, DAQP's incumbent is x1 = 1, whose leaf passes.
+    list(c(s = 1e-2, b3 = 1e7))
   )
   if (under_gctorture()) {
     configs <- configs[c(1, 3, 8)]

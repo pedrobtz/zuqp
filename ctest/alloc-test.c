@@ -5,10 +5,11 @@
  *
  * DAQP is built here with -include hook.h (ctest/Makefile, never the
  * package build), so that its every malloc() and calloc() is counted, and
- * zuqp's plain C, built as for zqp-test, solves eight problems whose
+ * zuqp's plain C, built as for zqp-test, solves nine problems whose
  * solution is worked out by hand: one-shot QPs (positive definite, with an
  * equality that DAQP eliminates, semidefinite), an LP, MIQPs (positive
- * definite and semidefinite), an MILP, and a model through two updates.
+ * definite and semidefinite), an MILP, a model through two updates, and
+ * the two leaves one flip from an MIQP's leaf in one workspace (zuqp#40).
  * Each of DAQP's allocations is failed in turn, in a forked child, so that a
  * crash does not end the sweep. Each run ends as one of:
  *
@@ -202,12 +203,62 @@ static int run_model(void) {
   return RIGHT;
 }
 
+/* zuqp#40: miqp_pd's leaf of (0, 0), solved, and the two leaves one flip
+ * away solved by zqp_run_leaves() in one workspace: (1, 0) is x3^2 / 2 -
+ * 2 x3 with x3 <= 1.5, so (1, 0, 1.5); (0, 1) is 2.5 + x3^2 / 2 - 1.7 x3
+ * with x3 <= 1.5, so (0, 1, 1.5). The first verdict that is not right is
+ * the case's. */
+static int run_leaves(void) {
+  const double inc[3] = {0, 0, 2}, side[2] = {1, 1};
+  const double want[2][3] = {{1, 0, 1.5}, {0, 1, 1.5}};
+  const int flip[2] = {0, 1};
+  double H[9], f[3], A[9], lo[6], up[6], qlo[6], qup[6], rlo[6], rup[6],
+      x[3][3], lam[3][4];
+  int sense[6], qsense[6], rsense[6], active[3][4], lower[3][4], j, v;
+  zqp_problem p, q, r;
+  zqp_outcome o, outs[2];
+  problem_of(&problems[4], &p, H, f, A, lo, up, sense);
+  q.blower = qlo;
+  q.bupper = qup;
+  q.sense = qsense;
+  q.H = NULL;
+  q.f = NULL;
+  zqp_fix_binaries(&p, inc, &q);
+  memset(&o, 0, sizeof(o));
+  o.x = x[2];
+  o.lam = lam[2];
+  o.active = active[2];
+  o.lower = lower[2];
+  zqp_run_once(&q, &o);
+  v = verdict(o.setup_flag, o.exitflag, 0, o.x, inc, 3);
+  if (v != RIGHT) return v;
+  for (j = 0; j < 2; j++) {
+    memset(&outs[j], 0, sizeof(outs[j]));
+    outs[j].x = x[j];
+    outs[j].lam = lam[j];
+    outs[j].active = active[j];
+    outs[j].lower = lower[j];
+  }
+  r.blower = rlo;
+  r.bupper = rup;
+  r.sense = rsense;
+  if (zqp_run_leaves(&q, &o, flip, side, 2, &r, outs) == ZQP_EXIT_NO_MEMORY)
+    return REFUSED;
+  for (j = 0; j < 2; j++) {
+    v = verdict(outs[j].setup_flag, outs[j].exitflag, 0, x[j], want[j], 3);
+    if (v != RIGHT) return v;
+  }
+  return RIGHT;
+}
+
 static int run_case(int c) {
-  return c < N_PROBLEMS ? run_problem(&problems[c]) : run_model();
+  if (c < N_PROBLEMS) return run_problem(&problems[c]);
+  return c == N_PROBLEMS ? run_model() : run_leaves();
 }
 
 static const char *case_name(int c) {
-  return c < N_PROBLEMS ? problems[c].name : "model";
+  if (c < N_PROBLEMS) return problems[c].name;
+  return c == N_PROBLEMS ? "model" : "leaves";
 }
 
 #ifndef _WIN32
@@ -237,7 +288,7 @@ static int child(int c, long k) {
 int main(int argc, char **argv) {
   int c, i, failed = 0;
   long positions = 0, tally[WRONG + 1] = {0};
-  const int cases = N_PROBLEMS + 1;
+  const int cases = N_PROBLEMS + 2;
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--perturb") == 0) {
       perturb = 1;

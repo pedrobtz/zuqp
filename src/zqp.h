@@ -154,8 +154,35 @@ double zqp_objective(const zqp_problem *p, const double *x);
  * Past ZQP_BNB_TOL the re-solve beats the incumbent. Plain C. */
 #define ZQP_BNB_TOL 1e-8
 void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q);
+/* zuqp#40: into r, the leaf q with constraint i fixed at `side`, its other
+ * constraints as q's: r's blower and bupper are arrays of length m the
+ * caller owns, and r's sense pointer is kept (its contents untouched);
+ * everything else is q's. Its eta and eps_prox are formed from it
+ * (zqp_form_eta(), zqp_form_prox()), as for any leaf. Plain C. */
+void zqp_flip_leaf(const zqp_problem *q, int i, double side, zqp_problem *r);
 double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
                          const double *x_re);
+
+/* zuqp#40, the one-flip check: a leaf's multipliers bound every other leaf.
+ * The optimal value V(b) of the leaf whose binaries are fixed at the sides
+ * b is convex in b, and the leaf's multipliers are a subgradient: with
+ * zuqp's sign (H x + f + lam = 0), V(b) >= V(b*) - lam'(b - b*) for every b.
+ * So the leaf with binary i moved by step_i to its other side is at least
+ * V(b*) - dec_i, dec_i = lam_i step_i, and every leaf is at least V(b*)
+ * less the sum of the positive dec_i. zqp_leaf_bound() writes dec_i, in
+ * the caller's units (lam is DAQP's, times 2^f_exp), into `dec` for each
+ * binary bound and row of p that the leaf q fixes, 0 for every other
+ * constraint, and returns that sum. zqp_leaf_tol() is what a leaf may be
+ * better by and not count: ZQP_BNB_TOL of the objective's terms at x, plus
+ * the caller's abs_subopt and rel_subopt times |J(x)|, the suboptimality a
+ * branch and bound may already accept. zqp_leaf_beats() is 1 when the leaf
+ * at y beats the one at x by more than ZQP_BNB_TOL of the larger of their
+ * terms plus that suboptimality, and 0 otherwise or when not finite. Plain
+ * C. */
+double zqp_leaf_bound(const zqp_problem *p, const zqp_problem *q,
+                      const double *lam, double *dec);
+double zqp_leaf_tol(const zqp_problem *p, const double *x);
+int zqp_leaf_beats(const zqp_problem *p, const double *x, const double *y);
 
 /* The check of D23 on a result DAQP calls optimal on the proximal path: the
  * largest entry of H x + f + lam[0:n] + A' lam[n:m] over the largest term
@@ -227,6 +254,24 @@ void zqp_daqp_drop_v(int k);
  * A workspace setup left incomplete (zqp_daqp_allocated()) is freed, and
  * the outcome's setup and exit flags are ZQP_EXIT_NO_MEMORY. */
 void zqp_run_once(zqp_problem *p, zqp_outcome *out);
+
+/* zuqp#40: the k leaves one binary away from the leaf q, binary flip[j]
+ * fixed at side[j] instead of q's side, solved in turn into outs[j]
+ * (arrays of the caller's, as zqp_alloc_outcome() makes them). r is the
+ * problem each is solved as (zqp_flip_leaf()): its blower, bupper and sense
+ * are arrays of length m the caller owns. A QP's leaves share one DAQP
+ * workspace: the first is set up warm from o's working set, q's own
+ * solution, and each later one updates the sides and solves warm from the
+ * last, with H factored again only when its eps_prox differs. An LP's are
+ * solved by zqp_run_once() each, which measured faster. A setup DAQP
+ * refuses is that leaf's exit flag. Everything DAQP allocates is freed
+ * before this returns, so the caller may call R after it, and not between.
+ * Returns ZQP_EXIT_NO_MEMORY when a setup left its workspace incomplete
+ * (zqp_daqp_allocated()), the leaves after it unsolved; 1 otherwise.
+ * Plain C (zqp_run.c). */
+int zqp_run_leaves(const zqp_problem *q, const zqp_outcome *o,
+                   const int *flip, const double *side, int k,
+                   zqp_problem *r, zqp_outcome *outs);
 
 /* What a solve left in `work` and `res`, into `out`: the exit flag, the
  * counters, the final working set of the m constraints, and n_prox of the

@@ -223,7 +223,8 @@ test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every p
   # zuqp_alloc_error, and the next call, with nothing failed, must solve
   # min 1/2 |x|^2 - x1 - x2 over x1 + x2 <= 1 to (1/2, 1/2), or what the
   # model holds. A branch and bound's re-solve is the second setup of its
-  # solve. A model whose setup failed is not ready, so its next update or
+  # solve, and the leaf one flip away (zuqp#40) a later one. A model whose
+  # setup failed is not ready, so its next update or
   # solve sets it up again. Collected and asserted once, for gctorture.
   withr::defer(drop_v(0L))
   p <- qp_problem(diag(2), c(-1, -1), A = matrix(1, 1, 2), bl = -Inf, bu = 1)
@@ -252,6 +253,29 @@ test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every p
   drop_v(2L)
   out$resolve <- class_of(solve_binary(km))
   out$resolve_after <- right(solve_binary(km), c(0, 0, 125))
+  # zuqp#40: the leaf one flip away is the third setup of this one's
+  # solve (test-binary-flips.R), and of a made-up incumbent's the second,
+  # a QP's in a workspace of its own and an LP's by a one-shot solve.
+  flip <- km_binary(diag(c(0, 1, 0)), s = 1e-2, b3 = 1e7, box = TRUE)
+  out$flips <- attr(solve_raw(flip), "daqp")$resolve_flips
+  drop_v(3L)
+  out$neighbour <- class_of(solve_binary(flip))
+  out$neighbour_after <- right(solve_binary(flip), c(0, 0, 1e7))
+  made <- function(lp) {
+    q <- qp_problem(
+      if (lp) NULL else diag(3),
+      c(0.3, 0.2, -1),
+      lower = c(0, 0, -5),
+      upper = c(1, 1, 5)
+    )
+    q$binary <- 1:2
+    made_up_result(q, 1L, x = c(1, 0, if (lp) 5 else 1), n_prox = 1L)
+  }
+  drop_v(2L)
+  out$neighbour_made <- class_of(made(FALSE))
+  drop_v(2L)
+  out$neighbour_lp <- class_of(made(TRUE))
+  out$neighbour_lp_after <- right(made(TRUE), c(0, 0, 5))
   drop_v(1L)
   out$qp_model <- class_of(model_of(p))
   # 0 x >= 1: DAQP's setup calls it infeasible, and the model is not ready
@@ -273,6 +297,12 @@ test_that("a workspace DAQP could not allocate is a zuqp_alloc_error, on every p
       resolved = TRUE,
       resolve = alloc,
       resolve_after = TRUE,
+      flips = 1L,
+      neighbour = alloc,
+      neighbour_after = TRUE,
+      neighbour_made = alloc,
+      neighbour_lp = alloc,
+      neighbour_lp_after = TRUE,
       qp_model = alloc,
       qp_update = alloc,
       qp_solve_model = alloc,
