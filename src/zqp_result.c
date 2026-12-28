@@ -153,6 +153,7 @@ static int resolve(const zqp_problem *p, zqp_outcome *out, zqp_resolve *rs) {
   q.sense = (int *)R_alloc((size_t)m, sizeof(int));
   q.H = p->reg != NULL ? (double *)R_alloc((size_t)n * n, sizeof(double))
                        : NULL;
+  q.f = p->reg != NULL ? (double *)R_alloc((size_t)n, sizeof(double)) : NULL;
   zqp_fix_binaries(p, out->x, &q);
   zqp_alloc_outcome(&q, &o);
   zqp_run_once(&q, &o);

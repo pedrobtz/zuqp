@@ -58,6 +58,65 @@ static int cost_exponent(const zqp_problem *p) {
   return k > ZQP_MAX_F_EXP ? ZQP_MAX_F_EXP : k;
 }
 
+/* zuqp#47: k such that the larger of max|H_ij| and max|f_j| times 2^k is
+ * in [1, 2), for a QP whose off-diagonal entries are all at most zero_tol
+ * in size, one of them not 0, and whose H and f are all below 1 in size; 0
+ * otherwise. DAQP's test of a diagonal H is absolute (utils.c:420), so it
+ * would drop those entries and solve another problem. p->H holds the
+ * caller's H (with exact regularisation's diagonal) and p->f the costs as
+ * formed. The costs bound k too: scaling H alone into [1, 2) put f at up to
+ * 1e15 times H, where DAQP returned points off the constraints by order 1
+ * as optimal (design section 8). */
+static int objective_exponent(const zqp_problem *p) {
+  const int n = p->n;
+  const double tol = p->settings.zero_tol;
+  double big = 0;
+  int off = 0, i, j, e;
+  if (p->H == NULL) return 0;
+  for (i = 0; i < n; i++) {
+    for (j = 0; j < n; j++) {
+      const double h = fabs(p->H[(size_t)i * n + j]);
+      if (h > big) big = h;
+      if (i == j || h == 0) continue;
+      /* An entry DAQP reads as off the diagonal: no misreading. */
+      if (h > tol) return 0;
+      off = 1;
+    }
+  }
+  for (j = 0; j < n; j++)
+    if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
+  /* Exactly diagonal, which DAQP's diagonal path solves relative to H's
+   * scale; or an objective with an entry of 1 or more, which DAQP's
+   * absolute tolerances already suit. */
+  if (!off || !(big < 1)) return 0;
+  /* At most ZQP_MAX_F_EXP, as for an LP's costs: 2^k and the settings
+   * scaled by it stay finite, and a subnormal big is scaled only to below
+   * 1. */
+  (void)frexp(big, &e);
+  return 1 - e > ZQP_MAX_F_EXP ? ZQP_MAX_F_EXP : 1 - e;
+}
+
+/* H and f times 2^k, exactly: k puts every entry below 2, so nothing
+ * overflows, and a power of two times a double below 1 never rounds. */
+static void scale_objective(zqp_problem *p, int k) {
+  const size_t nn = (size_t)p->n * p->n;
+  size_t i;
+  if (k <= 0) return;
+  for (i = 0; i < nn; i++) p->H[i] = ldexp(p->H[i], k);
+  for (i = 0; i < (size_t)p->n; i++) p->f[i] = ldexp(p->f[i], k);
+}
+
+void zqp_unscale_objective(zqp_problem *p) {
+  const size_t nn = (size_t)p->n * p->n;
+  size_t i;
+  if (p->H == NULL || p->f_exp <= 0) return;
+  for (i = 0; i < nn; i++) p->H[i] = ldexp(p->H[i], -p->f_exp);
+  /* Under exact regularisation f is formed again from f_user. */
+  if (p->reg == NULL)
+    for (i = 0; i < (size_t)p->n; i++) p->f[i] = ldexp(p->f[i], -p->f_exp);
+  p->f_exp = 0;
+}
+
 void zqp_form_eta(zqp_problem *p) {
   double big = 0, floor_ = 0, bx = 1, eta;
   int j;
@@ -91,7 +150,8 @@ void zqp_form_costs(zqp_problem *p) {
     /* Exact regularisation (zuqp#35): reg[j]/2 (x_j - l_j)(x_j - u_j) is
      * reg[j]/2 x_j^2 - reg[j] (l_j + u_j)/2 x_j + reg[j] l_j u_j / 2, whose
      * square is on H's diagonal; the linear part goes into f, and the
-     * constant lowers the bound on the objective. A QP is never scaled. */
+     * constant lowers the bound on the objective. Its costs are never
+     * scaled alone, as an LP's are; only with H, below. */
     double c = 0;
     for (j = 0; j < p->n; j++) {
       const double r = p->reg[j];
@@ -100,22 +160,33 @@ void zqp_form_costs(zqp_problem *p) {
       p->f[j] -= r * (0.5 * p->blower[j] + 0.5 * p->bupper[j]);
       c += 0.5 * r * p->blower[j] * p->bupper[j];
     }
-    p->f_exp = 0;
     p->reg_const = c;
+    /* zuqp#47: H and the formed f scaled together, when DAQP would take H
+     * for diagonal; the bound is the caller's less c, in DAQP's units. */
+    k = objective_exponent(p);
+    scale_objective(p, k);
+    p->f_exp = k;
     p->settings.fval_bound = p->user_fval_bound < DAQP_INF
                                  ? p->user_fval_bound - c
                                  : p->user_fval_bound;
-    p->settings.abs_subopt = p->user_abs_subopt;
+    if (k > 0) p->settings.fval_bound = ldexp(p->settings.fval_bound, k);
+    p->settings.abs_subopt =
+        k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
     zqp_form_eta(p);
     return;
   }
-  k = cost_exponent(p);
+  /* D23 for an LP, zuqp#47 for a QP that DAQP would take as diagonal. */
+  k = p->H == NULL ? cost_exponent(p) : objective_exponent(p);
   p->f_exp = k;
   p->reg_const = 0;
   /* Untouched when k is 0, to the bit. A power of two times a cost below 2
    * in size neither overflows nor rounds, so the caller's f is
-   * ldexp(f, -k) exactly. */
-  for (j = 0; k > 0 && j < p->n; j++) p->f[j] = ldexp(p->f[j], k);
+   * ldexp(f, -k) exactly; the same holds for a QP's H and f. */
+  if (p->H != NULL) {
+    scale_objective(p, k);
+  } else {
+    for (j = 0; k > 0 && j < p->n; j++) p->f[j] = ldexp(p->f[j], k);
+  }
   /* The objective DAQP sees is the caller's times 2^k, so its bound and its
    * absolute tolerance are too; rel_subopt is relative. A product past
    * DBL_MAX is +-Inf, which DAQP compares as the bound it stands for. */
@@ -175,6 +246,8 @@ double zqp_objective(const zqp_problem *p, const double *x) {
       for (i = 0; i < n; i++) s += Hj[i] * x[i];
       quad += x[j] * s;
     }
+    /* H times 2^f_exp (zuqp#47): the same bits as the caller's H's sum. */
+    if (p->f_exp > 0) quad = ldexp(quad, -p->f_exp);
   }
   return 0.5 * quad + lin;
 }
@@ -192,12 +265,13 @@ static double objective_terms(const zqp_problem *p, const double *x) {
       if (regularised(p, j)) continue;
       for (i = 0; i < n; i++) quad += fabs(Hj[i] * x[i] * x[j]);
     }
+    if (p->f_exp > 0) quad = ldexp(quad, -p->f_exp);
   }
   return 0.5 * quad + lin;
 }
 
 void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
-  double *lo = q->blower, *up = q->bupper, *H = q->H;
+  double *lo = q->blower, *up = q->bupper, *H = q->H, *f = q->f;
   int *sense = q->sense;
   const int n = p->n;
   int i, j;
@@ -214,6 +288,12 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
       if (p->reg[i] > 0) H[(size_t)i * n + i] = 0;
     q->H = H;
     q->f = p->f_user;
+    /* zuqp#47: p's H, and so the leaf's, is the caller's times 2^f_exp;
+     * its costs follow, in q's own array. */
+    if (p->f_exp > 0) {
+      for (j = 0; j < n; j++) f[j] = ldexp(p->f_user[j], p->f_exp);
+      q->f = f;
+    }
     q->reg = NULL;
     q->f_user = NULL;
     q->reg_const = 0;

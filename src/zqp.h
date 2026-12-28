@@ -29,8 +29,10 @@ typedef struct {
   int polish;     /* zuqp's own setting (D20), not DAQP's */
   int f_exp;      /* f holds the caller's costs times 2^f_exp, what DAQP is
                      given: an LP whose costs are all below 1 in size,
-                     scaled by zqp_form_costs() (D23, zuqp#31); 0 for any
-                     other problem */
+                     scaled by zqp_form_costs() (D23, zuqp#31); and for a
+                     QP that DAQP would take as diagonal, H too (zuqp#47),
+                     whose f is formed from f_user under exact
+                     regularisation; 0 for any other problem */
   double user_eta_prox; /* the caller's eta_prox: settings.eta_prox is it,
                      or, for a QP with costs below 1 in size and the
                      automatic eta, an explicit eta relative to the costs
@@ -65,6 +67,20 @@ typedef struct {
  * ldexp(f, -k) is the caller's f exactly. Plain C. */
 #define ZQP_MAX_F_EXP 1023 /* DBL_MAX_EXP - 1: 2^k is a finite double */
 void zqp_form_costs(zqp_problem *p);
+
+/* zuqp#47: DAQP takes H as diagonal when every off-diagonal entry is at
+ * most zero_tol in size (utils.c:420), in absolute terms, and drops them.
+ * So for a QP whose off-diagonal entries are all at most settings.zero_tol,
+ * one of them not 0, and whose entries of H and f are all below 1 in size,
+ * zqp_form_costs() multiplies H and f (as formed) by the power of two 2^k
+ * that puts the largest of them in [1, 2), k at most ZQP_MAX_F_EXP, with
+ * fval_bound and abs_subopt; f_exp is k, and the objective (zqp_objective()) and the duals
+ * are the caller's again through ldexp(., -k), exactly. Any other QP is
+ * untouched, to the bit. zqp_unscale_objective() undoes it in place (H, and
+ * f without exact regularisation), exactly, and sets f_exp to 0, so that a
+ * model's update can write the caller's values and form them again. Plain
+ * C. */
+void zqp_unscale_objective(zqp_problem *p);
 
 /* zuqp#42: the eta_prox DAQP is given. DAQP's automatic eta (negative
  * eta_prox, daqp_prox.c:89-101) bounds a QP's stationarity residual by
@@ -102,9 +118,10 @@ double zqp_objective(const zqp_problem *p, const double *x);
  * at the side nearer to x (the lower one on a tie), its other constraints as
  * they are, no binaries and fval_bound DAQP_INF: the caller's leaf, without
  * exact regularisation. On entry q's blower, bupper and sense are arrays of
- * length m the caller owns, and q's H one of n * n when p->reg is set, for
- * the caller's H; everything else is p's (H or f_user, f and A are shared,
- * which the solve only reads). The gap
+ * length m the caller owns, and q's H one of n * n and q's f one of n when
+ * p->reg is set, for the caller's H and, when p->f_exp is above 0 (zuqp#47),
+ * the caller's costs times 2^f_exp; everything else is p's (H or f_user, f
+ * and A are shared, which the solve only reads). The gap
  * is (J(x_bnb) - J(x_re)) over the objective's terms, the larger of
  * sum |f_j x_j| + sum |H_ij x_i x_j| / 2 at the two points, in the caller's
  * units (zqp_objective()); 0 when every term is 0, NaN when not finite.
