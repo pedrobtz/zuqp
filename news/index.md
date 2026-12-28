@@ -130,6 +130,21 @@
   small one-shot solves are slower than `solve.QP()`, by the R wrapper’s
   overhead ([\#33](https://github.com/pedrobtz/zuqp/issues/33)).
 
+- [`qp_settings()`](https://pedrobtz.github.io/zuqp/reference/qp_settings.md)
+  with no argument returns its defaults checked once, when zuqp is
+  built, and
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md),
+  [`qp_model()`](https://pedrobtz.github.io/zuqp/reference/qp_model.md)
+  and
+  [`qp_solve_quadprog()`](https://pedrobtz.github.io/zuqp/reference/qp_solve_quadprog.md)
+  take them without checking them again
+  ([\#33](https://github.com/pedrobtz/zuqp/issues/33)). Settings changed
+  after
+  [`qp_settings()`](https://pedrobtz.github.io/zuqp/reference/qp_settings.md)
+  are still checked and converted on every call. At `n = 10` a
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+  with the default settings takes 51 µs instead of 113 µs.
+
 - Invalid input is an error of class `zuqp_invalid_argument`, and a
   setup DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables
