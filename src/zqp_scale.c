@@ -240,6 +240,24 @@ void zqp_form_costs(zqp_problem *p) {
   zqp_form_prox(p);
 }
 
+void zqp_cap_regularisation(zqp_problem *p) {
+  const int n = p->n;
+  int j;
+  if (p->reg == NULL) return;
+  zqp_unscale_objective(p);
+  for (j = 0; j < n; j++) {
+    const double h = fabs(0.5 * p->blower[j] + 0.5 * p->bupper[j]);
+    double cap;
+    if (!(p->reg[j] > 0) || p->f_user[j] == 0 || !(h > 0)) continue;
+    cap = ldexp(fabs(p->f_user[j]), 26) / h;
+    if (!(p->reg[j] > cap)) continue;
+    if (cap < 1e-8) cap = 0;
+    p->reg[j] = cap;
+    p->H[(size_t)j * n + j] = cap;
+  }
+  zqp_form_costs(p);
+}
+
 double zqp_fval_offset(const zqp_problem *p) {
   return p->reg != NULL ? ldexp(p->reg_const, p->f_exp) : 0;
 }

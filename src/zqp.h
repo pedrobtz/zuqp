@@ -141,6 +141,13 @@ void zqp_form_prox(zqp_problem *p);
  * Nothing is done without p->reg, nor when delta is 0 (H has no curvature to
  * borrow a scale from). Plain C. */
 void zqp_regularise_binaries(zqp_problem *p);
+/* zuqp#68, a one-shot solve's only: delta_j capped at 2^26 |f_j| / |(l_j +
+ * u_j) / 2|, so that the linear part delta (l + u) / 2 keeps the binary's
+ * own cost to 2^-26 of itself, and the binary not regularised when the
+ * cap is below 1e-8; then the costs formed again. A model is not capped:
+ * a later f would need a new delta, and so a new factor (design section
+ * 11). Plain C. */
+void zqp_cap_regularisation(zqp_problem *p);
 
 /* The caller's objective, 1/2 x'Hx + f'x, at x: D23's scaling undone with
  * ldexp(), and exact regularisation's terms left out, so that it is the

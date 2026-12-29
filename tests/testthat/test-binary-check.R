@@ -517,3 +517,31 @@ test_that("rel_subopt is relative to the caller's objective under exact regulari
     list(one = TRUE, knap = TRUE)
   )
 })
+
+test_that("exact regularisation keeps a binary's cost at extreme scales", {
+  # zuqp#68: delta is H's largest diagonal entry, and the linear part
+  # delta (l + u) / 2 went into f, where it swallowed the binary's own cost
+  # once delta was about 2^53 times it: diag(1e17, 0) lost f_2 = -1, and
+  # sides near 1e5 lost a cost of 1. In a one-shot solve delta is now
+  # capped at 2^26 |f_j| / |(l_j + u_j) / 2|, and the binary is not
+  # regularised when the cap is below 1e-8. Each against the optimum by
+  # hand.
+  big <- qp_solve(
+    diag(c(1e17, 0)),
+    c(0, -1),
+    lower = c(-1, 0),
+    upper = c(1, 1),
+    binary = 2
+  )
+  far <- qp_solve(
+    diag(c(1e12, 0)),
+    c(0, 1),
+    lower = c(-1, 1e5),
+    upper = c(1, 1e5 + 1),
+    binary = 2
+  )
+  expect_identical(
+    list(big = list(big$success, big$x), far = list(far$success, far$x)),
+    list(big = list(TRUE, c(0, 1)), far = list(TRUE, c(0, 1e5)))
+  )
+})
