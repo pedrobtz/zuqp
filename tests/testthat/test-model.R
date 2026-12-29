@@ -146,3 +146,65 @@ test_that("a model's result has qp_solve()'s fields, types and lengths", {
   expect_identical(warm$code, 1L)
   expect_identical(format(warm)[[1]], "<zuqp_result> optimal (success)")
 })
+
+test_that("a boxed semidefinite model is not unbounded after a bounds update", {
+  # zuqp#61: the review's sequence, then 60 random ones of its shape (H =
+  # diag(0, 1), costs below 0.01, one bounds update), each warm against
+  # cold. Before, warm was "unbounded" with no point where cold and a
+  # second warm solve were optimal.
+  m <- qp_model(diag(c(0, 1)), c(0.01, 0), lower = 0, upper = 1)
+  first <- qp_solve_model(m)
+  qp_update(m, lower = -1, upper = 0.5)
+  warm <- qp_solve_model(m)
+  p <- qp_problem(diag(c(0, 1)), c(0.01, 0), lower = -1, upper = 0.5)
+  expect_identical(
+    list(first$status, warm_cold_diff(p, warm, cold_of(p)), round(warm$x, 9)),
+    list("optimal", character(), c(-1, 0))
+  )
+  withr::local_seed(61)
+  bad <- character()
+  for (k in 1:60) {
+    f <- stats::runif(2, -0.01, 0.01)
+    lo <- stats::runif(2, -2, 0)
+    up <- lo + stats::runif(2, 0, 2)
+    p <- qp_problem(diag(c(0, 1)), f, lower = lo, upper = up)
+    m <- model_of(p)
+    qp_solve_model(m)
+    lo2 <- stats::runif(2, -2, 0)
+    up2 <- lo2 + stats::runif(2, 0, 2)
+    qp_update(m, lower = lo2, upper = up2)
+    q <- updated(p, list(lower = lo2, upper = up2))
+    d <- warm_cold_diff(q, qp_solve_model(m), cold_of(q))
+    if (length(d)) bad <- c(bad, paste(k, d, collapse = "; "))
+  }
+  expect_identical(bad, character())
+})
+
+test_that("a model updated to f = 0 is a success at its point", {
+  # zuqp#62: with f = 0 and H x = 0 term by term the objective is 0, its
+  # minimum, at any feasible x; D23's check had only the warm working
+  # set's leftover multipliers to be relative to, and flagged the point.
+  # An LP with a row, a singular QP, and an LP with one variable.
+  run <- function(p, f0) {
+    m <- model_of(p)
+    qp_solve_model(m)
+    qp_update(m, f = f0)
+    r <- qp_solve_model(m)
+    list(r$status, r$success, r$value, anyNA(r$duals))
+  }
+  want <- list("optimal", TRUE, 0, FALSE)
+  expect_identical(
+    list(
+      lp = run(
+        qp_problem(NULL, c(-2, -1), matrix(c(1, 1), 1), -Inf, 1, lower = 0),
+        c(0, 0)
+      ),
+      qp = run(
+        qp_problem(diag(c(1, 0, 0, 0)), c(-2, -1, 1, 1), lower = -1, upper = 1),
+        c(0, 0, 0, 0)
+      ),
+      one = run(qp_problem(NULL, -3, lower = 0, upper = 2), 0)
+    ),
+    list(lp = want, qp = want, one = want)
+  )
+})

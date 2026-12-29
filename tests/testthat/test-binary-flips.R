@@ -333,3 +333,88 @@ test_that("a binary row second of two is fixed at its own side", {
     )
   )
 })
+
+
+test_that("a leaf one flip away that DAQP could not solve leaves the incumbent uncertified", {
+  # zuqp#57: x1 binary with no curvature and cost -20; x2 to x6 in [-1,
+  # 1], curved, cost -1, with rows x_j + 2 x1 <= 1. The made-up incumbent
+  # x1 = 0, x_j = 1 (value -2.5) has its leaf solved at once; the leaf x1
+  # = 1 needs every row active (x_j = -1, value -12.5, the optimum). With
+  # iter_limit = 5 that leaf stops at the limit: nothing certifies the
+  # incumbent, so it is optimal_inexact. With 8 the leaf is solved and
+  # reported.
+  k <- 5
+  p <- qp_problem(
+    diag(c(0, rep(1, k))),
+    c(-20, rep(-1, k)),
+    A = cbind(2, diag(k)),
+    bl = rep(-Inf, k),
+    bu = rep(1, k),
+    lower = c(0, rep(-1, k)),
+    upper = c(1, rep(1, k))
+  )
+  p$binary <- 1L
+  at <- function(limit) {
+    res <- made_up_result(
+      p,
+      1L,
+      x = c(0, rep(1, k)),
+      n_prox = 1L,
+      settings = qp_settings(iter_limit = limit)
+    )
+    raw <- attr(res, "daqp")
+    list(
+      res$status,
+      res$success,
+      round(res$x, 9),
+      raw$resolve_flips,
+      raw$resolve_better
+    )
+  }
+  expect_identical(
+    list(limit = at(5L), solved = at(8L)),
+    list(
+      limit = list("optimal_inexact", FALSE, c(0, rep(1, k)), 1L, FALSE),
+      solved = list("optimal", TRUE, c(1, rep(-1, k)), 1L, TRUE)
+    )
+  )
+})
+
+test_that("an open leaf DAQP called unbounded is solved, and the better leaf found", {
+  # zuqp#56 and zuqp#57, the review's case: H = diag(0, 1), f = (-0.3,
+  # 0), x1 binary on {0, 1}, x2 in [-3, 3], the made-up incumbent (0, 0).
+  # Its neighbour, x1 fixed at 1, was DAQP's unbounded, and the wrong
+  # incumbent a success. That leaf is the optimum, (1, 0), value -0.3, and
+  # with one binary every leaf has been solved.
+  p <- qp_problem(diag(c(0, 1)), c(-0.3, 0), lower = c(0, -3), upper = c(1, 3))
+  p$binary <- 1L
+  res <- made_up_result(p, 1L, x = c(0, 0), n_prox = 2L)
+  raw <- attr(res, "daqp")
+  expect_identical(
+    list(res$status, res$success, round(res$x, 9), raw$resolve_better),
+    list("optimal", TRUE, c(1, 0), TRUE)
+  )
+})
+
+test_that("S1 case 57 stays a success: a far worse leaf is no better, checked or not", {
+  # zuqp#57: of the two leaves one flip away from the incumbent, the
+  # optimum, one stops on the proximal path with a KKT residual between
+  # 1e-8 and 1e-4. It passes D23's own check and is worse than the
+  # incumbent by far more than that residual could move its value, so it
+  # is not better, and the result keeps its success. The oracle is
+  # enumeration over leaves certified in base R.
+  p <- flip_case_57()
+  res <- solve_raw(p)
+  raw <- attr(res, "daqp")
+  ora <- enumerate_binaries(p, p$binary, leaf = certified_leaf)
+  expect_identical(
+    list(
+      success = res$success,
+      flips = raw$resolve_flips,
+      better = raw$resolve_better,
+      x = max(abs(res$x - ora$x)) <= 1e-7,
+      value = abs(res$value - ora$value) <= 1e-8 * abs(ora$value)
+    ),
+    list(success = TRUE, flips = 2L, better = FALSE, x = TRUE, value = TRUE)
+  )
+})

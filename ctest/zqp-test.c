@@ -374,6 +374,46 @@ static void run_zero_row(const char *g) {
   outcome_free(&out);
 }
 
+/* zuqp#56: min 1/2 x1^2 - 0.3 x0, x0 fixed at 1 (lower = upper, sent as
+ * DAQP_ACTIVE + DAQP_IMMUTABLE, as zqp_pack.c sends it), x1 in [-3, 3]. H
+ * does not curve x0, and its cost pushes it off its side: DAQP v0.12.1
+ * returns DAQP_EXIT_UNBOUNDED on the first solve, and zqp_daqp_solve()'s
+ * second solve reaches (1, 0). One-shot and through a model. */
+static void run_fixed_uncurved(const char *g) {
+  double H[4] = {0, 0, 0, 1}, f[2] = {-0.3, 0}, lo[2] = {1, -3},
+         up[2] = {1, 3};
+  int sense[2] = {DAQP_ACTIVE + DAQP_IMMUTABLE, 0};
+  const double x_want[2] = {1, 0};
+  zqp_problem p;
+  zqp_outcome out;
+  zqp_model *mdl;
+  char msg[160];
+  problem_of(&p, 2, 2, H, f, NULL, lo, up, sense);
+  outcome_alloc(&out, 2, 2);
+  zqp_run_once(&p, &out);
+  snprintf(msg, sizeof(msg),
+           "a fixed variable without curvature: flag %d, x (%g, %g)",
+           out.exitflag, out.x[0], out.x[1]);
+  check(out.exitflag == DAQP_EXIT_OPTIMAL &&
+            max_abs_diff(out.x, x_want, 2) <= want(1e-9),
+        g, msg);
+  mdl = zqp_model_alloc();
+  if (check(mdl != NULL && zqp_model_init(mdl, &p) &&
+                zqp_model_setup(mdl, NULL) >= 0,
+            g, "a fixed variable without curvature: a model is set up")) {
+    zqp_model_solve(mdl, &out);
+    snprintf(msg, sizeof(msg),
+             "a fixed variable without curvature, a model: flag %d, x (%g, "
+             "%g)",
+             out.exitflag, out.x[0], out.x[1]);
+    check(out.exitflag == DAQP_EXIT_OPTIMAL &&
+              max_abs_diff(out.x, x_want, 2) <= 1e-9,
+          g, msg);
+  }
+  zqp_model_free(mdl);
+  outcome_free(&out);
+}
+
 static int test_run(void) {
   const char *g = "run";
   int start = failures, c, k, checked = 0;
@@ -396,6 +436,7 @@ static int test_run(void) {
   run_refused(g);
   run_reduced(g);
   run_zero_row(g);
+  run_fixed_uncurved(g);
   printf("%s %s: %d generated problems at their known solution and as"
          " daqp_quadprog(); refused setups, elimination, n_prox, zero rows\n",
          verdict(start), g, checked);
@@ -758,6 +799,13 @@ static int test_stationarity(void) {
   p.f = fz;
   rho = zqp_relative_stationarity(&p, xz, lz, gw);
   check(rho == 0, g, "every term 0 is 0");
+  /* zuqp#62: f = 0 and H x = 0 term by term, with multipliers left from a
+   * warm working set: the objective is 0, its minimum, so rho is 0. */
+  {
+    const double lw[4] = {1, -2, 0.5, 0};
+    rho = zqp_relative_stationarity(&p, xz, lw, gw);
+    check(rho == want(0), g, "f = 0 and H x = 0, multipliers left: 0");
+  }
   /* Non-finite: H x overflows. */
   p.f = f;
   rho = zqp_relative_stationarity(&p, xinf, lam, gw);
@@ -1779,7 +1827,22 @@ static int test_binary(void) {
     bnb[1] = HUGE_VAL;
     check(isnan(zqp_incumbent_gap(&pp.p, bnb, re)) != perturb, g,
           "not finite: NaN");
-    bnb[1] = 0;
+    /* zuqp#69: an optimum at the origin, where both points' terms are
+     * rounding, against the floor sum |f_j| min(1, max(|l_j|, |u_j|)) over
+     * the boxed variables: 0.3 * 1 + 1 * 1 = 1.3 (x1's bound of 5 counts
+     * as 1); with x1 unbounded below, 0.3. */
+    bnb[0] = bnb[1] = 0;
+    {
+      const double re0[2] = {0, 1e-14};
+      gap = zqp_incumbent_gap(&pp.p, bnb, re0);
+      snprintf(msg, sizeof(msg), "at the origin, over the box: %.17g", gap);
+      check(fabs(gap / (1e-14 / 1.3) - 1) < want(1e-15), g, msg);
+      pp.lo[1] = -DAQP_INF;
+      gap = zqp_incumbent_gap(&pp.p, bnb, re0);
+      check(fabs(gap / (1e-14 / 0.3) - 1) < 1e-15, g,
+            "at the origin, a variable with an infinite bound counts nothing");
+      pp.lo[1] = -5;
+    }
     pp.f[0] = pp.f[1] = 0;
     check(zqp_incumbent_gap(&pp.p, bnb, bnb) == want(0), g,
           "every term 0: 0");
@@ -2416,6 +2479,34 @@ static int test_flips(void) {
               qf[2] == 0.5 && h_ok && q.H == qH && q.f_exp == 36 &&
               q.reg == NULL && qlo[0] == 1 && qup[0] == 1,
           g, msg);
+  }
+
+  /* zuqp#57: zqp_leaf_worse(), y worse than x by more than ZQP_KKT_TOL of
+   * y's terms, straddled by a part in 1e6. LP f = (1, 0, -1): x = (0, 0,
+   * 0, 2) at 0; y = (1, 0, 1 - e, 2) at e, with terms 2 - e, is worse when
+   * e > 1e-4 (2 - e), past e = 2e-4 / (1 + 1e-4). With abs_subopt 0.5 a
+   * far worse y is within the suboptimality, so not worse. */
+  {
+    flips fp;
+    const double f[3] = {1, 0, -1}, x[4] = {0, 0, 0, 2};
+    double y[4] = {1, 0, 1, 2}, e;
+    flips_of(&fp, 0, f, 1);
+    e = ZQP_KKT_TOL * 2 / (1 + ZQP_KKT_TOL) * (1 + 1e-6);
+    y[2] = 1 - e;
+    check(zqp_leaf_worse(&fp.p, x, y) == !perturb, g,
+          "worse past 1e-4 of the leaf's terms by a part in 1e6");
+    e = ZQP_KKT_TOL * 2 / (1 + ZQP_KKT_TOL) * (1 - 1e-6);
+    y[2] = 1 - e;
+    check(zqp_leaf_worse(&fp.p, x, y) == 0, g,
+          "worse within 1e-4 of the leaf's terms by a part in 1e6: not");
+    y[2] = 0.5;
+    check(zqp_leaf_worse(&fp.p, x, y) == 1 && zqp_leaf_worse(&fp.p, y, x) == 0,
+          g, "far worse, and the other way better");
+    fp.p.user_abs_subopt = 0.5;
+    check(zqp_leaf_worse(&fp.p, x, y) == 0, g,
+          "within abs_subopt: not worse");
+    y[2] = HUGE_VAL;
+    check(zqp_leaf_worse(&fp.p, x, y) == 0, g, "not finite: not worse");
   }
 
   printf("%s %s: the leaf's bound, tolerance and comparison by hand; a flip's"

@@ -191,7 +191,7 @@ void zqp_model_solve(zqp_model *mdl, zqp_outcome *out) {
     }
   }
 
-  daqp_solve(&res, &mdl->work);
+  zqp_daqp_solve(&res, &mdl->work);
   zqp_read_outcome(&mdl->work, &res, mdl->p.m, out);
   mdl->solves++;
   mdl->last_code = out->exitflag;

@@ -372,11 +372,31 @@ void zqp_flip_leaf(const zqp_problem *q, int i, double side, zqp_problem *r) {
   zqp_form_prox(r);
 }
 
+/* zuqp#69: sum |f_j| min(1, max(|l_j|, |u_j|)) over the variables with two
+ * finite bounds, the caller's costs over the box: a scale for the objective
+ * that does not vanish where x does. */
+static double box_terms(const zqp_problem *p) {
+  double t = 0;
+  int j;
+  for (j = 0; j < p->n; j++) {
+    const double l = fabs(p->blower[j]), u = fabs(p->bupper[j]);
+    double b;
+    if (!(l < DAQP_INF) || !(u < DAQP_INF)) continue;
+    b = l > u ? l : u;
+    t += fabs(user_cost(p, j)) * (b < 1 ? b : 1);
+  }
+  return t;
+}
+
 double zqp_incumbent_gap(const zqp_problem *p, const double *x_bnb,
                          const double *x_re) {
   const double tb = objective_terms(p, x_bnb), tr = objective_terms(p, x_re);
-  const double t = tb > tr ? tb : tr;
+  const double fl = box_terms(p);
+  double t = tb > tr ? tb : tr;
   const double d = zqp_objective(p, x_bnb) - zqp_objective(p, x_re);
+  /* At an optimum at the origin both points' terms are 0, and the
+   * re-solve's rounding, over itself, was the whole gap (zuqp#69). */
+  if (fl > t) t = fl;
   if (!isfinite(d) || !isfinite(t)) return NAN;
   /* Every term 0: both objectives are 0, and nothing is off. */
   return t > 0 ? d / t : 0;
@@ -424,10 +444,18 @@ int zqp_leaf_beats(const zqp_problem *p, const double *x, const double *y) {
          d > ZQP_BNB_TOL * (tx > ty ? tx : ty) + user_subopt(p, jx);
 }
 
+int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y) {
+  const double jx = zqp_objective(p, x);
+  const double d = zqp_objective(p, y) - jx;
+  /* NaN compares false: not known to be worse. */
+  return isfinite(d) &&
+         d > ZQP_KKT_TOL * objective_terms(p, y) + user_subopt(p, jx);
+}
+
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g) {
   const int n = p->n, r = p->m - p->n;
-  double big = 0, worst = 0;
+  double big = 0, worst = 0, data = 0;
   int i, j;
   for (j = 0; j < n; j++) {
     double hx = 0;
@@ -438,13 +466,14 @@ double zqp_relative_stationarity(const zqp_problem *p, const double *x,
          * H's null space, and its rounding is relative to the terms. */
         const double t = Hj[i] * x[i];
         hx += t;
-        if (fabs(t) > big) big = fabs(t);
+        if (fabs(t) > data) data = fabs(t);
       }
     }
     g[j] = hx + p->f[j] + lam[j];
-    if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
+    if (fabs(p->f[j]) > data) data = fabs(p->f[j]);
     if (fabs(lam[j]) > big) big = fabs(lam[j]);
   }
+  if (data > big) big = data;
   for (i = 0; i < r; i++) {
     const double *Ai = p->A + (size_t)i * n;
     const double y = lam[n + i];
@@ -460,6 +489,10 @@ double zqp_relative_stationarity(const zqp_problem *p, const double *x,
     if (!isfinite(g[j])) return NAN;
     if (fabs(g[j]) > worst) worst = fabs(g[j]);
   }
+  /* f = 0 and H x = 0 term by term (zuqp#62): the objective is 0 at x,
+   * which for a positive semidefinite H is its minimum, so a feasible x is
+   * optimal whatever the multipliers DAQP's working set left. */
+  if (data == 0) return 0;
   /* Every term 0 sums to 0: nothing to be relative to, and nothing off. */
   return big > 0 ? worst / big : 0;
 }
