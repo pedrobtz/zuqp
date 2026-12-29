@@ -47,10 +47,22 @@
 /* k such that max|f| times 2^k is in [1, 2), when H is NULL and
  * 0 < max|f| < 1; 0 otherwise. At most ZQP_MAX_F_EXP, so 2^k is a finite
  * double: a subnormal max|f| below 2^-1023 is scaled only to below 1. */
+/* zuqp#65: 1 when H is given and every entry is 0, an LP by another name. */
+static int all_zero_h(const zqp_problem *p) {
+  const size_t nn = (size_t)p->n * p->n;
+  size_t i;
+  if (p->H == NULL) return 0;
+  for (i = 0; i < nn; i++)
+    if (p->H[i] != 0) return 0;
+  return 1;
+}
+
 static int cost_exponent(const zqp_problem *p) {
   double big = 0;
   int j, e, k;
-  if (p->H != NULL) return 0;
+  /* zuqp#65: an H of zeros is an LP's, and its small costs are scaled as
+   * an LP's are. */
+  if (p->H != NULL && !all_zero_h(p)) return 0;
   for (j = 0; j < p->n; j++)
     if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
   /* f = 0 is left as it is: every feasible point is optimal. */
@@ -76,6 +88,7 @@ static int objective_exponent(const zqp_problem *p) {
   double big = 0;
   int off = 0, i, j, e;
   if (p->H == NULL) return 0;
+  if (all_zero_h(p)) return cost_exponent(p);
   for (i = 0; i < n; i++) {
     for (j = 0; j < n; j++) {
       const double h = fabs(p->H[(size_t)i * n + j]);

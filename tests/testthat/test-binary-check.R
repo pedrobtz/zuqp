@@ -354,7 +354,12 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
       f = v$f,
       fval_bound = v$settings$fval_bound,
       fval_offset = v$fval_offset,
-      tiny = list(matrix(tv$H, 4), tv$f, tv$settings$fval_bound, tv$fval_offset),
+      tiny = list(
+        matrix(tv$H, 4),
+        tv$f,
+        tv$settings$fval_bound,
+        tv$fval_offset
+      ),
       unchanged = c(none = same(none), lp = same(lp), zero = same(zero))
     ),
     list(
