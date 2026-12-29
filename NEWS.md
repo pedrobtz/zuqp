@@ -188,6 +188,11 @@
   input gets the full checks, with the same errors, warnings and
   conversions as before.
 
+* The tests that use quadprog are skipped when it is not installed, as
+  on a check without the suggested packages (#70). The enumeration oracle
+  no longer reads any error of quadprog's as an infeasible leaf, only its
+  "constraints are inconsistent" one.
+
 * Invalid input is an error of class `zuqp_invalid_argument`, and a setup
   DAQP refuses for a reason other than infeasibility one of class
   `zuqp_setup_error`; both inherit `zuqp_error`. Above 5,000 variables
