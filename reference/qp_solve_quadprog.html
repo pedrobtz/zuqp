@@ -100,7 +100,9 @@ as <code>crossprod(backsolve(J, diag(n)))</code> and solves that.</p></dd>
     <p>A list, as <code><a href="https://rdrr.io/pkg/quadprog/man/solve.QP.html" class="external-link">quadprog::solve.QP()</a></code> returns:</p><ul><li><p><code>solution</code>: the solution, a double vector of length <code>n</code>, unnamed.</p></li>
 <li><p><code>value</code>: the objective at <code>solution</code>.</p></li>
 <li><p><code>unconstrained.solution</code>: <code>solve(Dmat, dvec)</code>, or <code>NA</code> when <code>Dmat</code> is
-not positive definite; with <code>factorized = TRUE</code>,
+not positive definite: when the smallest pivot of <code>chol(Dmat)</code>,
+squared, is at most <code>1e-12</code> of <code>Dmat</code>'s largest diagonal entry, so a
+<code>Dmat</code> singular to rounding is <code>NA</code> too; with <code>factorized = TRUE</code>,
 <code>J %*% crossprod(J, dvec)</code>, as quadprog forms it.</p></li>
 <li><p><code>iterations</code>: an integer vector, DAQP's iterations and <code>NA</code>.</p></li>
 <li><p><code>Lagrangian</code>: the multipliers of the <code>q</code> constraints, never negative.</p></li>

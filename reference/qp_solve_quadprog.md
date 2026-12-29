@@ -66,7 +66,9 @@ returns:
 - `value`: the objective at `solution`.
 
 - `unconstrained.solution`: `solve(Dmat, dvec)`, or `NA` when `Dmat` is
-  not positive definite; with `factorized = TRUE`,
+  not positive definite: when the smallest pivot of `chol(Dmat)`,
+  squared, is at most `1e-12` of `Dmat`'s largest diagonal entry, so a
+  `Dmat` singular to rounding is `NA` too; with `factorized = TRUE`,
   `J %*% crossprod(J, dvec)`, as quadprog forms it.
 
 - `iterations`: an integer vector, DAQP's iterations and `NA`.
