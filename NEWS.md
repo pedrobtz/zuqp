@@ -1,6 +1,6 @@
-# zuqp 0.0.0.9000
+# zuqp 0.1.0
 
-* Development version, on its way to 0.1.0
+* First release
   ([#4](https://github.com/pedrobtz/zuqp/issues/4)).
 
 * zuqp bundles DAQP v0.12.1, Daniel Arnström's dual active-set solver,

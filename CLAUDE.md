@@ -59,8 +59,9 @@ do not certify them (#40, D18 amended a third time). #42 gave a QP with small
 costs an `eta_prox` relative to them (D23's third remedy, Tolerance),
 and #47 scaled `H` and `f` of a QP that DAQP would take as diagonal
 (D23's Diagonal). #50 and #52 send a boxed QP whose costs dwarf `H` to
-DAQP's proximal path (D23's Proximal).
-The roadmap,
+DAQP's proximal path (D23's Proximal). Stage 8 (#13, 2026-12-29) ran
+the full set green, and Stage 9 (#14, 2026-12-29) set the version to
+0.1.0 and wrote `cran-comments.md`. The roadmap,
 planned 2026-12-26, takes it to v0.1.0 in eleven stages. Design §17 holds
 seven open questions with expert recommendations; the roadmap's "Blocking
 open questions" says which stage each one blocks. The repository went
@@ -146,9 +147,9 @@ To be written as stages land; see design §4. So far:
   (`NA` when it did not run), `resolve_gap`, `resolve_kkt` and
   `resolve_kept`, and the one-flip check's `resolve_bound` (the bound
   over the tolerance, 1 or less certifies), `resolve_flips` (the leaves
-  solved) and `resolve_better`, each `NA` when the check did not run. `zqp.h` is the plain-C
-  struct between them, `zqp_r.h` the declarations of the files that use
-  R.
+  solved) and `resolve_better`, each `NA` when the check did not run.
+  `zqp.h` is the plain-C struct between them, `zqp_r.h` the
+  declarations of the files that use R.
 - `R/qp-solve.R` validates every argument (`zqp_prepare()`) before C sees
   it, under the names its caller's arguments have (`labels`), the
   binaries among them (`zqp_binaries()`: the `{0, 1}` default, finite
