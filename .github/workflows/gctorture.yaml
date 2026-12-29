@@ -47,8 +47,10 @@ jobs:
       # The wide step, raised from r-actions' default of 500 on 2026-12-27
       # (Stage 6, #11): at 500 the test step took 9m36s of its 10-minute
       # budget on #34 (testthat 541.5 s), and runner speed alone moves it
-      # by up to 50%. Cost scales as about 1/step.
-      quick-step: 600
+      # by up to 50%. Cost scales as about 1/step. Raised to 800 on
+      # 2026-12-29 (zuqp#97's review tests took the test step to 9m40s at
+      # 600, and #56 to #69's add more).
+      quick-step: 800
 
   # A scheduled failure otherwise notifies only whoever last edited the cron
   # line. This keeps one open issue, labelled gctorture, while the scheduled

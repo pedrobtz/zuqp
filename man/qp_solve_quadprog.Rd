@@ -37,7 +37,9 @@ A list, as \code{\link[quadprog:solve.QP]{quadprog::solve.QP()}} returns:
 \item \code{solution}: the solution, a double vector of length \code{n}, unnamed.
 \item \code{value}: the objective at \code{solution}.
 \item \code{unconstrained.solution}: \code{solve(Dmat, dvec)}, or \code{NA} when \code{Dmat} is
-not positive definite; with \code{factorized = TRUE},
+not positive definite: when the smallest pivot of \code{chol(Dmat)},
+squared, is at most \code{1e-12} of \code{Dmat}'s largest diagonal entry, so a
+\code{Dmat} singular to rounding is \code{NA} too; with \code{factorized = TRUE},
 \code{J \%*\% crossprod(J, dvec)}, as quadprog forms it.
 \item \code{iterations}: an integer vector, DAQP's iterations and \code{NA}.
 \item \code{Lagrangian}: the multipliers of the \code{q} constraints, never negative.

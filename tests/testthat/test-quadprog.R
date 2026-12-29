@@ -164,6 +164,63 @@ test_that("iact is 0L when no constraint is active, and NA without constraints, 
   expect_identical(qp_solve_quadprog(diag(2), c(1, 1), qp$Amat, NULL), res)
 })
 
+test_that("unconstrained.solution is NA for a Dmat that is singular to rounding", {
+  # zuqp#64: cov() of three columns, the third the sum of the others, is
+  # rank 2 of 3, and chol() factors it with a pivot of rounding, which gave
+  # unconstrained.solution entries near 5.6e14. quadprog itself refuses
+  # such a Dmat ("matrix D in quadratic function is not positive
+  # definite!"), so it has no answer to compare with; the answer is NA.
+  # Then 50 random rank-2 3 x 3 Dmat, and a positive definite one, whose
+  # unconstrained solution is solve(D, d).
+  X <- cbind(a = c(1, 2, 4, 7), b = c(2, 1, 0, 5))
+  X <- cbind(X, c = X[, 1] + X[, 2])
+  na_of <- function(D) {
+    all(is.na(
+      qp_solve_quadprog(
+        D,
+        c(1, 1, 1),
+        cbind(diag(3), -diag(3)),
+        rep(-1, 6)
+      )$unconstrained.solution
+    ))
+  }
+  withr::local_seed(64)
+  random <- vapply(
+    1:50,
+    function(k) {
+      B <- matrix(stats::rnorm(6), 3, 2)
+      na_of(B %*% t(B))
+    },
+    TRUE
+  )
+  D <- matrix(c(2, 1, 0, 1, 2, 1, 0, 1, 2), 3)
+  pd <- qp_solve_quadprog(D, c(1, 2, 3), cbind(diag(3), -diag(3)), rep(-9, 6))
+  # The threshold: D = diag(1, t), whose smallest pivot squared is t, at
+  # 1e-12 and a part in a million either side.
+  at <- function(t) na_of(diag(c(1, t, 1)))
+  # chol()'s refusal of an exact zero pivot is NA in any language.
+  withr::local_language("ru")
+  ru <- na_of(diag(c(1, 0, 1)))
+  expect_identical(
+    list(
+      cov = na_of(stats::cov(X)),
+      random = sum(random),
+      pd = isTRUE(all.equal(pd$unconstrained.solution, solve(D, c(1, 2, 3)))),
+      below = at(1e-12 * (1 - 1e-6)),
+      above = at(1e-12 * (1 + 1e-6)),
+      ru = ru
+    ),
+    list(
+      cov = TRUE,
+      random = 50L,
+      pd = TRUE,
+      below = TRUE,
+      above = FALSE,
+      ru = TRUE
+    )
+  )
+})
+
 test_that("zuqp_infeasible is raised exactly where solve.QP() stops on inconsistent constraints", {
   skip_if_not_installed("quadprog")
   withr::local_seed(20261231)

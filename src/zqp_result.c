@@ -148,11 +148,16 @@ static int flippable(const zqp_problem *p, int i) {
  * own bound allows a better one are solved (zqp_run_leaves(), into
  * outcomes allocated here, before DAQP's setup), and only after DAQP's
  * memory is freed snapped, polished when asked and checked at ZQP_BNB_TOL
- * as the leaf is. When none beats the leaf, nothing changes and 0 is
- * returned. When one does, the tree chose the wrong binaries: the best
- * leaf found is the point reported, and 1 is returned (optimal_inexact)
- * unless there is only one binary, so that every leaf was solved, or the
- * best leaf's own multipliers bound every leaf. */
+ * as the leaf is. When none beats the leaf, nothing changes, and 0 is
+ * returned when each of them is known to be no better: DAQP called it
+ * infeasible, it passed the check and does not beat the leaf, or it passed
+ * D23's own check (ZQP_KKT_TOL) and is far worse (zqp_leaf_worse()). A
+ * leaf DAQP did not solve, or one that failed the check otherwise, is
+ * unknown, and leaves the incumbent uncertified: 1 (zuqp#57). When one
+ * beats the leaf, the tree chose the wrong binaries: the best leaf found is
+ * the point reported, and 1 is returned (optimal_inexact) unless there is
+ * only one binary, so that every leaf was solved, or the best leaf's own
+ * multipliers bound every leaf. */
 static int neighbours(const zqp_problem *p, const zqp_problem *q,
                       const zqp_outcome *o, zqp_outcome *out,
                       zqp_resolve *rs) {
@@ -161,7 +166,7 @@ static int neighbours(const zqp_problem *p, const zqp_problem *q,
   double bound, tol, kkt = NA_REAL, *side;
   zqp_problem r;
   zqp_outcome *outs;
-  int i, j, k = 0, nb = 0, best = -1, *flip;
+  int i, j, k = 0, nb = 0, best = -1, unknown = 0, *flip;
   rs->flips = 0;
   rs->better = 0;
   bound = zqp_leaf_bound(p, q, o->lam, dec);
@@ -195,15 +200,26 @@ static int neighbours(const zqp_problem *p, const zqp_problem *q,
   memcpy(r.sense, q->sense, (size_t)m * sizeof(int));
   for (j = 0; j < k; j++) {
     zqp_outcome *on = &outs[j];
-    if (!(on->exitflag > 0)) continue;
+    if (!(on->exitflag > 0)) {
+      /* Infeasible is no better; any other failure says nothing. */
+      if (on->exitflag != DAQP_EXIT_INFEASIBLE) unknown = 1;
+      continue;
+    }
     zqp_flip_leaf(q, flip[j], side[j], &r);
     snap(&r, on);
-    if (polish_and_check(&r, on, &kkt, 1) || !zqp_success(on->exitflag, 0))
+    kkt = NA_REAL;
+    if (polish_and_check(&r, on, &kkt, 1) || !zqp_success(on->exitflag, 0)) {
+      /* Within D23's own check, the leaf's value is that close to its
+       * optimum, and far worse than the incumbent's it is no better. */
+      if (!(zqp_success(on->exitflag, 0) && zqp_kkt_passes(kkt, 0) &&
+            zqp_leaf_worse(p, o->x, on->x)))
+        unknown = 1;
       continue;
+    }
     if (!zqp_leaf_beats(p, best >= 0 ? outs[best].x : o->x, on->x)) continue;
     best = j;
   }
-  if (best < 0) return 0;
+  if (best < 0) return unknown;
   rs->better = 1;
   memcpy(out->x, outs[best].x, (size_t)n * sizeof(double));
   /* One binary: the leaf and its neighbour are every leaf. */

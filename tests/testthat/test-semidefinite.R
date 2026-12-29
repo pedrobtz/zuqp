@@ -319,6 +319,90 @@ test_that("an unbounded LP is unbounded, with no point", {
   )
 })
 
+test_that("a fixed variable that H does not curve is solved, on every path", {
+  # zuqp#56: min 1/2 x2^2 - 0.3 x1 with x1 fixed at 1 and x2 in [-3, 3]:
+  # (1, 0), value -0.3. DAQP v0.12.1 returned unbounded for the fixed,
+  # uncurved x1 pushed off its side by its cost, one-shot, in a model and
+  # through the quadprog front end; an equality row in its place was
+  # solved. quadprog's form: x1 = 1 as an equality, x2 >= -3 and -x2 >= -3.
+  H <- diag(c(0, 1))
+  f <- c(-0.3, 0)
+  solved <- function(r) {
+    list(r$status, r$success, round(r$x, 9), round(r$value, 9))
+  }
+  want <- list("optimal", TRUE, c(1, 0), -0.3)
+  fe <- qp_solve_quadprog(
+    H,
+    -f,
+    cbind(c(1, 0), c(0, 1), c(0, -1)),
+    c(1, -3, -3),
+    meq = 1
+  )
+  expect_identical(
+    list(
+      one_shot = solved(qp_solve(H, f, lower = c(1, -3), upper = c(1, 3))),
+      model = solved(qp_solve_model(
+        qp_model(H, f, lower = c(1, -3), upper = c(1, 3))
+      )),
+      quadprog = list(round(fe$solution, 9), round(fe$value, 9)),
+      row = solved(qp_solve(
+        H,
+        f,
+        A = matrix(c(1, 0), 1),
+        bl = 1,
+        bu = 1,
+        lower = c(-Inf, -3),
+        upper = c(Inf, 3)
+      ))
+    ),
+    list(
+      one_shot = want,
+      model = want,
+      quadprog = list(c(1, 0), -0.3),
+      row = want
+    )
+  )
+})
+
+test_that("a boxed semidefinite QP is never unbounded", {
+  # zuqp#56, zuqp#61: every variable has two finite bounds, so there is an
+  # optimum, here the minimiser over the box of a separable objective: a
+  # variable without curvature at the side its cost points to (either side
+  # for no cost), a curved one clamped. Some variables are fixed. The
+  # cost scales are those of the review's sweep, below 1 and below 0.01,
+  # and most curved variables have no cost.
+  withr::local_seed(56)
+  bad <- character()
+  for (k in 1:200) {
+    n <- 3
+    h <- c(0, stats::runif(n - 1) * (stats::runif(n - 1) < 0.7))
+    f <- stats::runif(n, -1, 1) * c(1, 0.01)[(k %% 2) + 1]
+    # DAQP's unbounded came with no cost where H curves.
+    f[h > 0 & stats::runif(n) < 0.7] <- 0
+    lo <- round(stats::runif(n, -2, 0), 1)
+    up <- pmax(lo, round(stats::runif(n, -1, 2), 1))
+    fixed <- stats::runif(n) < 0.3
+    up[fixed] <- lo[fixed]
+    x <- ifelse(
+      h > 0,
+      pmin(pmax(-f / pmax(h, 1e-300), lo), up),
+      ifelse(f > 0, lo, up)
+    )
+    value <- sum(0.5 * h * x^2 + f * x)
+    r <- qp_solve(diag(h), f, lower = lo, upper = up)
+    if (
+      !isTRUE(r$success) ||
+        abs(r$value - value) > 1e-9 * max(1, abs(value))
+    ) {
+      bad <- c(
+        bad,
+        sprintf("%d: %s, value %.17g, not %.17g", k, r$status, r$value, value)
+      )
+    }
+  }
+  expect_identical(bad, character())
+})
+
 test_that("an LP model after updates of f and the sides is the cold solve", {
   # Warm equals cold (design section 7) on the proximal path, each warm
   # solution checked against its own KKT residuals.

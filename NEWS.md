@@ -156,6 +156,40 @@
   costs of 1e-6 and 12 to 41 times at 1e-9, in the median over 20 to 200
   variables. An `eta_prox` you set is used as it is.
 
+* A boxed problem with a semidefinite `H` is no longer reported
+  `"unbounded"` (#56, #61). DAQP v0.12.1 returned that status when a
+  variable without curvature was fixed, or blocked after a model's bounds
+  update, with a cost pushing it off its side: `qp_solve(diag(c(0, 1)),
+  c(-0.3, 0), lower = c(1, -3), upper = c(1, 3))` and its model, its
+  `qp_solve_quadprog()` call, and every re-solved leaf of such a branch
+  and bound. zuqp now solves once more when DAQP says `"unbounded"`,
+  from where the first solve stopped, and reports that solve, with both
+  solves' iterations. A problem that is unbounded is still reported so.
+
+* A branch and bound whose one-flip check could not solve a leaf no
+  longer certifies its incumbent (#57). A leaf DAQP did not solve, or one
+  that failed the leaf's check, was skipped, and the incumbent was a
+  success even when that leaf was better; it is now `"optimal_inexact"`
+  without success, unless a leaf is known to be better or every leaf is
+  known not to be. A leaf that passes D23's own check and is far worse
+  than the incumbent counts as not better.
+
+* An optimum where `f` and `H x` are both 0 is a success (#62). D23's
+  check measured the stationarity against the multipliers alone there,
+  so a model updated to `f = 0` was `"optimal_inexact"` at its optimum.
+
+* A branch and bound's incumbent at the origin is certified however the
+  re-solve rounds (#69). Its gap was measured against the objective's
+  terms at the two points, both 0 there, so rounding of 1e-14 decided
+  the success; the scale now has a floor from the costs over the box.
+
+* `qp_solve_quadprog()`'s `unconstrained.solution` is `NA` for a `Dmat`
+  that is singular to rounding (#64), where it was of order 1e14. `Dmat`
+  is taken as positive definite when the smallest pivot of its Cholesky
+  factor, squared, is above `1e-12` of its largest diagonal entry. An
+  error from `chol()` other than its refusal is raised, not turned into
+  `NA`.
+
 * A failed allocation inside DAQP no longer returns a wrong answer as a
   success (#38). DAQP checks none of its allocations. Without its copy
   of `f` it solved the problem with `f` taken as 0 and called that point

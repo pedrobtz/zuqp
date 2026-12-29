@@ -418,3 +418,51 @@ test_that("exact regularisation keeps the caller's objective, fval_bound and mod
   }
   expect_identical(bad, character())
 })
+
+test_that("the leaf of a binary that H does not curve is solved", {
+  # zuqp#56: x1 binary on {0, 1} with no curvature and cost -0.3, x2
+  # curved, x3 free in [-1, 1] with neither: the optimum is x1 = 1, x2 =
+  # 0, value -0.3. The re-solve fixes x1 at 1, the shape DAQP v0.12.1
+  # called unbounded, so the right incumbent lost its success.
+  p <- qp_problem(
+    diag(c(0, 1, 0)),
+    c(-0.3, 0, 0),
+    lower = c(0, -1, -1),
+    upper = c(1, 1, 1)
+  )
+  p$binary <- 1L
+  r <- solve_raw(p)
+  expect_identical(
+    list(
+      r$status,
+      r$success,
+      round(r$x[1:2], 9),
+      r$value,
+      attr(r, "daqp")$resolve_code
+    ),
+    list("optimal", TRUE, c(1, 0), -0.3, 1L)
+  )
+})
+
+test_that("an optimum at the origin is certified, whatever the re-solve's rounding", {
+  # zuqp#69: min -5 x1 + c x2 s.t. x1 - 10 x2 <= 0, x1 in [0, 10], x2
+  # binary: x2 = 0 forces x1 = 0, and x2 = 1 costs c - 50 > 0 for c = 100
+  # and 60, so the optimum is (0, 0), value 0. Every term is 0 there, and
+  # the gap was the re-solve's rounding over its own terms: 1 or -1 by its
+  # sign, so one of the two lost its success.
+  at <- function(c) {
+    r <- qp_solve(
+      NULL,
+      c(-5, c),
+      matrix(c(1, -10), 1),
+      -Inf,
+      0,
+      c(0, 0),
+      c(10, 1),
+      binary = 2
+    )
+    list(r$status, r$success, round(r$x, 9), round(r$value, 9))
+  }
+  want <- list("optimal", TRUE, c(0, 0), 0)
+  expect_identical(list(at(100), at(60)), list(want, want))
+})

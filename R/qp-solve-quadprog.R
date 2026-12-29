@@ -70,7 +70,9 @@
 #' * `solution`: the solution, a double vector of length `n`, unnamed.
 #' * `value`: the objective at `solution`.
 #' * `unconstrained.solution`: `solve(Dmat, dvec)`, or `NA` when `Dmat` is
-#'   not positive definite; with `factorized = TRUE`,
+#'   not positive definite: when the smallest pivot of `chol(Dmat)`,
+#'   squared, is at most `1e-12` of `Dmat`'s largest diagonal entry, so a
+#'   `Dmat` singular to rounding is `NA` too; with `factorized = TRUE`,
 #'   `J %*% crossprod(J, dvec)`, as quadprog forms it.
 #' * `iterations`: an integer vector, DAQP's iterations and `NA`.
 #' * `Lagrangian`: the multipliers of the `q` constraints, never negative.
@@ -296,10 +298,24 @@ zqp_factor <- function(Dmat, call) {
 
 # solve(D, d) through D's Cholesky factor, as quadprog forms its
 # unconstrained solution; NA when D is not positive definite, as a
-# semidefinite D has no unique one.
+# semidefinite D has no unique one. chol() factors a D singular to rounding
+# with a pivot of rounding, and the solution is then huge (zuqp#64): D is
+# taken as positive definite only when the smallest pivot, squared, is above
+# 1e-12 of D's largest diagonal entry. Only chol()'s own refusal, "the
+# leading minor of order k is not positive" in the session's language, is
+# NA; any other error is raised.
 zqp_unconstrained <- function(D, d) {
-  R <- tryCatch(chol(D), error = function(e) NULL)
-  if (is.null(R)) {
+  R <- tryCatch(chol(D), error = function(e) {
+    fmt <- gettext(
+      "the leading minor of order %d is not positive",
+      domain = "R"
+    )
+    if (!conditionMessage(e) %in% sprintf(fmt, seq_len(nrow(D)))) {
+      stop(e)
+    }
+    NULL
+  })
+  if (is.null(R) || min(abs(diag(R)))^2 <= 1e-12 * max(abs(diag(D)))) {
     return(rep(NA_real_, length(d)))
   }
   backsolve(R, backsolve(R, d, transpose = TRUE))

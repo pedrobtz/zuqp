@@ -150,8 +150,11 @@ double zqp_objective(const zqp_problem *p, const double *x);
  * and A are shared, which the solve only reads). The gap
  * is (J(x_bnb) - J(x_re)) over the objective's terms, the larger of
  * sum |f_j x_j| + sum |H_ij x_i x_j| / 2 at the two points, in the caller's
- * units (zqp_objective()); 0 when every term is 0, NaN when not finite.
- * Past ZQP_BNB_TOL the re-solve beats the incumbent. Plain C. */
+ * units (zqp_objective()), with a floor of sum |f_j| min(1, max(|l_j|,
+ * |u_j|)) over the variables with two finite bounds (zuqp#69), so that an
+ * optimum at the origin, where every term is 0, is not measured against
+ * rounding alone; 0 when every term and the floor are 0, NaN when not
+ * finite. Past ZQP_BNB_TOL the re-solve beats the incumbent. Plain C. */
 #define ZQP_BNB_TOL 1e-8
 void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q);
 /* zuqp#40: into r, the leaf q with constraint i fixed at `side`, its other
@@ -183,13 +186,23 @@ double zqp_leaf_bound(const zqp_problem *p, const zqp_problem *q,
                       const double *lam, double *dec);
 double zqp_leaf_tol(const zqp_problem *p, const double *x);
 int zqp_leaf_beats(const zqp_problem *p, const double *x, const double *y);
+/* zuqp#57: 1 when the leaf at y is worse than the one at x by more than
+ * ZQP_KKT_TOL of y's terms plus the caller's suboptimality at x, and 0
+ * otherwise or when not finite. A leaf whose point passes D23's own check
+ * (ZQP_KKT_TOL) but not the leaf's (ZQP_BNB_TOL) is not certified, and yet
+ * it cannot beat x when it is that much worse: neighbours() then counts it
+ * as no better rather than unknown. Plain C. */
+int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y);
 
 /* The check of D23 on a result DAQP calls optimal on the proximal path: the
  * largest entry of H x + f + lam[0:n] + A' lam[n:m] over the largest term
  * it sums (every |H_ij x_j|, |f_j|, |lam_j| and every |A_ij lam_i|), 0 when
- * every term is 0, with `g` scratch of length n. Above ZQP_KKT_TOL the
- * result is optimal_inexact. Scale-free, so the same on the scaled problem
- * as on the caller's. Plain C. */
+ * every term is 0, with `g` scratch of length n. It is 0 too when f and
+ * every H_ij x_j are 0 (zuqp#62): the objective is then 0 at x, its
+ * minimum, and the multipliers, all that is left to be relative to, are
+ * what DAQP's working set left. Above ZQP_KKT_TOL the result is
+ * optimal_inexact. Scale-free, so the same on the scaled problem as on the
+ * caller's. Plain C. */
 #define ZQP_KKT_TOL 1e-4
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);
@@ -247,6 +260,16 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
 #define ZQP_EXIT_NO_MEMORY (-100)
 int zqp_daqp_allocated(DAQPWorkspace *work, const DAQPProblem *qp);
 void zqp_daqp_drop_v(int k);
+
+/* daqp_solve(), and once more when it returns DAQP_EXIT_UNBOUNDED
+ * (zuqp#56, zuqp#61). DAQP v0.12.1's proximal step can take a fixed or
+ * otherwise blocked variable without curvature for a direction nothing
+ * blocks, and report a boxed problem unbounded; the second solve starts
+ * from the first's iterate, its proximal centre then on that face, and
+ * finishes. A problem that is unbounded is so again. The counts and the
+ * time are both solves'. Used by every solve: zqp_run_once(),
+ * zqp_run_leaves() and zqp_model_solve(). Plain C (zqp_run.c). */
+void zqp_daqp_solve(DAQPResult *res, DAQPWorkspace *work);
 
 /* The one-shot path of D14: setup_daqp_main() with DAQP_UPDATE_unconstrained
  * and DAQP_UPDATE_eliminate, daqp_solve(), the outcome read, and DAQP's
