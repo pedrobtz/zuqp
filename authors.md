@@ -10,6 +10,15 @@
 - **DAQP contributors**. Contributor.  
   See inst/COPYRIGHTS
 
+- **Nick Gould**. Copyright holder.  
+  CUTEst SIF files behind a test fixture, see inst/COPYRIGHTS
+
+- **Dominique Orban**. Copyright holder.  
+  CUTEst SIF files behind a test fixture
+
+- **Philippe Toint**. Copyright holder.  
+  CUTEst SIF files behind a test fixture
+
 ## Citation
 
 Source:

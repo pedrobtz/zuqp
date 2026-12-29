@@ -35,3 +35,12 @@ Other contributors:
   src/vendor/daqp) \[contributor, copyright holder\]
 
 - DAQP contributors (See inst/COPYRIGHTS) \[contributor\]
+
+- Nick Gould (CUTEst SIF files behind a test fixture, see
+  inst/COPYRIGHTS) \[copyright holder\]
+
+- Dominique Orban (CUTEst SIF files behind a test fixture) \[copyright
+  holder\]
+
+- Philippe Toint (CUTEst SIF files behind a test fixture) \[copyright
+  holder\]
