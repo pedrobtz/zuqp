@@ -19,6 +19,11 @@ args <- commandArgs(trailingOnly = TRUE)
 
 library(zuqp)
 
+# Load R's LAPACK module now, before the startup cut, so that its dlopen
+# is counted in the baseline and not swept: a failed allocation there ends
+# with "LAPACK routines cannot be loaded", which is R's loader, not zuqp.
+invisible(chol(matrix(1)))
+
 near <- function(a, b, tol = 1e-8) {
   isTRUE(all(abs(a - b) <= tol * (1 + abs(b))))
 }
