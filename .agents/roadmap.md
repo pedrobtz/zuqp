@@ -24,7 +24,7 @@ adds the closing stages every package in the portfolio has.
 | 6 | [Test sets, edge cases and benchmarks](#stage-6--test-sets-edge-cases-and-benchmarks) | M | quick | [#11](https://github.com/pedrobtz/zuqp/issues/11) | [#34](https://github.com/pedrobtz/zuqp/pull/34) | 2026-12-27 |
 | 7 | [Assurance](#stage-7--assurance) | M | quick | [#12](https://github.com/pedrobtz/zuqp/issues/12) | [#39](https://github.com/pedrobtz/zuqp/pull/39) | 2026-12-27 |
 | 8 | [Full CI](#stage-8--full-ci) | M | full | [#13](https://github.com/pedrobtz/zuqp/issues/13) | [#51](https://github.com/pedrobtz/zuqp/pull/51) | 2026-12-29 |
-| 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | | 2026-12-29 |
+| 9 | [v0.1.0 readiness](#stage-9--v010-readiness) | S | full | [#14](https://github.com/pedrobtz/zuqp/issues/14) | [#55](https://github.com/pedrobtz/zuqp/pull/55) | 2026-12-29 |
 | 10 | [Review](#stage-10--review) | M | full | [#15](https://github.com/pedrobtz/zuqp/issues/15) | | |
 
 Sizes: S is a day or less, M a few days, L the most a single review can
