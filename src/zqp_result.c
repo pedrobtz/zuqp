@@ -283,11 +283,12 @@ static const char *field_names[] = {
 #define ZQP_N_RAW 15
 
 SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
-  const int n = p->n, m = p->m, code = out->exitflag;
+  const int n = p->n, m = p->m;
   const int has_binary = p->has_binary;
+  int code = out->exitflag;
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
-  const int has_x = code > 0;
+  int has_x = code > 0;
   /* What DAQP's flag says; the checks below can take it back (D23, D18 as
    * amended). */
   const int daqp_success = zqp_success(code, has_binary);
@@ -341,6 +342,15 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     flagged = resolve(p, out, &rs);
   }
   success = daqp_success && !inexact && !flagged;
+  /* zuqp#59: fval_bound bounds the caller's objective at the point
+   * reported, the limit itself accepted; past it there is no point to
+   * report, as DAQP would have pruned it. */
+  if (has_x && p->user_fval_bound < DAQP_INF &&
+      zqp_objective(p, out->x) > p->user_fval_bound) {
+    code = DAQP_EXIT_INFEASIBLE;
+    has_x = 0;
+    success = inexact = flagged = 0;
+  }
   /* DAQP leaves the previous lam in place on failure, and bnb.c the last
    * node's, so neither is reported then (D16). */
   has_duals = success && !has_binary;

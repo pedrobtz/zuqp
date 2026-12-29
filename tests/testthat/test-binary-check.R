@@ -314,7 +314,9 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
   # DAQP minimises the objective plus delta/2 (x_i - l_i)(x_i - u_i), which
   # is 0 at both sides; DAQP's objective is then the caller's less delta l_i
   # u_i / 2 summed, the constant that term leaves, and DAQP is given that
-  # constant as its fval_offset (zuqp#58), not a moved fval_bound. Binary 1 in {-1, 3} has a zero row;
+  # constant as its fval_offset (zuqp#58), not a moved fval_bound; DAQP is
+  # given no fval_bound at all, as zuqp checks the caller's (zuqp#59).
+  # Binary 1 in {-1, 3} has a zero row;
   # binary 2 has curvature; variable 3 has a zero row and is not binary;
   # binary 4 in {0, 1} has a zero row, so its constant is 0.
   H <- matrix(0, 4, 4)
@@ -343,7 +345,7 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
     w <- daqp_view(q, qp_settings(fval_bound = 10))
     identical(w$H, if (is.null(q$H)) NULL else as.vector(q$H)) &&
       identical(w$f, q$f) &&
-      identical(w$settings$fval_bound, 10) &&
+      identical(w$settings$fval_bound, Inf) &&
       identical(w$fval_offset, 0)
   }
   expect_identical(
@@ -358,9 +360,9 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
     list(
       H = diag(c(4, 4, 0, 4)),
       f = c(1 - 4 * (-1 + 3) / 2, 2, 3, 4 - 4 * (0 + 1) / 2),
-      fval_bound = 10,
+      fval_bound = Inf,
       fval_offset = 4 * (-1) * 3 / 2,
-      tiny = list(diag(c(1e-300, 4, 0, 4)), c(1, 2, 3, 2), 10, 4 * 0 * 1 / 2),
+      tiny = list(diag(c(1e-300, 4, 0, 4)), c(1, 2, 3, 2), Inf, 4 * 0 * 1 / 2),
       unchanged = c(none = TRUE, lp = TRUE, zero = TRUE)
     )
   )

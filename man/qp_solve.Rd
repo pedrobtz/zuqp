@@ -163,10 +163,11 @@ mixed-integer linear program.
 A branch and bound reports no \code{duals} or \code{active}, since its final working
 set is not the solution's; \code{nodes} counts the nodes it explored, and
 \code{iter_limit} bounds each relaxation, not the tree. Only \code{time_limit} and
-the pruning settings \code{fval_bound}, \code{abs_subopt} and \code{rel_subopt} stop it
-early: a limit reached with an integer-feasible point is the status
-\code{"feasible"}, and a solution within the pruning tolerances of the
-optimum is \code{"optimal"}.
+the pruning settings \code{abs_subopt} and \code{rel_subopt} stop it early: a limit
+reached with an integer-feasible point is the status \code{"feasible"}, and a
+solution within the pruning tolerances of the optimum is \code{"optimal"}.
+\code{fval_bound} is checked on the point found, after the tree, and does not
+prune it.
 
 With a singular \code{H} or a linear program, DAQP's branch and bound
 regularises the problem with fixed weights and branches on that, so its
@@ -188,7 +189,8 @@ binaries away is not searched for.
 A binary variable whose row and column of \code{H} are zero is given the term
 \code{delta / 2 * (x - lower) * (x - upper)}, with \code{delta} the largest
 diagonal entry of \code{H}. It is 0 at both sides, so the problem is the
-same; \code{value} and \code{fval_bound} are in the caller's terms.
+same; \code{value}, \code{fval_bound} and the pruning tolerances are in the
+caller's terms.
 }
 
 \examples{

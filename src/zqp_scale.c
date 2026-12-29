@@ -194,9 +194,9 @@ void zqp_form_costs(zqp_problem *p) {
     scale_objective(p, k);
     p->f_exp = k;
     /* zuqp#58: the constant goes to DAQP as its fval_offset
-     * (zqp_fval_offset()), so the bound is the caller's, in DAQP's units. */
-    p->settings.fval_bound =
-        k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
+     * (zqp_fval_offset()). zuqp#59: DAQP is given no bound, which
+     * zqp_result() checks on the caller's objective instead. */
+    p->settings.fval_bound = HUGE_VAL;
     p->settings.abs_subopt =
         k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
     zqp_form_eta(p);
@@ -215,11 +215,12 @@ void zqp_form_costs(zqp_problem *p) {
   } else {
     for (j = 0; k > 0 && j < p->n; j++) p->f[j] = ldexp(p->f[j], k);
   }
-  /* The objective DAQP sees is the caller's times 2^k, so its bound and its
-   * absolute tolerance are too; rel_subopt is relative. A product past
-   * DBL_MAX is +-Inf, which DAQP compares as the bound it stands for. */
-  p->settings.fval_bound =
-      k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
+  /* The objective DAQP sees is the caller's times 2^k, so its absolute
+   * tolerance is too; rel_subopt is relative. zuqp#59: DAQP compares
+   * fval_bound with its own objective, J + f'H^-1 f / 2 or the proximal
+   * subproblem's (daqp.c), not the caller's J, so it is given no bound;
+   * zqp_result() checks the caller's after the solve. */
+  p->settings.fval_bound = HUGE_VAL;
   p->settings.abs_subopt =
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
   zqp_form_eta(p);
@@ -357,7 +358,7 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
   zqp_form_prox(q);
   /* DAQP stops a solve whose objective passes fval_bound (daqp.c:37), and
    * the caller's is for the tree, in its terms. */
-  q->settings.fval_bound = DAQP_INF;
+  q->settings.fval_bound = HUGE_VAL;
 }
 
 void zqp_flip_leaf(const zqp_problem *q, int i, double side, zqp_problem *r) {

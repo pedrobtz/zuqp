@@ -469,9 +469,10 @@ static void scale_case(const char *g, double big, int is_qp, int k_want,
   check(f[0] == ldexp(f0[0], k_want) && f[1] == ldexp(f0[1], k_want) &&
             ldexp(f[0], -k_want) == f0[0] && ldexp(f[1], -k_want) == f0[1],
         g, msg);
-  snprintf(msg, sizeof(msg), "%s: fval_bound and abs_subopt times 2^%d", what,
+  snprintf(msg, sizeof(msg),
+           "%s: no fval_bound for DAQP (zuqp#59), abs_subopt times 2^%d", what,
            k_want);
-  check(p.settings.fval_bound == ldexp(3, k_want) &&
+  check(p.settings.fval_bound == HUGE_VAL &&
             p.settings.abs_subopt == ldexp(0.25, k_want),
         g, msg);
   if (k_want > 0) {
@@ -556,9 +557,9 @@ static void test_hscale(const char *g) {
   for (i = 0; i < 4; i++) same = same && H[i] == ldexp(H0[i], 36);
   for (i = 0; i < 2; i++) same = same && f[i] == ldexp(f0[i], 36);
   check(p.f_exp == 36 && same, g, "hscale: H and f times 2^36");
-  check(p.settings.fval_bound == ldexp(3e-12, 36) &&
+  check(p.settings.fval_bound == HUGE_VAL &&
             p.settings.abs_subopt == ldexp(1e-15, 36),
-        g, "hscale: fval_bound and abs_subopt times 2^36");
+        g, "hscale: no fval_bound for DAQP, abs_subopt times 2^36");
   check(p.settings.eta_prox == DAQP_AUTO_ETA_CAP * ldexp(1e-11, 36), g,
         "hscale: eta from the scaled costs");
   check(zqp_objective(&p, x) == before, g,
@@ -715,7 +716,8 @@ static int test_scale(void) {
   p.user_abs_subopt = 0.25;
   zqp_form_costs(&p);
   check(p.f_exp == 0 && zero[0] == 0 && zero[1] == 0 &&
-            p.settings.fval_bound == want(3) && p.settings.abs_subopt == 0.25,
+            p.settings.fval_bound == want(HUGE_VAL) &&
+            p.settings.abs_subopt == 0.25,
         g, "f = 0 is not scaled");
   test_eta(g);
   test_hscale(g);
@@ -1655,9 +1657,9 @@ static int test_binary(void) {
               mp.f[3] == 4 - 2 && mp.fu[0] == 1 && mp.fu[3] == 4,
           g, "f: the caller's less delta (l + u) / 2, f_user the caller's");
     check(mp.p.reg_const == want(-6) && zqp_fval_offset(&mp.p) == -6 &&
-              mp.p.settings.fval_bound == 10 &&
+              mp.p.settings.fval_bound == HUGE_VAL &&
               mp.p.settings.abs_subopt == 0.25 && mp.p.f_exp == 0,
-          g, "the constant as the offset, the caller's fval_bound, no exponent");
+          g, "the constant as the offset, no fval_bound for DAQP, no exponent");
     /* At the binaries' sides DAQP's objective plus the constant is the
      * caller's, 11.5 at x by hand; off them, the term is delta/2 (x - l)
      * (x - u), -8 at x0 = 1. */
@@ -1672,11 +1674,11 @@ static int test_binary(void) {
                   zqp_objective(&mp.p, off) ==
               want(-8),
           g, msg);
-    /* No bound: fval_bound stays DAQP_INF. */
+    /* No bound: DAQP is given none either way. */
     mp.p.user_fval_bound = DAQP_INF;
     zqp_form_costs(&mp.p);
-    check(mp.p.settings.fval_bound == DAQP_INF && mp.f[0] == -3, g,
-          "fval_bound DAQP_INF stays, f is formed again from f_user");
+    check(mp.p.settings.fval_bound == HUGE_VAL && mp.f[0] == -3, g,
+          "no fval_bound for DAQP, f is formed again from f_user");
   }
 
   /* A coupled binary keeps its row; with no curvature in H at all delta is
@@ -1701,7 +1703,7 @@ static int test_binary(void) {
     zqp_form_costs(&mp.p);
     check(mp.reg[0] == 0 && mp.reg[3] == 0 && mp.H[0] == 0 && mp.H[15] == 0 &&
               mp.f[0] == 1 && mp.f[3] == 4 &&
-              mp.p.settings.fval_bound == want(10),
+              mp.p.settings.fval_bound == want(HUGE_VAL),
           g, "H zero: delta 0, nothing regularised");
     mp.H[5] = 4;
     memcpy(H0, mp.H, sizeof(H0));
@@ -1744,7 +1746,7 @@ static int test_binary(void) {
     check(H_ok && q.H == qH && q.f == mp.fu && q.reg == NULL &&
               q.f_user == NULL && q.reg_const == 0,
           g, "the leaf is the caller's: H and f without regularisation");
-    check(q.has_binary == 0 && q.settings.fval_bound == DAQP_INF &&
+    check(q.has_binary == 0 && q.settings.fval_bound == HUGE_VAL &&
               q.blower == qlo && q.A == mp.A && q.n == 4 && q.m == 5,
           g, "the leaf has no binaries and no bound on its objective");
     check(memcmp(H0, mp.H, sizeof(H0)) == 0 &&
