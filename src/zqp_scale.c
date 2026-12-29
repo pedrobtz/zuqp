@@ -580,6 +580,51 @@ double zqp_primal_violation(const zqp_problem *p, const double *x) {
   return worst / big;
 }
 
+int zqp_psd(const double *H, int n, double *w) {
+  const size_t nn = (size_t)n * n;
+  double hmax = 0, tol;
+  size_t q;
+  int k, i, j;
+  memcpy(w, H, nn * sizeof(double));
+  for (q = 0; q < nn; q++)
+    if (fabs(w[q]) > hmax) hmax = fabs(w[q]);
+  if (hmax == 0) return 1;
+  tol = ZQP_PSD_TOL * hmax;
+  for (k = 0; k < n; k++) {
+    int pk = k;
+    double piv;
+    for (i = k + 1; i < n; i++)
+      if (w[(size_t)i * n + i] > w[(size_t)pk * n + pk]) pk = i;
+    if (pk != k) {
+      /* The largest pivot left first: rows and columns k and pk swapped. */
+      for (j = 0; j < n; j++) {
+        const double t = w[(size_t)k * n + j];
+        w[(size_t)k * n + j] = w[(size_t)pk * n + j];
+        w[(size_t)pk * n + j] = t;
+      }
+      for (i = 0; i < n; i++) {
+        const double t = w[(size_t)i * n + k];
+        w[(size_t)i * n + k] = w[(size_t)i * n + pk];
+        w[(size_t)i * n + pk] = t;
+      }
+    }
+    piv = w[(size_t)k * n + k];
+    if (!(piv > tol)) {
+      /* The largest pivot left is at most the tolerance: what is left
+       * must be 0 to it, as the rest of a semidefinite matrix is. */
+      for (i = k; i < n; i++)
+        for (j = k; j < n; j++)
+          if (!(fabs(w[(size_t)i * n + j]) <= tol)) return 0;
+      return 1;
+    }
+    for (i = k + 1; i < n; i++) {
+      const double l = w[(size_t)i * n + k] / piv;
+      for (j = k + 1; j < n; j++) w[(size_t)i * n + j] -= l * w[(size_t)k * n + j];
+    }
+  }
+  return 1;
+}
+
 int zqp_kkt_passes(double rho, int leaf) {
   /* NaN compares false, so it fails either way. */
   return rho <= (leaf ? ZQP_BNB_TOL : ZQP_KKT_TOL);

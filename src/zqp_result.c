@@ -296,6 +296,15 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
   int has_x = code > 0;
+  /* zuqp#63: an indefinite H on the proximal path, which DAQP solves, is
+   * the setup error DAQP raises for one with eps_prox = 0. */
+  if (p->H != NULL && out->n_prox > 0) {
+    double *w = (double *)R_alloc((size_t)n * n, sizeof(double));
+    if (!zqp_psd(p->H, n, w))
+      zqp_raise("zuqp_setup_error",
+                "H is not positive semidefinite (nonconvex), to 1e-10 of "
+                "its largest entry.");
+  }
   /* What DAQP's flag says; the checks below can take it back (D23, D18 as
    * amended). */
   const int daqp_success = zqp_success(code, has_binary);

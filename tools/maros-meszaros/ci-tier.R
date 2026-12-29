@@ -107,15 +107,26 @@ for (path in paths) {
   ref_row <- opt[opt$name == p$name, ]
   stopifnot(nrow(ref_row) == 1)
   ref <- if (p$name %in% c("HS268", "S268")) 0 else as.numeric(ref_row$opt)
+  # A setup error, such as an indefinite H (zuqp#63), is a failed solve.
   time <- system.time(
-    res <- qp_solve(
-      p$H,
-      p$f,
-      A = p$A,
-      bl = p$bl,
-      bu = p$bu,
-      lower = p$lower,
-      upper = p$upper
+    res <- tryCatch(
+      qp_solve(
+        p$H,
+        p$f,
+        A = p$A,
+        bl = p$bl,
+        bu = p$bu,
+        lower = p$lower,
+        upper = p$upper
+      ),
+      zuqp_setup_error = function(e) {
+        list(
+          status = "zuqp_setup_error",
+          success = FALSE,
+          value = NA_real_,
+          iterations = NA_integer_
+        )
+      }
     )
   )[["elapsed"]]
   value <- res$value + p$constant

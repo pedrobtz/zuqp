@@ -221,6 +221,14 @@ double zqp_primal_violation(const zqp_problem *p, const double *x);
 /* For an LP (H NULL) the check is per variable (zuqp#67): the largest
  * |g_j| over the largest term of variable j's own row, floored at 1e-11 of
  * the problem's largest term (zqp_scale.c). */
+/* zuqp#63: 1 when the n by n H is positive semidefinite to ZQP_PSD_TOL of
+ * max|H_ij|, by Cholesky with diagonal pivoting of a copy in `w` (n * n):
+ * a pivot at or below the tolerance ends it, and the rest must then be
+ * within the tolerance of 0. DAQP refuses an indefinite H only with
+ * eps_prox = 0; on its proximal path it solves one. Plain C. */
+#define ZQP_PSD_TOL 1e-10
+int zqp_psd(const double *H, int n, double *w);
+
 #define ZQP_KKT_TOL 1e-4
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);
