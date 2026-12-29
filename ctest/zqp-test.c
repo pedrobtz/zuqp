@@ -604,6 +604,53 @@ static void test_prox(const char *g) {
   prox_case(g, 1, 1, 1, 1e300, e, -e, "costs 1e300");
 }
 
+/* zuqp#74: the eta floor and kappa read H's diagonal, not its first row or
+ * column. H = diag(1, 100) has 0 off the diagonal, so a read of the first
+ * column sees 1 where the diagonal's largest entry is 100; H = [[1, 50],
+ * [50, 2]] has its largest entry off the diagonal. */
+static void test_diagonal(const char *g) {
+  char msg[160];
+  {
+    /* eta: 1e-6 times the floor 1e-10 max|H_jj| max(1, b), b = 10. */
+    double H[4] = {1, 0, 0, 100}, f[2] = {1e-300, 0};
+    double lo[2] = {-10, -10}, up[2] = {10, 10};
+    zqp_problem p;
+    problem_of(&p, 2, 2, H, f, NULL, lo, up, NULL);
+    zqp_form_eta(&p);
+    snprintf(msg, sizeof(msg), "diag(1, 100): eta_prox %.17g, not %.17g",
+             p.settings.eta_prox, 1e-6 * (ZQP_ETA_FLOOR * 100 * 10));
+    check(p.settings.eta_prox == want(1e-6 * (ZQP_ETA_FLOOR * 100 * 10)), g,
+          msg);
+    H[1] = H[2] = 50;
+    H[3] = 2;
+    zqp_form_eta(&p);
+    snprintf(msg, sizeof(msg),
+             "[[1, 50], [50, 2]]: eta_prox %.17g, not %.17g",
+             p.settings.eta_prox, 1e-6 * (ZQP_ETA_FLOOR * 2 * 10));
+    check(p.settings.eta_prox == want(1e-6 * (ZQP_ETA_FLOOR * 2 * 10)), g,
+          msg);
+  }
+  {
+    /* kappa = 1e9 / (100 max(1, 1)) = 1e7, at the ratio: left; one bit
+     * above, made positive. The first column's 1 would put it at 1e9. */
+    double H[4] = {1, 0, 0, 100}, f[2] = {1e9, -5e8};
+    double lo[2] = {-1, -1}, up[2] = {1, 1};
+    zqp_problem p;
+    problem_of(&p, 2, 2, H, f, NULL, lo, up, NULL);
+    zqp_form_costs(&p);
+    snprintf(msg, sizeof(msg), "diag(1, 100), kappa 1e7: eps_prox %.17g",
+             p.settings.eps_prox);
+    check(p.f_exp == 0 && p.settings.eps_prox == want(DAQP_DEFAULT_EPS_PROX),
+          g, msg);
+    f[0] = nextafter(1e9, DAQP_INF);
+    zqp_form_costs(&p);
+    snprintf(msg, sizeof(msg),
+             "diag(1, 100), kappa above 1e7: eps_prox %.17g",
+             p.settings.eps_prox);
+    check(p.settings.eps_prox == -DAQP_DEFAULT_EPS_PROX, g, msg);
+  }
+}
+
 static int test_scale(void) {
   const char *g = "scale";
   int start = failures;
@@ -632,6 +679,7 @@ static int test_scale(void) {
   test_eta(g);
   test_hscale(g);
   test_prox(g);
+  test_diagonal(g);
   printf("%s %s: the exponent, f and the settings at the threshold and the"
          " cap; eta_prox relative to a QP's small costs; a QP's H and f"
          " scaled when DAQP would take H for diagonal; eps_prox made positive"
@@ -2199,6 +2247,175 @@ static int test_flips(void) {
     zqp_daqp_drop_v(0);
     outcome_free(&o);
     for (j = 0; j < 3; j++) outcome_free(&outs[j]);
+  }
+
+  /* zuqp#71: sides {-1, 2}, where u - l (3) is not u + l (1). The leaf of
+   * (-1, 2, 1, 2) fixes binary 0 at its lower side and binary 1 at its
+   * upper; multipliers (0.5, -0.25): dec_0 = 0.5 * 3 and dec_1 = -0.25 *
+   * -3, so the bound is 2.25; with f_exp = 2 a quarter of each; with the
+   * other signs, no gain. */
+  {
+    flips fp;
+    const double f[3] = {0.3, 0.2, -1}, x[4] = {-1, 2, 1, 2},
+                 lam[4] = {0.5, -0.25, 0.25, 7},
+                 lam2[4] = {-0.5, 0.25, 0, 0};
+    double qlo[4], qup[4], dec[4], sum;
+    int qsense[4];
+    zqp_problem q;
+    flips_of(&fp, 1, f, 1);
+    fp.lo[0] = fp.lo[1] = -1;
+    fp.up[0] = fp.up[1] = 2;
+    leaf_of(&fp, x, &q, qlo, qup, qsense);
+    check(qlo[0] == -1 && qup[0] == -1 && qlo[1] == 2 && qup[1] == 2, g,
+          "sides {-1, 2}: the leaf of (-1, 2)");
+    sum = zqp_leaf_bound(&fp.p, &q, lam, dec);
+    snprintf(msg, sizeof(msg),
+             "sides {-1, 2}: dec (%g, %g, %g, %g), bound %g; want (1.5, "
+             "0.75, 0, 0), 2.25",
+             dec[0], dec[1], dec[2], dec[3], sum);
+    check(dec[0] == want(1.5) && dec[1] == 0.75 && dec[2] == 0 &&
+              dec[3] == 0 && sum == 2.25,
+          g, msg);
+    fp.p.f_exp = 2;
+    sum = zqp_leaf_bound(&fp.p, &q, lam, dec);
+    check(dec[0] == 0.375 && dec[1] == 0.1875 && sum == want(0.5625), g,
+          "sides {-1, 2}: the bound past f_exp = 2");
+    fp.p.f_exp = 0;
+    sum = zqp_leaf_bound(&fp.p, &q, lam2, dec);
+    check(dec[0] == -1.5 && dec[1] == -0.75 && sum == want(0), g,
+          "sides {-1, 2}: the other signs add nothing");
+  }
+
+  /* zuqp#72: leaves with unequal terms, where the smaller would move the
+   * verdict. LP f = (1, 0, -1): x = (1, 0, 1, 2) at 0 with terms 2, y =
+   * (0, 0, d, 2) at -d with terms d. y beats x when d is past 1e-8 of the
+   * larger terms, x's 2, and not within it; then the larger terms y's. */
+  {
+    flips fp;
+    const double f[3] = {1, 0, -1}, x[4] = {1, 0, 1, 2},
+                 small[4] = {0, 0, 0, 2};
+    double y[4] = {0, 0, 0, 2}, big[4] = {1, 0, 1, 2};
+    flips_of(&fp, 0, f, 1);
+    y[2] = ZQP_BNB_TOL * 2 * (1 + 1e-6);
+    check(zqp_leaf_beats(&fp.p, x, y) == !perturb, g,
+          "unequal terms: past 1e-8 of x's terms, y beats x");
+    y[2] = ZQP_BNB_TOL * 2 * (1 - 1e-6);
+    check(zqp_leaf_beats(&fp.p, x, y) == 0, g,
+          "unequal terms: within 1e-8 of x's terms, it does not");
+    /* x' = (0, 0, 0, 2) at 0, terms 0; y' = (1, 0, 1 + d, 2) at -d, terms
+     * 2 + d. */
+    big[2] = 1 + ZQP_BNB_TOL * 2 * (1 - 1e-6);
+    check(zqp_leaf_beats(&fp.p, small, big) == 0, g,
+          "unequal terms: within 1e-8 of y's terms, it does not");
+    big[2] = 1 + ZQP_BNB_TOL * 2 * (1 + 1e-3);
+    check(zqp_leaf_beats(&fp.p, small, big) == 1, g,
+          "unequal terms: past 1e-8 of y's terms, y beats x");
+  }
+
+  /* zuqp#72: the leaf's tolerance and comparison in the caller's units at
+   * f_exp > 0 (zuqp#47). H = [[2^-36, 2^-40], [2^-40, 2^-36]], f = -(2^-37,
+   * 2^-37), box [-10, 10]^2: k = 36. At x = (1, -2) the caller's terms are
+   * 3 2^-37 + (5 2^-36 + 4 2^-40) / 2 = 33 2^-39 (the quadratic's 2^-36
+   * (1 + 4) + 2 2^-40 * 2 over 2), and y = (1 - 2^-16, -2) is below x by
+   * about 70 of those tolerances, (1 - 2^-24, -2) by a quarter of one. */
+  {
+    double H[4], f[2], lo[2] = {-10, -10}, up[2] = {10, 10}, t;
+    const double x[2] = {1, -2};
+    double y[2];
+    zqp_problem p;
+    H[0] = H[3] = ldexp(1, -36);
+    H[1] = H[2] = ldexp(1, -40);
+    f[0] = f[1] = -ldexp(1, -37);
+    problem_of(&p, 2, 2, H, f, NULL, lo, up, NULL);
+    zqp_form_costs(&p);
+    t = zqp_leaf_tol(&p, x);
+    snprintf(msg, sizeof(msg), "f_exp %d: the leaf's tolerance %.17g, not "
+             "%.17g", p.f_exp, t, ZQP_BNB_TOL * ldexp(33, -39));
+    check(p.f_exp == 36 && t == want(ZQP_BNB_TOL * ldexp(33, -39)), g, msg);
+    y[0] = 1 - ldexp(1, -16);
+    y[1] = -2;
+    check(zqp_leaf_beats(&p, x, y) == 1, g,
+          "f_exp 36: (1 - 2^-16, -2) beats (1, -2)");
+    y[0] = 1 - ldexp(1, -24);
+    check(zqp_leaf_beats(&p, x, y) == 0, g,
+          "f_exp 36: (1 - 2^-24, -2) is within the tolerance");
+  }
+
+  /* zuqp#73: the binary row second of two, sides {-1, 2}. Rows x0 - x1 on
+   * [-5, 5] and x0 + x1 binary on {-1, 2}; at x = (0.5, 0.5) the binary
+   * row is 1, nearer 2, while the first row, 0, would be nearer -1. */
+  {
+    double A[4] = {1, -1, 1, 1}, lo[4] = {-5, -5, -5, -1},
+           up[4] = {5, 5, 5, 2}, qlo[4], qup[4], fx[2] = {1, 1};
+    int sense[4] = {0, 0, 0, DAQP_BINARY}, qsense[4];
+    const double x[2] = {0.5, 0.5};
+    zqp_problem p, q;
+    problem_of(&p, 2, 4, NULL, fx, A, lo, up, sense);
+    p.has_binary = 1;
+    zqp_form_costs(&p);
+    q.blower = qlo;
+    q.bupper = qup;
+    q.sense = qsense;
+    q.H = NULL;
+    q.f = NULL;
+    zqp_fix_binaries(&p, x, &q);
+    snprintf(msg, sizeof(msg),
+             "the second row, binary, fixed at [%g, %g], not 2; the first "
+             "[%g, %g]",
+             qlo[3], qup[3], qlo[2], qup[2]);
+    check(qlo[3] == want(2) && qup[3] == 2 && qlo[2] == -5 && qup[2] == 5 &&
+              qsense[3] == DAQP_ACTIVE + DAQP_IMMUTABLE && qsense[2] == 0,
+          g, msg);
+  }
+
+  /* zuqp#73: exact regularisation at f_exp > 0. x0 binary on {0, 1} with no
+   * curvature; x1, x2 with H = [[2^-36, 2^-40], [2^-40, 2^-36]]; f_user =
+   * (2^-38, -2^-37, 2^-37); the box [-10, 10]. delta = 2^-36 and k = 36:
+   * DAQP's f is (2^-38 - 2^-37, -2^-37, 2^-37) 2^36 = (-0.25, -0.5, 0.5),
+   * and the leaf's own f is the caller's times 2^36, (0.25, -0.5, 0.5),
+   * with delta taken off H's diagonal. */
+  {
+    double H[9] = {0}, f[3], fu[3], reg[3], lo[3] = {0, -10, -10},
+           up[3] = {1, 10, 10}, qlo[3], qup[3], qH[9],
+           qf[3] = {42, 42, 42};
+    int sense[3] = {DAQP_BINARY, 0, 0}, qsense[3], i, h_ok = 1;
+    const double x[3] = {0.75, 1, -1};
+    zqp_problem p, q;
+    H[4] = H[8] = ldexp(1, -36);
+    H[5] = H[7] = ldexp(1, -40);
+    fu[0] = ldexp(1, -38);
+    fu[1] = -ldexp(1, -37);
+    fu[2] = ldexp(1, -37);
+    memcpy(f, fu, sizeof(f));
+    problem_of(&p, 3, 3, H, f, NULL, lo, up, sense);
+    p.has_binary = 1;
+    p.reg = reg;
+    p.f_user = fu;
+    zqp_regularise_binaries(&p);
+    zqp_form_costs(&p);
+    snprintf(msg, sizeof(msg),
+             "regularised at f_exp %d: delta %g, f (%g, %g, %g)", p.f_exp,
+             reg[0], f[0], f[1], f[2]);
+    check(reg[0] == ldexp(1, -36) && reg[1] == 0 && p.f_exp == 36 &&
+              f[0] == -0.25 && f[1] == -0.5 && f[2] == 0.5 && H[0] == 1,
+          g, msg);
+    q.blower = qlo;
+    q.bupper = qup;
+    q.sense = qsense;
+    q.H = qH;
+    q.f = qf;
+    zqp_fix_binaries(&p, x, &q);
+    for (i = 0; i < 9; i++)
+      if (qH[i] != (i == 4 || i == 8 ? 1 : (i == 5 || i == 7 ? 0.0625 : 0)))
+        h_ok = 0;
+    snprintf(msg, sizeof(msg),
+             "the leaf at f_exp 36: f (%g, %g, %g), not (0.25, -0.5, 0.5); "
+             "x0 at %g",
+             qf[0], qf[1], qf[2], qlo[0]);
+    check(q.f == qf && qf[0] == want(0.25) && qf[1] == -0.5 &&
+              qf[2] == 0.5 && h_ok && q.H == qH && q.f_exp == 36 &&
+              q.reg == NULL && qlo[0] == 1 && qup[0] == 1,
+          g, msg);
   }
 
   printf("%s %s: the leaf's bound, tolerance and comparison by hand; a flip's"

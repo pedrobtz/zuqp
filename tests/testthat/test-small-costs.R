@@ -517,6 +517,29 @@ test_that("eta has a floor from H and the bounds, so that tiny costs stop", {
   )
 })
 
+test_that("eta's floor reads H's diagonal, one-shot and in a model", {
+  # zuqp#74: the floor is 1e-10 max|H_jj| max(1, b), b = 10 here. With H =
+  # diag(1, 100) the first column's largest entry is 1, the diagonal's
+  # 100; with [[1, 50], [50, 2]] the largest entry is off the diagonal.
+  view <- function(H) {
+    daqp_view(qp_problem(H, c(1e-300, 0), lower = -10, upper = 10))$settings$
+      eta_prox
+  }
+  m <- qp_model(diag(c(1, 100)), c(1e-300, 0), lower = -10, upper = 10)
+  expect_identical(
+    list(
+      diagonal = view(diag(c(1, 100))),
+      off = view(matrix(c(1, 50, 50, 2), 2)),
+      model = model_settings(m)$eta_prox
+    ),
+    list(
+      diagonal = 1e-6 * (1e-10 * 100 * 10),
+      off = 1e-6 * (1e-10 * 2 * 10),
+      model = 1e-6 * (1e-10 * 100 * 10)
+    )
+  )
+})
+
 test_that("a QP's eta leaves positive definite solves as they were", {
   # zuqp#42: DAQP reads eta only on the proximal path, so a positive
   # definite QP with small costs, which is given an eta now, is solved to
