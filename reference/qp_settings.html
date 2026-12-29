@@ -58,7 +58,7 @@ the ones most problems need; the rest tune DAQP's numerics.</p>
 <span>  eq_reduction <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  rel_subopt <span class="op">=</span> <span class="fl">0</span>,</span>
 <span>  abs_subopt <span class="op">=</span> <span class="fl">0</span>,</span>
-<span>  fval_bound <span class="op">=</span> <span class="fl">1e+30</span>,</span>
+<span>  fval_bound <span class="op">=</span> <span class="cn">Inf</span>,</span>
 <span>  presolve <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>  polish <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  zero_tol <span class="op">=</span> <span class="fl">1e-11</span>,</span>
@@ -121,16 +121,20 @@ solve: <code>0</code> when DAQP judges it worthwhile, <code>1</code> always, <co
 
 <dt id="arg-rel-subopt-abs-subopt">rel_subopt, abs_subopt<a class="anchor" aria-label="anchor" href="#arg-rel-subopt-abs-subopt"></a></dt>
 <dd><p>Relative and absolute suboptimality a
-branch and bound may accept when it prunes: it stops at a point within
-them of the optimum, in fewer nodes, and reports it <code>"optimal"</code>.
-Numbers, at least 0.</p></dd>
+branch and bound may accept when it prunes: it stops at a point whose
+objective is within <code>abs_subopt + rel_subopt * abs(J)</code> of the optimum,
+<code>J</code> the incumbent's objective in the caller's terms, in fewer nodes, and
+reports it <code>"optimal"</code>. Numbers, at least 0.</p></dd>
 
 
 <dt id="arg-fval-bound">fval_bound<a class="anchor" aria-label="anchor" href="#arg-fval-bound"></a></dt>
-<dd><p>An upper bound on the objective: a solve whose
-objective passes it stops as <code>"infeasible"</code>, and a branch and bound
-prunes every node above it. A number or <code>Inf</code>, which is taken as
-DAQP's infinity, <code>1e30</code>.</p></dd>
+<dd><p>An upper bound on the objective <code>J(x) = x'Hx/2 + f'x</code>,
+in the caller's terms: a result whose <code>J</code> is above it is
+<code>"infeasible"</code>, with <code>x</code> <code>NA</code> and <code>success = FALSE</code>; at the bound itself
+it stands. zuqp checks it on the point found, after the solve, so it
+does not prune a branch and bound. A number or <code>Inf</code>, the default, no
+bound; <code>Inf</code> is stored as DAQP's infinity, <code>1e30</code>, and any value from
+<code>1e30</code> up is no bound.</p></dd>
 
 
 <dt id="arg-presolve">presolve<a class="anchor" aria-label="anchor" href="#arg-presolve"></a></dt>

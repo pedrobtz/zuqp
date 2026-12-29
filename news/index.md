@@ -232,6 +232,49 @@
   [`chol()`](https://rdrr.io/r/base/chol.html) other than its refusal is
   raised, not turned into `NA`.
 
+- `rel_subopt` and `abs_subopt` are relative to the caller’s objective
+  in a branch and bound whose binaries have no curvature and sides other
+  than 0 and 1 ([\#58](https://github.com/pedrobtz/zuqp/issues/58)).
+  DAQP pruned against its own objective, the caller’s less the
+  regularisation’s constant, and accepted incumbents past the allowance:
+  -2.7 for a knapsack whose optimum is -6.3 at `rel_subopt = 0.01`.
+
+- `fval_bound` bounds the objective `x'Hx/2 + f'x` as given
+  ([\#59](https://github.com/pedrobtz/zuqp/issues/59)). DAQP compared it
+  with an objective of its own, so problems whose optimum is below the
+  bound came back `"infeasible"`, and the old default `1e30` was a real
+  bound at large costs (`qp_solve(matrix(1), 0, lower = 2e15)`). zuqp
+  now checks the bound on the point found: above it the result is
+  `"infeasible"` with `x` `NA`. It no longer prunes a branch and bound.
+  The default is `Inf`.
+
+- A success meets its bounds and rows to `primal_tol`
+  ([\#60](https://github.com/pedrobtz/zuqp/issues/60)). With costs that
+  dwarf `H`, DAQP’s proximal path stopped at points that broke a row by
+  far more, as `"optimal"`; such a result is now `"optimal_inexact"`
+  without success, and a solve that zuqp itself sends down the proximal
+  path is polished.
+
+- A solve whose `H` is indefinite is a `zuqp_setup_error` on the
+  proximal path too
+  ([\#63](https://github.com/pedrobtz/zuqp/issues/63)). DAQP refuses one
+  only with `eps_prox = 0`, and solved others, Maros–Mészáros VALUES
+  among them, as `"optimal"`.
+
+- An `H` of zeros is treated as an LP’s for small costs
+  ([\#65](https://github.com/pedrobtz/zuqp/issues/65)), polish’s sign
+  test is relative to the problem’s own terms at any scale
+  ([\#66](https://github.com/pedrobtz/zuqp/issues/66)), and an LP’s
+  optimality check is per variable, so a cost of `1e-6` beside one of 1
+  is checked in its own units
+  ([\#67](https://github.com/pedrobtz/zuqp/issues/67)).
+
+- Exact regularisation keeps a binary’s cost at extreme scales in
+  [`qp_solve()`](https://pedrobtz.github.io/zuqp/reference/qp_solve.md)
+  ([\#68](https://github.com/pedrobtz/zuqp/issues/68)): `diag(1e17, 0)`
+  lost a cost of 1. A model keeps the old regularisation, a recorded
+  limit.
+
 - A failed allocation inside DAQP no longer returns a wrong answer as a
   success ([\#38](https://github.com/pedrobtz/zuqp/issues/38)). DAQP
   checks none of its allocations. Without its copy of `f` it solved the

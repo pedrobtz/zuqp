@@ -223,10 +223,11 @@ mixed-integer linear program.</p>
 <p>A branch and bound reports no <code>duals</code> or <code>active</code>, since its final working
 set is not the solution's; <code>nodes</code> counts the nodes it explored, and
 <code>iter_limit</code> bounds each relaxation, not the tree. Only <code>time_limit</code> and
-the pruning settings <code>fval_bound</code>, <code>abs_subopt</code> and <code>rel_subopt</code> stop it
-early: a limit reached with an integer-feasible point is the status
-<code>"feasible"</code>, and a solution within the pruning tolerances of the
-optimum is <code>"optimal"</code>.</p>
+the pruning settings <code>abs_subopt</code> and <code>rel_subopt</code> stop it early: a limit
+reached with an integer-feasible point is the status <code>"feasible"</code>, and a
+solution within the pruning tolerances of the optimum is <code>"optimal"</code>.
+<code>fval_bound</code> is checked on the point found, after the tree, and does not
+prune it.</p>
 <p>With a singular <code>H</code> or a linear program, DAQP's branch and bound
 regularises the problem with fixed weights and branches on that, so its
 incumbent can be off the optimum, or break a bound or a row by more than
@@ -245,7 +246,8 @@ binaries away is not searched for.</p>
 <p>A binary variable whose row and column of <code>H</code> are zero is given the term
 <code>delta / 2 * (x - lower) * (x - upper)</code>, with <code>delta</code> the largest
 diagonal entry of <code>H</code>. It is 0 at both sides, so the problem is the
-same; <code>value</code> and <code>fval_bound</code> are in the caller's terms.</p>
+same; <code>value</code>, <code>fval_bound</code> and the pruning tolerances are in the
+caller's terms.</p>
     </div>
 
     <div class="section level2">

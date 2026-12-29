@@ -189,10 +189,11 @@ rows, the most DAQP's branch and bound takes. `H` may be singular, or
 A branch and bound reports no `duals` or `active`, since its final
 working set is not the solution's; `nodes` counts the nodes it explored,
 and `iter_limit` bounds each relaxation, not the tree. Only `time_limit`
-and the pruning settings `fval_bound`, `abs_subopt` and `rel_subopt`
-stop it early: a limit reached with an integer-feasible point is the
-status `"feasible"`, and a solution within the pruning tolerances of the
-optimum is `"optimal"`.
+and the pruning settings `abs_subopt` and `rel_subopt` stop it early: a
+limit reached with an integer-feasible point is the status `"feasible"`,
+and a solution within the pruning tolerances of the optimum is
+`"optimal"`. `fval_bound` is checked on the point found, after the tree,
+and does not prune it.
 
 With a singular `H` or a linear program, DAQP's branch and bound
 regularises the problem with fixed weights and branches on that, so its
@@ -214,7 +215,8 @@ binaries away is not searched for.
 A binary variable whose row and column of `H` are zero is given the term
 `delta / 2 * (x - lower) * (x - upper)`, with `delta` the largest
 diagonal entry of `H`. It is 0 at both sides, so the problem is the
-same; `value` and `fval_bound` are in the caller's terms.
+same; `value`, `fval_bound` and the pruning tolerances are in the
+caller's terms.
 
 ## Examples
 
