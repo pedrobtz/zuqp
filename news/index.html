@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">zuqp</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,8 +34,8 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zuqp-0009000">zuqp 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zuqp-0009000"></a></h2>
-<ul><li><p>Development version, on its way to 0.1.0 (<a href="https://github.com/pedrobtz/zuqp/issues/4" class="external-link">#4</a>).</p></li>
+<h2 class="pkg-version" data-toc-text="0.1.0" id="zuqp-010">zuqp 0.1.0<a class="anchor" aria-label="anchor" href="#zuqp-010"></a></h2>
+<ul><li><p>First release (<a href="https://github.com/pedrobtz/zuqp/issues/4" class="external-link">#4</a>).</p></li>
 <li><p>zuqp bundles DAQP v0.12.1, Daniel Arnström’s dual active-set solver, unpatched, under <code>src/vendor/daqp/</code>. <code><a href="../reference/zuqp_info.html">zuqp_info()</a></code> reports zuqp’s version and DAQP’s release, commit and patches (<a href="https://github.com/pedrobtz/zuqp/issues/6" class="external-link">#6</a>).</p></li>
 <li><p><code><a href="../reference/qp_solve.html">qp_solve()</a></code> solves a dense convex quadratic program with bounds, two-sided linear constraints and equalities, and returns a <code>zuqp_result</code>: the solution, its objective, a status for every DAQP exit flag, <code>success</code>, the multipliers and DAQP’s final working set (<a href="https://github.com/pedrobtz/zuqp/issues/7" class="external-link">#7</a>). A problem with no solution is a status, not an error. <code>x</code> is set exactly to every bound in the final working set.</p></li>
 <li><p><code><a href="../reference/qp_settings.html">qp_settings()</a></code> takes all 19 of DAQP’s settings, under DAQP’s names and with its defaults (<a href="https://github.com/pedrobtz/zuqp/issues/7" class="external-link">#7</a>), and <code>polish</code>, zuqp’s own (<a href="https://github.com/pedrobtz/zuqp/issues/10" class="external-link">#10</a>).</p></li>

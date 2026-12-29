@@ -34,7 +34,7 @@ same release and commit, with the checksum of every bundled file.
 ``` r
 zuqp_info()
 #> $version
-#> [1] "0.0.0.9000"
+#> [1] "0.1.0"
 #> 
 #> $daqp_release
 #> [1] "v0.12.1"
