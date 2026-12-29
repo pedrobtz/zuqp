@@ -1,7 +1,6 @@
 Arnström's
-Axehill
-Bemporad
 CMD
+CUTEst
 DAQP
 DAQP's
 FMA
@@ -19,6 +18,7 @@ QPTEST
 QPs
 R's
 SIF
+binary's
 bound's
 clang's
 daqp
@@ -29,6 +29,7 @@ incumbent's
 nonzero
 objective's
 osqp
+polish's
 presolve
 presolved
 presolves
@@ -36,6 +37,7 @@ qp
 qpOASES
 quadprog
 quadprog's
+regularisation's
 suboptimality
 xᵀHx
 zuactglm's
