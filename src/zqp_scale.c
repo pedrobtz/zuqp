@@ -502,6 +502,32 @@ double zqp_relative_stationarity(const zqp_problem *p, const double *x,
   return big > 0 ? worst / big : 0;
 }
 
+double zqp_primal_violation(const zqp_problem *p, const double *x) {
+  const int n = p->n, m = p->m;
+  double worst = 0, big = 1;
+  int i, j;
+  for (i = 0; i < m; i++) {
+    double v, d = 0;
+    if (i < n) {
+      v = x[i];
+    } else {
+      const double *Ai = p->A + (size_t)(i - n) * n;
+      v = 0;
+      for (j = 0; j < n; j++) v += Ai[j] * x[j];
+      if (fabs(v) > big) big = fabs(v);
+    }
+    if (!isfinite(v)) return NAN;
+    if (p->blower[i] > -DAQP_INF && fabs(p->blower[i]) > big)
+      big = fabs(p->blower[i]);
+    if (p->bupper[i] < DAQP_INF && fabs(p->bupper[i]) > big)
+      big = fabs(p->bupper[i]);
+    if (v < p->blower[i]) d = p->blower[i] - v;
+    if (v > p->bupper[i]) d = v - p->bupper[i];
+    if (d > worst) worst = d;
+  }
+  return worst / big;
+}
+
 int zqp_kkt_passes(double rho, int leaf) {
   /* NaN compares false, so it fails either way. */
   return rho <= (leaf ? ZQP_BNB_TOL : ZQP_KKT_TOL);

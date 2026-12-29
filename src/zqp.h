@@ -211,6 +211,13 @@ int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y);
  * what DAQP's working set left. Above ZQP_KKT_TOL the result is
  * optimal_inexact. Scale-free, so the same on the scaled problem as on the
  * caller's. Plain C. */
+/* zuqp#60: the largest violation of a bound or row at x, over the largest
+ * of 1, every finite side and every row's value, the scale the tests'
+ * kkt_residuals() uses; NaN when a row's value is not finite. A success
+ * past primal_tol is optimal_inexact: DAQP's proximal stop is a step test,
+ * and with costs that dwarf H it stopped off the feasible set. Plain C. */
+double zqp_primal_violation(const zqp_problem *p, const double *x);
+
 #define ZQP_KKT_TOL 1e-4
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);

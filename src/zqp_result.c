@@ -101,8 +101,12 @@ static void snap(const zqp_problem *p, zqp_outcome *out) {
 static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
                             double *kkt, int leaf) {
   const int code = out->exitflag;
+  /* zuqp#60: a proximal path zuqp chose itself (D23's Proximal, eps_prox
+   * made positive) is polished, whatever the setting. */
+  const int forced = p->H != NULL && p->user_eps_prox < 0 &&
+                     p->settings.eps_prox > 0;
   out->polished = 0;
-  if (p->polish && zqp_success(code, 0)) {
+  if ((p->polish || forced) && zqp_success(code, 0)) {
     const double nw = zqp_polish_work_size(p, out);
     const double niw = zqp_polish_iwork_size(p, out);
     double *work = (double *)R_alloc((size_t)nw, sizeof(double));
@@ -116,9 +120,12 @@ static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
   if (checked(code, p, out)) {
     double *g = (double *)R_alloc((size_t)p->n, sizeof(double));
     *kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
-    return !zqp_kkt_passes(*kkt, leaf);
+    if (!zqp_kkt_passes(*kkt, leaf)) return 1;
   }
-  return 0;
+  /* zuqp#60: every success meets its bounds and rows to primal_tol, on the
+   * global scale; NaN fails. */
+  return zqp_success(code, 0) &&
+         !(zqp_primal_violation(p, out->x) <= p->settings.primal_tol);
 }
 
 /* What the re-solve of an incumbent found, for the raw result. */

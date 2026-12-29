@@ -261,3 +261,64 @@ test_that("a problem below the rule reaches DAQP with the caller's eps_prox", {
     list(default = -1e-6, set = 1e-5)
   )
 })
+
+test_that("a success meets its bounds and rows, and a forced proximal path is polished", {
+  # zuqp#60: DAQP's proximal stop is a step test, so with costs that dwarf
+  # H it could stop at a point that breaks a row by far more than
+  # primal_tol, as "optimal". zuqp now checks every success's primal
+  # feasibility, the largest violation over max(1, every finite side,
+  # every row's value), against primal_tol, and polishes whenever it made
+  # eps_prox positive itself (D23's Proximal). The review's four cases:
+  # each a success within primal_tol of its constraints, or no success.
+  viol <- function(x, A, bl, bu, lo, up) {
+    ax <- if (is.null(A)) numeric() else as.vector(A %*% x)
+    v <- c(x, ax)
+    sides <- c(lo, bl, up, bu)
+    big <- max(1, abs(sides[is.finite(sides)]), abs(ax))
+    max(0, c(lo, bl) - v, v - c(up, bu)) / big
+  }
+  ok <- function(r, A, bl, bu, lo, up) {
+    !isTRUE(r$success) || viol(r$x, A, bl, bu, lo, up) <= 1e-6
+  }
+  A1 <- matrix(c(2, 0), 1)
+  r1 <- qp_solve(
+    diag(2) * 1.6e-4,
+    c(-2.3e8, 8e7),
+    A1,
+    bl = -0.9,
+    bu = 0.6,
+    lower = c(-0.3, -0.5),
+    upper = c(1.6, 0.4)
+  )
+  A2 <- matrix(c(3, -1), 1)
+  r2 <- qp_solve(
+    diag(2) * 1e-8,
+    c(-8e7, 9e7),
+    A2,
+    bl = 0.05,
+    bu = 1.95,
+    lower = c(-1.8, -1.8),
+    upper = c(-0.6, -0.1)
+  )
+  A3 <- matrix(c(1.5, -0.1), 1)
+  r3 <- qp_solve(
+    matrix(0, 2, 2),
+    c(-500, 1300) * 1e4,
+    A3,
+    bl = -1.3,
+    bu = 0.7,
+    lower = c(-0.3, -Inf),
+    upper = c(Inf, -1.5)
+  )
+  A4 <- matrix(1, 1, 2)
+  r4 <- qp_solve(NULL, 1e12 * c(1, 2), A = A4, bl = 1, bu = Inf, lower = 0)
+  expect_identical(
+    list(
+      boxed = ok(r1, A1, -0.9, 0.6, c(-0.3, -0.5), c(1.6, 0.4)),
+      infeasible = r2$success,
+      zero_h = ok(r3, A3, -1.3, 0.7, c(-0.3, -Inf), c(Inf, -1.5)),
+      lp = ok(r4, A4, 1, Inf, c(0, 0), c(Inf, Inf))
+    ),
+    list(boxed = TRUE, infeasible = FALSE, zero_h = TRUE, lp = TRUE)
+  )
+})
