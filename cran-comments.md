@@ -1,3 +1,7 @@
+## Submission
+
+This is a first submission.
+
 ## R CMD check results
 
 0 errors | 0 warnings | 1 note
@@ -8,8 +12,8 @@
 ## Notes for the reviewer
 
 * Possibly misspelled words in DESCRIPTION, if flagged, are names: 'DAQP'
-  is the bundled solver, Arnström, Bemporad and Axehill are the authors of
-  the cited paper, and 'quadprog' is the CRAN package whose interface
+  is the bundled solver, Arnström is the first author of the cited
+  paper, and 'quadprog' is the CRAN package whose interface
   qp_solve_quadprog() follows.
 
 * The package bundles DAQP v0.12.1 (MIT), by Daniel Arnström and
