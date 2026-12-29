@@ -244,3 +244,92 @@ test_that("a model solves the one-flip check warm as it does cold", {
     list(bad = character(), status = "optimal")
   )
 })
+
+test_that("the leaf's bound reads each binary's step, with sides {-1, 2}", {
+  # zuqp#71: H = I, f = (0.5, -1.5, -1), x1 and x2 binary on {-1, 2}. The
+  # leaf of (-1, 2) has x3 = 1 and multipliers lam = -(H x + f), 0.5 for
+  # x1 at its lower side and -0.5 for x2 at its upper; each step is 3 in
+  # size, so dec = (0.5 * 3, -0.5 * -3) and the bound 3. The objective's
+  # terms at (-1, 2, 1) are 4.5 + 6 / 2 = 7.5, so the bound over the
+  # tolerance is 3 / 7.5e-8 = 4e7: neither flip is certified, both are
+  # solved and neither is better. Sides with u + l = u - l, {0, 1}, could
+  # not tell the step from the sum.
+  p <- qp_problem(
+    diag(3),
+    c(0.5, -1.5, -1),
+    lower = c(-1, -1, -5),
+    upper = c(2, 2, 5)
+  )
+  p$binary <- 1:2
+  res <- made_up_result(p, 1L, x = c(-1, 2, 1), n_prox = 1L)
+  raw <- attr(res, "daqp")
+  expect_identical(
+    list(
+      res$status,
+      res$x,
+      abs(raw$resolve_bound / 4e7 - 1) < 1e-12,
+      raw$resolve_flips,
+      raw$resolve_better
+    ),
+    list("optimal", c(-1, 2, 1), TRUE, 2L, FALSE)
+  )
+})
+
+test_that("a binary row second of two is fixed at its own side", {
+  # zuqp#73: H = diag(1, 0), f = (-1, -1); rows x1 - x2 on [-5, 5] and x1
+  # + x2 binary on {-1, 2}. At the made-up incumbent (0.5, 0.5) the binary
+  # row is 1, nearer 2 (the first row, 0, is nearer -1): its leaf is x1 +
+  # x2 = 2, solved at (0, 2) with value -2, below the incumbent's -0.875
+  # by 1.125, over terms max(1.125, 2): the gap is 0.5625 and the result
+  # is flagged, the one-flip check not run. At (0, 2) itself the gap is
+  # rounding, the one flip certified by the leaf's bound. A real solve
+  # reaches the enumerated optimum.
+  p <- qp_problem(
+    diag(c(1, 0)),
+    c(-1, -1),
+    A = rbind(c(1, -1), c(1, 1)),
+    bl = c(-5, -1),
+    bu = c(5, 2),
+    lower = c(-5, -5),
+    upper = c(5, 5)
+  )
+  p$binary_rows <- 2L
+  run <- function(x) {
+    res <- made_up_result(p, 1L, x = x, n_prox = 1L)
+    raw <- attr(res, "daqp")
+    # The leaf is solved on the proximal path, to about 3e-11 in x.
+    list(
+      status = res$status,
+      x = round(res$x, 8),
+      gap = round(raw$resolve_gap, 8),
+      flips = raw$resolve_flips,
+      better = raw$resolve_better
+    )
+  }
+  ora <- enumerate_binaries(p, binary_rows = 2L, leaf = kkt_leaf)
+  res <- solve_binary(p)
+  expect_identical(
+    list(
+      off = run(c(0.5, 0.5)),
+      at = run(c(0, 2)),
+      wrong = wrong_success(res, ora, p)
+    ),
+    list(
+      off = list(
+        status = "optimal_inexact",
+        x = c(0, 2),
+        gap = 0.5625,
+        flips = NA_integer_,
+        better = NA
+      ),
+      at = list(
+        status = "optimal",
+        x = c(0, 2),
+        gap = 0,
+        flips = 0L,
+        better = FALSE
+      ),
+      wrong = character()
+    )
+  )
+})

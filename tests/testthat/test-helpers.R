@@ -294,6 +294,7 @@ test_that("psd_known_qp() is a KKT point by construction, with a singular H", {
 })
 
 test_that("enumerate_binaries() finds a hand-worked optimum, its ties, and NULL", {
+  skip_if_not_installed("quadprog")
   # min 1/2 |x|^2 - 0.3 x1 - 0.8 x2 over {0, 1}^2: (0, 1), -0.3. With
   # f = -(0.5, 0.5) the four corners tie at 0. The {0, 1} default where
   # neither bound is given; a binary row, x1 + x2 in {1, 4} with f = -(1,
@@ -341,6 +342,7 @@ test_that("enumerate_binaries() finds a hand-worked optimum, its ties, and NULL"
 })
 
 test_that("the leaves are NULL when infeasible, and kkt_leaf() takes nothing on trust", {
+  skip_if_not_installed("quadprog")
   infeasible <- qp_problem(
     diag(2),
     c(0, 0),
@@ -353,14 +355,27 @@ test_that("the leaves are NULL when infeasible, and kkt_leaf() takes nothing on 
   # An outcome that is neither a solution nor infeasible is an error.
   unbounded <- qp_problem(NULL, c(-1, 0), lower = 0)
   err <- stop_of(kkt_leaf(unbounded))
+  # quadprog's other errors are the oracle failing, not an infeasible leaf
+  # (zuqp#70): a singular H is rethrown.
+  singular <- stop_of(quadprog_leaf(
+    qp_problem(diag(c(1, 0)), c(0, 0), lower = 0, upper = 1)
+  ))
   expect_identical(
     list(
       quadprog = quadprog_leaf(infeasible),
       kkt = kkt_leaf(infeasible),
       lp = lp_leaf(utils::modifyList(infeasible, list(H = NULL))),
-      unbounded = grepl("unbounded", conditionMessage(err), fixed = TRUE)
+      unbounded = grepl("unbounded", conditionMessage(err), fixed = TRUE),
+      singular = !is.null(singular) &&
+        grepl("positive definite", conditionMessage(singular))
     ),
-    list(quadprog = NULL, kkt = NULL, lp = NULL, unbounded = TRUE)
+    list(
+      quadprog = NULL,
+      kkt = NULL,
+      lp = NULL,
+      unbounded = TRUE,
+      singular = TRUE
+    )
   )
 })
 
@@ -411,6 +426,7 @@ test_that("the helpers pass binary as given, not binary_rows in its place", {
 })
 
 test_that("binary_diff() is empty for the enumerated optimum and names each difference", {
+  skip_if_not_installed("quadprog")
   p <- qp_problem(diag(2), c(-0.3, -0.8), lower = 0, upper = 1)
   ora <- enumerate_binaries(p, 1:2, leaf = quadprog_leaf)
   good <- list(x = c(0, 1), value = -0.3, success = TRUE, status = "optimal")
@@ -815,6 +831,7 @@ test_that("indicator_leaf() is the leaf's optimum, valued with the caller's H", 
 })
 
 test_that("wrong_success() is empty for a right success and names each difference", {
+  skip_if_not_installed("quadprog")
   # min 1/2 |x|^2 - 0.3 x1 - 0.8 x2 over x1 in {0, 1}, x2 in [0, 1]: (0,
   # 0.8), -0.32. Off in value by 1e-6 relative, on the other side of the
   # binary, or a bound violated by 1e-6: each named. No success claims

@@ -68,12 +68,21 @@ enumerate_binaries <- function(
 }
 
 # A leaf with a positive definite H: quadprog::solve.QP(), on the problem in
-# its terms (to_quadprog()); NULL when it calls the constraints inconsistent.
+# its terms (to_quadprog()); NULL when it calls the constraints inconsistent,
+# and that error only: any other is the oracle failing, not an infeasible
+# leaf (zuqp#70). Without quadprog the test is skipped.
 quadprog_leaf <- function(problem) {
+  skip_if_not_installed("quadprog")
   qp <- to_quadprog(problem)
   sol <- tryCatch(
     quadprog::solve.QP(qp$Dmat, qp$dvec, qp$Amat, qp$bvec, qp$meq),
-    error = function(e) NULL
+    error = function(e) {
+      msg <- "constraints are inconsistent, no solution!"
+      if (!identical(conditionMessage(e), msg)) {
+        stop(e)
+      }
+      NULL
+    }
   )
   if (is.null(sol)) {
     return(NULL)

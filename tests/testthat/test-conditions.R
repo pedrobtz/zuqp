@@ -196,6 +196,51 @@ test_that("C refuses n past 46339 itself, whatever R checked", {
   expect_identical(v$n, 46339L)
 })
 
+test_that("C refuses A's entries and the constraints past INT_MAX itself", {
+  # zuqp#75: the guard R's zqp_check_dims() stands in front of
+  # (test-limits.R), straddled in C through compact sequences with a dim
+  # attribute, so nothing of size r * n is made. A dimension the guard
+  # passes reaches the next check, of bl's length (bl is given as one
+  # number), so the message names which check refused it. INT_MAX is
+  # prime: r * n reaches it only at n = 1, where n + r is past it.
+  big <- .Machine$integer.max
+  refusal <- function(n, r) {
+    A <- as.double(seq_len(r * n))
+    dim(A) <- c(r, n)
+    err <- tryCatch(
+      .Call(
+        zqp_test_pack,
+        NULL,
+        rep(1, n),
+        A,
+        0,
+        0,
+        rep(0, n),
+        rep(1, n),
+        NULL,
+        qp_settings()
+      ),
+      zuqp_internal_error = identity
+    )
+    msg <- conditionMessage(err)
+    c(dims = grepl("int can index", msg), bl = grepl("bl is not", msg))
+  }
+  expect_identical(
+    list(
+      entries_below = refusal(2, (big - 1) / 2),
+      entries_above = refusal(2, (big + 1) / 2),
+      rows_below = refusal(1, big - 1),
+      rows_at = refusal(1, big)
+    ),
+    list(
+      entries_below = c(dims = FALSE, bl = TRUE),
+      entries_above = c(dims = TRUE, bl = FALSE),
+      rows_below = c(dims = FALSE, bl = TRUE),
+      rows_at = c(dims = TRUE, bl = FALSE)
+    )
+  )
+})
+
 test_that("the solve entry point refuses what R would never pass, before DAQP", {
   expect_error(
     .Call(

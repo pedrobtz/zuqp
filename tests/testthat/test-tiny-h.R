@@ -149,6 +149,23 @@ test_that("DAQP is given a positive eps_prox only for a boxed QP above kappa 1e7
   )
 })
 
+test_that("kappa reads H's diagonal, one-shot and in a model", {
+  # zuqp#74: kappa = max|f| / (max|H_jj| max(1, b)). H = diag(1, 100) and
+  # f = (1e9, -5e8) on [-1, 1]^2 put it at 1e7, the ratio, where the first
+  # column's largest entry, 1, would put it at 1e9: left as it is at 1e7,
+  # made positive one bit above.
+  up <- function(x) x * (1 + .Machine$double.eps)
+  at <- function(c) {
+    daqp_view(qp_problem(diag(c(1, 100)), c(c, -5e8), lower = -1, upper = 1))$
+      settings$eps_prox
+  }
+  m <- qp_model(diag(c(1, 100)), c(1e9, -5e8), lower = -1, upper = 1)
+  expect_identical(
+    list(at = at(1e9), above = at(up(1e9)), model = model_settings(m)$eps_prox),
+    list(at = -1e-6, above = 1e-6, model = -1e-6)
+  )
+})
+
 test_that("a model's eps_prox follows its updates across the rule, warm as cold", {
   # model50.R's walk (zuqp#50): a pd_H problem at 1e-12, then updates that
   # take it out of the rule and back by each route, f, H and the bounds (a

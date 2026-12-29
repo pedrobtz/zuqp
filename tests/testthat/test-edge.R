@@ -74,6 +74,7 @@ test_that("a singular H is regularised and solved", {
 })
 
 test_that("a duplicated row gives the single row's solution", {
+  skip_if_not_installed("quadprog")
   # min 1/2 |x|^2 - x1 - x2 s.t. x1 + x2 <= 1, twice. The solution and the
   # multiplier are the single row's, from solve.QP(): x = (0.5, 0.5), one
   # multiplier 0.5 shared between the copies.
@@ -128,6 +129,7 @@ test_that("all-equality problems are their KKT systems", {
 })
 
 test_that("a problem with one variable is its clamped minimiser", {
+  skip_if_not_installed("quadprog")
   # min x^2 + 3 x: -1.5 unconstrained; on [-1, 1], -1 at the lower bound
   # with dual -(2 * -1 + 3) = -1; and solve.QP() agrees on both.
   free <- qp_solve(matrix(2), 3)
@@ -164,6 +166,7 @@ test_that("infinite bounds and sides constrain nothing", {
 })
 
 test_that("a bound on one side only binds on that side", {
+  skip_if_not_installed("quadprog")
   # min 1/2 (x1^2 + 2 x2^2) + x1 - 4 x2: unconstrained (-1, 2). A lower
   # bound only, x1 >= 0, gives (0, 2); an upper bound only, x2 <= 1, gives
   # (-1, 1); solve.QP() on the same problems.
