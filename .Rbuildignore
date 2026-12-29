@@ -24,3 +24,4 @@
 ^tools/maros-meszaros$
 ^tools/run-benchmarks$
 ^tools/alloc-exercise\.R$
+^README\.Rmd$
