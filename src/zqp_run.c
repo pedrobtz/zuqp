@@ -85,9 +85,10 @@ int zqp_daqp_allocated(DAQPWorkspace *w, const DAQPProblem *qp) {
   return 1;
 }
 
-void zqp_daqp_solve(DAQPResult *res, DAQPWorkspace *work) {
+void zqp_daqp_solve(DAQPResult *res, DAQPWorkspace *work, double offset) {
   int iter, nodes;
   double t;
+  work->fval_offset = offset;
   daqp_solve(res, work);
   if (res->exitflag != DAQP_EXIT_UNBOUNDED) return;
   iter = res->iter;
@@ -166,7 +167,7 @@ void zqp_run_once(zqp_problem *p, zqp_outcome *out) {
     return;
   }
 
-  zqp_daqp_solve(&res, &work);
+  zqp_daqp_solve(&res, &work, zqp_fval_offset(p));
   zqp_read_outcome(&work, &res, p->m, out);
 
   work.settings = NULL;
@@ -275,7 +276,7 @@ int zqp_run_leaves(const zqp_problem *q, const zqp_outcome *o,
         continue;
       }
     }
-    zqp_daqp_solve(&res, &work);
+    zqp_daqp_solve(&res, &work, zqp_fval_offset(q));
     zqp_read_outcome(&work, &res, m, out);
   }
   if (ready) {

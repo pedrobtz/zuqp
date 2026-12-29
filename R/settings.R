@@ -57,13 +57,17 @@
 #' @param eq_reduction Elimination of equality constraints before the
 #'   solve: `0` when DAQP judges it worthwhile, `1` always, `-1` never.
 #' @param rel_subopt,abs_subopt Relative and absolute suboptimality a
-#'   branch and bound may accept when it prunes: it stops at a point within
-#'   them of the optimum, in fewer nodes, and reports it `"optimal"`.
-#'   Numbers, at least 0.
-#' @param fval_bound An upper bound on the objective: a solve whose
-#'   objective passes it stops as `"infeasible"`, and a branch and bound
-#'   prunes every node above it. A number or `Inf`, which is taken as
-#'   DAQP's infinity, `1e30`.
+#'   branch and bound may accept when it prunes: it stops at a point whose
+#'   objective is within `abs_subopt + rel_subopt * abs(J)` of the optimum,
+#'   `J` the incumbent's objective in the caller's terms, in fewer nodes, and
+#'   reports it `"optimal"`. Numbers, at least 0.
+#' @param fval_bound An upper bound on the objective `J(x) = x'Hx/2 + f'x`,
+#'   in the caller's terms: a result whose `J` is above it is
+#'   `"infeasible"`, with `x` `NA` and `success = FALSE`; at the bound itself
+#'   it stands. zuqp checks it on the point found, after the solve, so it
+#'   does not prune a branch and bound. A number or `Inf`, the default, no
+#'   bound; `Inf` is stored as DAQP's infinity, `1e30`, and any value from
+#'   `1e30` up is no bound.
 #' @param presolve Whether to presolve a problem with binary constraints: `1`
 #'   or `TRUE`, `0` or `FALSE`. A model with binary constraints is presolved
 #'   again at each update.
@@ -112,7 +116,7 @@ qp_settings <- function(
   eq_reduction = 0L,
   rel_subopt = 0,
   abs_subopt = 0,
-  fval_bound = 1e30,
+  fval_bound = Inf,
   presolve = 1L,
   polish = FALSE,
   zero_tol = 1e-11,

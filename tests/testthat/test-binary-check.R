@@ -312,8 +312,11 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
   # A binary whose row of H is zero takes delta = the largest diagonal entry
   # of H, 4 here, on its diagonal, and f_i - delta (l_i + u_i) / 2, so that
   # DAQP minimises the objective plus delta/2 (x_i - l_i)(x_i - u_i), which
-  # is 0 at both sides; fval_bound is lowered by delta l_i u_i / 2 summed,
-  # the constant that term leaves. Binary 1 in {-1, 3} has a zero row;
+  # is 0 at both sides; DAQP's objective is then the caller's less delta l_i
+  # u_i / 2 summed, the constant that term leaves, and DAQP is given that
+  # constant as its fval_offset (zuqp#58), not a moved fval_bound; DAQP is
+  # given no fval_bound at all, as zuqp checks the caller's (zuqp#59).
+  # Binary 1 in {-1, 3} has a zero row;
   # binary 2 has curvature; variable 3 has a zero row and is not binary;
   # binary 4 in {0, 1} has a zero row, so its constant is 0.
   H <- matrix(0, 4, 4)
@@ -342,21 +345,29 @@ test_that("exact regularisation is what DAQP receives, and only for binaries wit
     w <- daqp_view(q, qp_settings(fval_bound = 10))
     identical(w$H, if (is.null(q$H)) NULL else as.vector(q$H)) &&
       identical(w$f, q$f) &&
-      identical(w$settings$fval_bound, 10)
+      identical(w$settings$fval_bound, Inf) &&
+      identical(w$fval_offset, 0)
   }
   expect_identical(
     list(
       H = matrix(v$H, 4),
       f = v$f,
       fval_bound = v$settings$fval_bound,
-      tiny = list(matrix(tv$H, 4), tv$f, tv$settings$fval_bound),
+      fval_offset = v$fval_offset,
+      tiny = list(
+        matrix(tv$H, 4),
+        tv$f,
+        tv$settings$fval_bound,
+        tv$fval_offset
+      ),
       unchanged = c(none = same(none), lp = same(lp), zero = same(zero))
     ),
     list(
       H = diag(c(4, 4, 0, 4)),
       f = c(1 - 4 * (-1 + 3) / 2, 2, 3, 4 - 4 * (0 + 1) / 2),
-      fval_bound = 10 - 4 * (-1) * 3 / 2,
-      tiny = list(diag(c(1e-300, 4, 0, 4)), c(1, 2, 3, 2), 10),
+      fval_bound = Inf,
+      fval_offset = 4 * (-1) * 3 / 2,
+      tiny = list(diag(c(1e-300, 4, 0, 4)), c(1, 2, 3, 2), Inf, 4 * 0 * 1 / 2),
       unchanged = c(none = TRUE, lp = TRUE, zero = TRUE)
     )
   )
@@ -465,4 +476,72 @@ test_that("an optimum at the origin is certified, whatever the re-solve's roundi
   }
   want <- list("optimal", TRUE, c(0, 0), 0)
   expect_identical(list(at(100), at(60)), list(want, want))
+})
+
+test_that("rel_subopt is relative to the caller's objective under exact regularisation", {
+  # zuqp#58: under exact regularisation DAQP's objective is the caller's
+  # less the constant the regularisation leaves, sum(delta l u / 2), 0 only
+  # for sides {0, 1}. DAQP prunes with rel_subopt times its own |J|, so
+  # with other sides it accepted incumbents past the caller's allowance,
+  # rel_subopt times the incumbent's |J|. The review's two cases: sides
+  # {1, 2} (optimum -0.2, 0.1 was returned) and a knapsack on {100, 101}
+  # (optimum -6.3, -2.7 was returned).
+  within <- function(res, opt, rel) {
+    isTRUE(res$success) &&
+      res$value - opt <= rel * abs(res$value) + 1e-9 * max(1, abs(opt))
+  }
+  one <- qp_solve(
+    diag(c(0, 0, 1)),
+    c(0.2, -0.3, 0),
+    matrix(c(-0.9, 0.9, 0.1), 1),
+    bl = -Inf,
+    bu = 0.8,
+    lower = c(1, 1, -3),
+    upper = c(2, 2, 3),
+    binary = 1:2,
+    settings = qp_settings(rel_subopt = 0.2)
+  )
+  knap <- qp_solve(
+    diag(c(1, 0, 0, 0, 0)),
+    c(2, -1.2, -4.8, 4, 2),
+    matrix(c(0, 5, 2, 3, 3), 1),
+    -Inf,
+    1306,
+    c(-1, rep(100, 4)),
+    c(1, rep(101, 4)),
+    binary = 2:5,
+    settings = qp_settings(rel_subopt = 0.01)
+  )
+  expect_identical(
+    list(one = within(one, -0.2, 0.2), knap = within(knap, -6.3, 0.01)),
+    list(one = TRUE, knap = TRUE)
+  )
+})
+
+test_that("exact regularisation keeps a binary's cost at extreme scales", {
+  # zuqp#68: delta is H's largest diagonal entry, and the linear part
+  # delta (l + u) / 2 went into f, where it swallowed the binary's own cost
+  # once delta was about 2^53 times it: diag(1e17, 0) lost f_2 = -1, and
+  # sides near 1e5 lost a cost of 1. In a one-shot solve delta is now
+  # capped at 2^26 |f_j| / |(l_j + u_j) / 2|, and the binary is not
+  # regularised when the cap is below 1e-8. Each against the optimum by
+  # hand.
+  big <- qp_solve(
+    diag(c(1e17, 0)),
+    c(0, -1),
+    lower = c(-1, 0),
+    upper = c(1, 1),
+    binary = 2
+  )
+  far <- qp_solve(
+    diag(c(1e12, 0)),
+    c(0, 1),
+    lower = c(-1, 1e5),
+    upper = c(1, 1e5 + 1),
+    binary = 2
+  )
+  expect_identical(
+    list(big = list(big$success, big$x), far = list(far$success, far$x)),
+    list(big = list(TRUE, c(0, 1)), far = list(TRUE, c(0, 1e5)))
+  )
 })

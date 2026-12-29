@@ -667,3 +667,83 @@ test_that("polish's sign and rank tolerances hold at their limits", {
     list(sign = c(TRUE, TRUE, FALSE), rank = c(0.5, 0.3, 0.3))
   )
 })
+
+test_that("polish's sign test is relative to the gradient's terms, unfloored", {
+  # zuqp#66: polish's sign tolerance was 1e-9 of the gradient's scale with
+  # a floor of 1, and never below dual_tol (1e-12), so with terms of 1e-16
+  # a multiplier of the wrong sign passed, and polish moved the point to a
+  # vertex that is not optimal. The tolerance is now 1e-9 of the largest
+  # term the gradient sums, unfloored: the limit test above at scales 1e-16
+  # and 1e6, at the limit, just inside and just past it.
+  sign_case <- function(k, s) {
+    p <- qp_problem(
+      diag(c(2, 0)) * s,
+      c(-2, -2e-9 * k) * s,
+      lower = c(-5, 0),
+      upper = c(5, 3)
+    )
+    res <- made_up_result(
+      p,
+      1L,
+      x = c(1 + 1e-7, 0),
+      lam = c(0, 2e-9 * k * s),
+      active = c(FALSE, TRUE),
+      lower = c(FALSE, TRUE),
+      settings = qp_settings(polish = TRUE)
+    )
+    attr(res, "daqp")$polished
+  }
+  k <- c(1 - 1e-6, 1, 1 + 1e-6)
+  expect_identical(
+    list(
+      tiny = vapply(k, sign_case, TRUE, s = 1e-16),
+      big = vapply(k, sign_case, TRUE, s = 1e6)
+    ),
+    list(tiny = c(TRUE, TRUE, FALSE), big = c(TRUE, TRUE, FALSE))
+  )
+})
+
+test_that("an indefinite H on the proximal path is a setup error", {
+  # zuqp#63: DAQP refuses an indefinite H at setup only when eps_prox is 0;
+  # with eps_prox > 0, or a negative eps_prox that regularises it, its
+  # proximal path solved one as "optimal". zuqp now tests H, whenever the
+  # solve took the proximal path, by a pivoted Cholesky to 1e-10 of
+  # max(abs(H)), and raises a zuqp_setup_error, as DAQP does for
+  # eps_prox = 0. A semidefinite H on the same path is solved; a
+  # negative pivot within the tolerance is taken as 0.
+  indefinite <- function(eps) {
+    qp_solve(
+      diag(c(1, -1)),
+      c(0, 0.1),
+      lower = c(-1, -1),
+      upper = c(1, 2),
+      settings = qp_settings(eps_prox = eps)
+    )
+  }
+  expect_error(indefinite(2), class = "zuqp_setup_error")
+  expect_error(indefinite(-1.5), class = "zuqp_setup_error")
+  expect_error(
+    qp_solve_model(qp_model(
+      diag(c(1, -1)),
+      c(0, 0.1),
+      lower = c(-1, -1),
+      upper = c(1, 2),
+      settings = qp_settings(eps_prox = 2)
+    )),
+    class = "zuqp_setup_error"
+  )
+  semi <- function(d) {
+    qp_solve(
+      diag(c(1, d)),
+      c(-1, 0),
+      lower = c(-2, -2),
+      upper = c(2, 2),
+      settings = qp_settings(eps_prox = 1e-3)
+    )
+  }
+  expect_identical(
+    list(semi(0)$success, semi(-1e-10 * (1 - 1e-6))$success),
+    list(TRUE, TRUE)
+  )
+  expect_error(semi(-1e-10 * (1 + 1e-3)), class = "zuqp_setup_error")
+})

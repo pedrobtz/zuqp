@@ -768,3 +768,56 @@ test_that("an LP with no costs, and one with subnormal costs, are handled", {
     )
   )
 })
+
+test_that("an H of zeros is scaled as an LP is", {
+  # zuqp#65: D23 scaled an LP's small costs but not those of the same LP
+  # given as H = 0, so a mixed-integer LP with costs near 1e-6 came back
+  # "optimal" well off its optimum. The review's case, against the same
+  # problem with H = NULL; and the exponent DAQP is given, the same for
+  # both, and 0 once H has one entry not 0.
+  f <- c(8.7e-07, -1.03e-06, 6.9e-07)
+  A <- matrix(c(3, -1, -1, 2, -3, 0), 2)
+  bl <- c(-2.61976318410598, -2.8351617641747)
+  bu <- c(2.1827865797095, 3.47382840048522)
+  solve <- function(H) {
+    qp_solve(H, f, A, bl, bu, c(0, 1, 0), c(1, 2, 1), binary = 1:3)
+  }
+  zero <- solve(matrix(0, 3, 3))
+  lp <- solve(NULL)
+  exponent <- function(H) {
+    daqp_view(qp_problem(H, f, A, bl, bu, c(0, 1, 0), c(1, 2, 1)))$f_exp
+  }
+  one <- matrix(0, 3, 3)
+  one[2, 2] <- 1e-3
+  expect_identical(
+    list(
+      lp = lp$success,
+      zero = list(
+        zero$success,
+        abs(zero$value - lp$value) <= 1e-9 * abs(lp$value)
+      ),
+      f_exp = c(exponent(NULL), exponent(matrix(0, 3, 3)), exponent(one))
+    ),
+    list(lp = TRUE, zero = list(TRUE, TRUE), f_exp = c(20L, 20L, 0L))
+  )
+})
+
+test_that("an LP's check is per variable, so a small cost beside a large one counts", {
+  # zuqp#67: D23's check divides the largest residual by the largest term
+  # of the whole problem, so an LP with costs 1e-6 and 1 stopped at x1 = 1,
+  # the wrong side for its cost of 1e-6, and passed: the residual 1e-6 is
+  # small beside 1. For an LP the check is now each variable's residual
+  # over its own terms, with a floor of 1e-11 of the largest. The review's
+  # case, with polish and without: the optimum (-1, 0), or no success.
+  right <- function(polish) {
+    r <- qp_solve(
+      NULL,
+      c(1e-6, 1),
+      lower = c(-1, 0),
+      upper = c(1, 1),
+      settings = qp_settings(polish = polish)
+    )
+    !isTRUE(r$success) || isTRUE(all.equal(r$x, c(-1, 0), tolerance = 1e-8))
+  }
+  expect_identical(c(right(FALSE), right(TRUE)), c(TRUE, TRUE))
+})

@@ -97,6 +97,31 @@ static void gradient(const zqp_problem *p, const double *x, const double *lam,
   *scale = big;
 }
 
+/* zuqp#66: the largest term the gradient sums, every |H_ij x_j|, |f_j|,
+ * |lam_j| and |A_ij lam_i|, without a floor: the scale of the sign test,
+ * which a floor of 1, or of dual_tol, made absolute for small costs. */
+static double terms_scale(const zqp_problem *p, const double *x,
+                          const double *lam) {
+  const int n = p->n, r = p->m - p->n;
+  double big = 0;
+  int i, j;
+  for (j = 0; j < n; j++) {
+    if (p->H != NULL) {
+      const double *Hj = p->H + (size_t)j * n;
+      for (i = 0; i < n; i++)
+        if (fabs(Hj[i] * x[i]) > big) big = fabs(Hj[i] * x[i]);
+    }
+    if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
+    if (fabs(lam[j]) > big) big = fabs(lam[j]);
+  }
+  for (i = 0; i < r; i++)
+    for (j = 0; j < n; j++) {
+      const double t = fabs(p->A[(size_t)i * n + j] * lam[n + i]);
+      if (t > big) big = t;
+    }
+  return big;
+}
+
 /* The KKT residual of (x, lam) on the working set: the largest |g_j| over
  * every variable, over `scale`, and the largest distance of an active row
  * from its side, over the size of the sides and rows. */
@@ -314,8 +339,7 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
   }
   /* A multiplier of an inequality on the wrong side's sign: negative at a
    * lower side, positive at an upper one (D16). */
-  tol = ZQP_POLISH_SIGN_TOL * scale;
-  if (tol < p->settings.dual_tol) tol = p->settings.dual_tol;
+  tol = ZQP_POLISH_SIGN_TOL * terms_scale(p, x, lam);
   for (i = 0; i < m; i++) {
     if (!out->active[i] || p->blower[i] == p->bupper[i]) continue;
     if (out->lower[i] ? lam[i] > tol : lam[i] < -tol) return 0;

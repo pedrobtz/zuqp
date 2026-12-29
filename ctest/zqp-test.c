@@ -469,9 +469,10 @@ static void scale_case(const char *g, double big, int is_qp, int k_want,
   check(f[0] == ldexp(f0[0], k_want) && f[1] == ldexp(f0[1], k_want) &&
             ldexp(f[0], -k_want) == f0[0] && ldexp(f[1], -k_want) == f0[1],
         g, msg);
-  snprintf(msg, sizeof(msg), "%s: fval_bound and abs_subopt times 2^%d", what,
+  snprintf(msg, sizeof(msg),
+           "%s: no fval_bound for DAQP (zuqp#59), abs_subopt times 2^%d", what,
            k_want);
-  check(p.settings.fval_bound == ldexp(3, k_want) &&
+  check(p.settings.fval_bound == HUGE_VAL &&
             p.settings.abs_subopt == ldexp(0.25, k_want),
         g, msg);
   if (k_want > 0) {
@@ -556,9 +557,9 @@ static void test_hscale(const char *g) {
   for (i = 0; i < 4; i++) same = same && H[i] == ldexp(H0[i], 36);
   for (i = 0; i < 2; i++) same = same && f[i] == ldexp(f0[i], 36);
   check(p.f_exp == 36 && same, g, "hscale: H and f times 2^36");
-  check(p.settings.fval_bound == ldexp(3e-12, 36) &&
+  check(p.settings.fval_bound == HUGE_VAL &&
             p.settings.abs_subopt == ldexp(1e-15, 36),
-        g, "hscale: fval_bound and abs_subopt times 2^36");
+        g, "hscale: no fval_bound for DAQP, abs_subopt times 2^36");
   check(p.settings.eta_prox == DAQP_AUTO_ETA_CAP * ldexp(1e-11, 36), g,
         "hscale: eta from the scaled costs");
   check(zqp_objective(&p, x) == before, g,
@@ -715,7 +716,8 @@ static int test_scale(void) {
   p.user_abs_subopt = 0.25;
   zqp_form_costs(&p);
   check(p.f_exp == 0 && zero[0] == 0 && zero[1] == 0 &&
-            p.settings.fval_bound == want(3) && p.settings.abs_subopt == 0.25,
+            p.settings.fval_bound == want(HUGE_VAL) &&
+            p.settings.abs_subopt == 0.25,
         g, "f = 0 is not scaled");
   test_eta(g);
   test_hscale(g);
@@ -805,6 +807,27 @@ static int test_stationarity(void) {
     const double lw[4] = {1, -2, 0.5, 0};
     rho = zqp_relative_stationarity(&p, xz, lw, gw);
     check(rho == want(0), g, "f = 0 and H x = 0, multipliers left: 0");
+  }
+  /* zuqp#67: an LP's check is per variable. f = (1e-6, 1), lam = (0, -1):
+   * g = (1e-6, 0), over variable 1's own term 1e-6, is 1, where the
+   * largest term of the problem made it 1e-6. Its floor, 1e-11 of the
+   * largest term (1): a cost of 1e-4 times the floor, a part in 1e6 either
+   * side, straddles ZQP_KKT_TOL. */
+  {
+    double fp[2] = {1e-6, 1}, xp[2] = {1, 0}, lp[2] = {0, -1}, gp[2];
+    const double edge = ZQP_KKT_TOL * 1e-11;
+    zqp_problem q;
+    problem_of(&q, 2, 2, NULL, fp, NULL, NULL, NULL, NULL);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(rho == want(1), g, "an LP's rho is per variable: 1e-6 over itself");
+    fp[0] = edge * (1 + 1e-6);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(!zqp_kkt_passes(rho, 0) == !perturb, g,
+          "an LP's floor: a cost past 1e-4 of it fails");
+    fp[0] = edge * (1 - 1e-6);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(zqp_kkt_passes(rho, 0), g,
+          "an LP's floor: a cost within 1e-4 of it passes");
   }
   /* Non-finite: H x overflows. */
   p.f = f;
@@ -1039,19 +1062,21 @@ static int test_polish(void) {
     outcome_free(&out);
   }
 
-  /* The sign tolerance, max(1e-9 x the gradient's scale, dual_tol): a
-   * multiplier on the wrong side by 1e-7 is kept at DAQP's dual_tol (1e-6)
-   * and refused at 1e-12, where the tolerance is 1e-9 times a scale of 1.
-   * With H = 1e4 the scale is 1e4, the tolerance 1e-5: 5e-6 is kept even at
-   * dual_tol 1e-12, and 2e-5 refused. 1/2 h x^2 + f x with x <= 1 active
-   * at its upper side has the multiplier -(h + f). */
+  /* The sign tolerance, 1e-9 times the largest term the gradient sums,
+   * unfloored (zuqp#66): dual_tol no longer enters. A multiplier on the
+   * wrong side by 1e-7 is refused at a scale of 1, whatever dual_tol. With
+   * H = 1e4 the tolerance is 1e-5: 5e-6 is kept, and 2e-5 refused. With
+   * H = 1e-16 it is 1e-25: 5e-26 is kept and 1e-24 refused, which a floor
+   * of dual_tol kept. 1/2 h x^2 + f x with x <= 1 active at its upper side
+   * has the multiplier -(h + f). */
   {
     const struct {
       double h, wrong, dual_tol;
       int kept;
     } cases[] = {
-        {1, 1e-7, 1e-6, 1},  {1, 1e-7, 1e-12, 0},  {1e4, 5e-6, 1e-12, 1},
-        {1e4, 2e-5, 1e-12, 0}, {1, 2e-6, 1e-6, 0},
+        {1, 1e-7, 1e-6, 0},  {1, 1e-7, 1e-12, 0},  {1e4, 5e-6, 1e-12, 1},
+        {1e4, 2e-5, 1e-12, 0}, {1, 2e-6, 1e-6, 0}, {1e-16, 5e-26, 1e-12, 1},
+        {1e-16, 1e-24, 1e-12, 0},
     };
     int c;
     for (c = 0; c < N_OF(cases); c++) {
@@ -1192,11 +1217,13 @@ static int test_polish(void) {
            up4[2] = {5, 5};
     int sense1[1] = {0}, sense4[2] = {0, 0};
     int side;
-    /* A multiplier wrong by exactly dual_tol, at an upper side (x <= 1,
-     * f = -1 + t, multiplier -t) and at a lower one (x >= -1, f = 1 - t,
-     * multiplier t). */
+    /* A multiplier wrong by exactly the sign tolerance, 1e-9 times the
+     * largest term (1, from H x), at an upper side (x <= 1, f = -1 + w,
+     * multiplier -w) and at a lower one (x >= -1, f = 1 - w, multiplier
+     * w); dual_tol, t here, no longer enters (zuqp#66). */
     for (side = 0; side < 2; side++) {
-      f1[0] = side == 0 ? -1 + t : 1 - t;
+      const double w = 1e-9; /* ZQP_POLISH_SIGN_TOL, zqp_polish.c */
+      f1[0] = side == 0 ? -1 + w : 1 - w;
       lo1[0] = side == 0 ? -5 : -1;
       up1[0] = side == 0 ? 1 : 5;
       problem_of(&p, 1, 1, H1, f1, NULL, lo1, up1, sense1);
@@ -1204,12 +1231,12 @@ static int test_polish(void) {
       outcome_alloc(&out, 1, 1);
       out.polished = 0;
       out.x[0] = side == 0 ? 1 : -1;
-      out.lam[0] = side == 0 ? -t : t;
+      out.lam[0] = side == 0 ? -w : w;
       out.active[0] = 1;
       out.lower[0] = side == 1;
       check(polish(&p, &out) == (perturb ? 0 : 1), g,
-            side == 0 ? "a multiplier wrong by exactly dual_tol at an upper side"
-                      : "a multiplier wrong by exactly dual_tol at a lower side");
+            side == 0 ? "a multiplier wrong by the sign tolerance, upper side"
+                      : "a multiplier wrong by the sign tolerance, lower side");
       outcome_free(&out);
     }
     /* A polished point that violates x <= 1 by exactly primal_tol: the
@@ -1638,7 +1665,8 @@ static int test_binary(void) {
   /* Exact regularisation: delta = 4, H's largest diagonal entry, for
    * binaries 0 and 3, whose rows and columns of H are zero; binary 1 has
    * curvature of its own. f moves by delta (l + u) / 2, the constant is
-   * delta l u / 2 summed, -6, and fval_bound is the caller's less it. */
+   * delta l u / 2 summed, -6, which DAQP is given as its fval_offset
+   * (zuqp#58), and fval_bound is the caller's. */
   {
     mapping mp;
     const double x[4] = {3, 0.5, 1, 1}, off[4] = {1, 0.5, 1, 1};
@@ -1653,9 +1681,10 @@ static int test_binary(void) {
     check(mp.f[0] == want(1 - 4) && mp.f[1] == 2 && mp.f[2] == 3 &&
               mp.f[3] == 4 - 2 && mp.fu[0] == 1 && mp.fu[3] == 4,
           g, "f: the caller's less delta (l + u) / 2, f_user the caller's");
-    check(mp.p.reg_const == want(-6) && mp.p.settings.fval_bound == 16 &&
+    check(mp.p.reg_const == want(-6) && zqp_fval_offset(&mp.p) == -6 &&
+              mp.p.settings.fval_bound == HUGE_VAL &&
               mp.p.settings.abs_subopt == 0.25 && mp.p.f_exp == 0,
-          g, "the constant, fval_bound less it, abs_subopt, no exponent");
+          g, "the constant as the offset, no fval_bound for DAQP, no exponent");
     /* At the binaries' sides DAQP's objective plus the constant is the
      * caller's, 11.5 at x by hand; off them, the term is delta/2 (x - l)
      * (x - u), -8 at x0 = 1. */
@@ -1670,11 +1699,11 @@ static int test_binary(void) {
                   zqp_objective(&mp.p, off) ==
               want(-8),
           g, msg);
-    /* No bound: fval_bound stays DAQP_INF. */
+    /* No bound: DAQP is given none either way. */
     mp.p.user_fval_bound = DAQP_INF;
     zqp_form_costs(&mp.p);
-    check(mp.p.settings.fval_bound == DAQP_INF && mp.f[0] == -3, g,
-          "fval_bound DAQP_INF stays, f is formed again from f_user");
+    check(mp.p.settings.fval_bound == HUGE_VAL && mp.f[0] == -3, g,
+          "no fval_bound for DAQP, f is formed again from f_user");
   }
 
   /* A coupled binary keeps its row; with no curvature in H at all delta is
@@ -1699,7 +1728,7 @@ static int test_binary(void) {
     zqp_form_costs(&mp.p);
     check(mp.reg[0] == 0 && mp.reg[3] == 0 && mp.H[0] == 0 && mp.H[15] == 0 &&
               mp.f[0] == 1 && mp.f[3] == 4 &&
-              mp.p.settings.fval_bound == want(10),
+              mp.p.settings.fval_bound == want(HUGE_VAL),
           g, "H zero: delta 0, nothing regularised");
     mp.H[5] = 4;
     memcpy(H0, mp.H, sizeof(H0));
@@ -1742,7 +1771,7 @@ static int test_binary(void) {
     check(H_ok && q.H == qH && q.f == mp.fu && q.reg == NULL &&
               q.f_user == NULL && q.reg_const == 0,
           g, "the leaf is the caller's: H and f without regularisation");
-    check(q.has_binary == 0 && q.settings.fval_bound == DAQP_INF &&
+    check(q.has_binary == 0 && q.settings.fval_bound == HUGE_VAL &&
               q.blower == qlo && q.A == mp.A && q.n == 4 && q.m == 5,
           g, "the leaf has no binaries and no bound on its objective");
     check(memcmp(H0, mp.H, sizeof(H0)) == 0 &&

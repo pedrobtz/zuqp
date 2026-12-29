@@ -17,6 +17,8 @@ SEXP zqp_solve_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
 
   zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
                    s_settings, &p);
+  /* zuqp#68: a one-shot solve's regularisation keeps each binary's cost. */
+  zqp_cap_regularisation(&p);
   zqp_alloc_outcome(&p, &out);
 
   zqp_run_once(&p, &out);

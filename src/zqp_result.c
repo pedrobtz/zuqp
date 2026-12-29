@@ -101,8 +101,12 @@ static void snap(const zqp_problem *p, zqp_outcome *out) {
 static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
                             double *kkt, int leaf) {
   const int code = out->exitflag;
+  /* zuqp#60: a proximal path zuqp chose itself (D23's Proximal, eps_prox
+   * made positive) is polished, whatever the setting. */
+  const int forced = p->H != NULL && p->user_eps_prox < 0 &&
+                     p->settings.eps_prox > 0;
   out->polished = 0;
-  if (p->polish && zqp_success(code, 0)) {
+  if ((p->polish || forced) && zqp_success(code, 0)) {
     const double nw = zqp_polish_work_size(p, out);
     const double niw = zqp_polish_iwork_size(p, out);
     double *work = (double *)R_alloc((size_t)nw, sizeof(double));
@@ -116,9 +120,12 @@ static int polish_and_check(const zqp_problem *p, zqp_outcome *out,
   if (checked(code, p, out)) {
     double *g = (double *)R_alloc((size_t)p->n, sizeof(double));
     *kkt = zqp_relative_stationarity(p, out->x, out->lam, g);
-    return !zqp_kkt_passes(*kkt, leaf);
+    if (!zqp_kkt_passes(*kkt, leaf)) return 1;
   }
-  return 0;
+  /* zuqp#60: every success meets its bounds and rows to primal_tol, on the
+   * global scale; NaN fails. */
+  return zqp_success(code, 0) &&
+         !(zqp_primal_violation(p, out->x) <= p->settings.primal_tol);
 }
 
 /* What the re-solve of an incumbent found, for the raw result. */
@@ -283,11 +290,21 @@ static const char *field_names[] = {
 #define ZQP_N_RAW 15
 
 SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
-  const int n = p->n, m = p->m, code = out->exitflag;
+  const int n = p->n, m = p->m;
   const int has_binary = p->has_binary;
+  int code = out->exitflag;
   /* A point exists for a positive flag; for a negative one DAQP's x is
    * its last iterate, not a solution (design section 5). */
-  const int has_x = code > 0;
+  int has_x = code > 0;
+  /* zuqp#63: an indefinite H on the proximal path, which DAQP solves, is
+   * the setup error DAQP raises for one with eps_prox = 0. */
+  if (p->H != NULL && out->n_prox > 0) {
+    double *w = (double *)R_alloc((size_t)n * n, sizeof(double));
+    if (!zqp_psd(p->H, n, w))
+      zqp_raise("zuqp_setup_error",
+                "H is not positive semidefinite (nonconvex), to 1e-10 of "
+                "its largest entry.");
+  }
   /* What DAQP's flag says; the checks below can take it back (D23, D18 as
    * amended). */
   const int daqp_success = zqp_success(code, has_binary);
@@ -341,6 +358,15 @@ SEXP zqp_result(const zqp_problem *p, zqp_outcome *out, int raw) {
     flagged = resolve(p, out, &rs);
   }
   success = daqp_success && !inexact && !flagged;
+  /* zuqp#59: fval_bound bounds the caller's objective at the point
+   * reported, the limit itself accepted; past it there is no point to
+   * report, as DAQP would have pruned it. */
+  if (has_x && p->user_fval_bound < DAQP_INF &&
+      zqp_objective(p, out->x) > p->user_fval_bound) {
+    code = DAQP_EXIT_INFEASIBLE;
+    has_x = 0;
+    success = inexact = flagged = 0;
+  }
   /* DAQP leaves the previous lam in place on failure, and bnb.c the last
    * node's, so neither is reported then (D16). */
   has_duals = success && !has_binary;

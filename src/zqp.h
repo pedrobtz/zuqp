@@ -43,8 +43,7 @@ typedef struct {
                      automatic eta, an explicit eta relative to the costs
                      (zqp_form_eta(), zuqp#42) */
   double user_fval_bound, user_abs_subopt; /* the caller's fval_bound and
-                     abs_subopt; `settings` holds them times 2^f_exp, or
-                     fval_bound less reg_const */
+                     abs_subopt; `settings` holds them times 2^f_exp */
   double *reg;    /* n, or NULL: exact regularisation of a QP's binary bounds
                      (zuqp#35), allocated with f_user when H is given and a
                      bound is binary. reg[i] is what was added to H's
@@ -61,7 +60,8 @@ typedef struct {
  * with exact regularisation (p->reg), f[i] is f_user[i] - reg[i] (l_i + u_i)
  * / 2, so that DAQP minimises the caller's objective plus reg[i]/2 (x_i -
  * l_i)(x_i - u_i), which is 0 at both sides; reg_const is the constant that
- * term leaves, and fval_bound is the caller's less it. Otherwise this is
+ * term leaves, which DAQP is given as its fval_offset (zuqp#58,
+ * zqp_fval_offset()). Otherwise this is
  * D23 (design section 8, zuqp#31): DAQP stops its proximal iterations on an
  * absolute test, so an LP whose costs are small comes back "optimal" at a
  * point that is not. The caller's costs are read in p->f and, when H is NULL
@@ -72,6 +72,14 @@ typedef struct {
  * ldexp(f, -k) is the caller's f exactly. Plain C. */
 #define ZQP_MAX_F_EXP 1023 /* DBL_MAX_EXP - 1: 2^k is a finite double */
 void zqp_form_costs(zqp_problem *p);
+/* zuqp#58: the constant DAQP's objective lacks, in its units: under exact
+ * regularisation reg_const times 2^f_exp, 0 otherwise. DAQP's own objective
+ * is then the caller's less it, so it goes to DAQP as work->fval_offset,
+ * which bnb.c subtracts (daqp_bnb_offset()) wherever the tree reads J:
+ * rel_subopt and abs_subopt are then relative to the caller's J. A public
+ * field of DAQP's workspace, not a patch (D19); setup zeroes it (api.c), so
+ * it is set before every solve (zqp_daqp_solve()). Plain C. */
+double zqp_fval_offset(const zqp_problem *p);
 
 /* zuqp#47: DAQP takes H as diagonal when every off-diagonal entry is at
  * most zero_tol in size (utils.c:420), in absolute terms, and drops them.
@@ -133,6 +141,13 @@ void zqp_form_prox(zqp_problem *p);
  * Nothing is done without p->reg, nor when delta is 0 (H has no curvature to
  * borrow a scale from). Plain C. */
 void zqp_regularise_binaries(zqp_problem *p);
+/* zuqp#68, a one-shot solve's only: delta_j capped at 2^26 |f_j| / |(l_j +
+ * u_j) / 2|, so that the linear part delta (l + u) / 2 keeps the binary's
+ * own cost to 2^-26 of itself, and the binary not regularised when the
+ * cap is below 1e-8; then the costs formed again. A model is not capped:
+ * a later f would need a new delta, and so a new factor (design section
+ * 11). Plain C. */
+void zqp_cap_regularisation(zqp_problem *p);
 
 /* The caller's objective, 1/2 x'Hx + f'x, at x: D23's scaling undone with
  * ldexp(), and exact regularisation's terms left out, so that it is the
@@ -203,6 +218,24 @@ int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y);
  * what DAQP's working set left. Above ZQP_KKT_TOL the result is
  * optimal_inexact. Scale-free, so the same on the scaled problem as on the
  * caller's. Plain C. */
+/* zuqp#60: the largest violation of a bound or row at x, over the largest
+ * of 1, every finite side and every row's value, the scale the tests'
+ * kkt_residuals() uses; NaN when a row's value is not finite. A success
+ * past primal_tol is optimal_inexact: DAQP's proximal stop is a step test,
+ * and with costs that dwarf H it stopped off the feasible set. Plain C. */
+double zqp_primal_violation(const zqp_problem *p, const double *x);
+
+/* For an LP (H NULL) the check is per variable (zuqp#67): the largest
+ * |g_j| over the largest term of variable j's own row, floored at 1e-11 of
+ * the problem's largest term (zqp_scale.c). */
+/* zuqp#63: 1 when the n by n H is positive semidefinite to ZQP_PSD_TOL of
+ * max|H_ij|, by Cholesky with diagonal pivoting of a copy in `w` (n * n):
+ * a pivot at or below the tolerance ends it, and the rest must then be
+ * within the tolerance of 0. DAQP refuses an indefinite H only with
+ * eps_prox = 0; on its proximal path it solves one. Plain C. */
+#define ZQP_PSD_TOL 1e-10
+int zqp_psd(const double *H, int n, double *w);
+
 #define ZQP_KKT_TOL 1e-4
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);
@@ -261,7 +294,8 @@ int zqp_polish(const zqp_problem *p, zqp_outcome *out, double *work,
 int zqp_daqp_allocated(DAQPWorkspace *work, const DAQPProblem *qp);
 void zqp_daqp_drop_v(int k);
 
-/* daqp_solve(), and once more when it returns DAQP_EXIT_UNBOUNDED
+/* daqp_solve(), with work->fval_offset set to `offset` (zuqp#58,
+ * zqp_fval_offset()), and once more when it returns DAQP_EXIT_UNBOUNDED
  * (zuqp#56, zuqp#61). DAQP v0.12.1's proximal step can take a fixed or
  * otherwise blocked variable without curvature for a direction nothing
  * blocks, and report a boxed problem unbounded; the second solve starts
@@ -269,7 +303,7 @@ void zqp_daqp_drop_v(int k);
  * finishes. A problem that is unbounded is so again. The counts and the
  * time are both solves'. Used by every solve: zqp_run_once(),
  * zqp_run_leaves() and zqp_model_solve(). Plain C (zqp_run.c). */
-void zqp_daqp_solve(DAQPResult *res, DAQPWorkspace *work);
+void zqp_daqp_solve(DAQPResult *res, DAQPWorkspace *work, double offset);
 
 /* The one-shot path of D14: setup_daqp_main() with DAQP_UPDATE_unconstrained
  * and DAQP_UPDATE_eliminate, daqp_solve(), the outcome read, and DAQP's

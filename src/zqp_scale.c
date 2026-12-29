@@ -47,10 +47,22 @@
 /* k such that max|f| times 2^k is in [1, 2), when H is NULL and
  * 0 < max|f| < 1; 0 otherwise. At most ZQP_MAX_F_EXP, so 2^k is a finite
  * double: a subnormal max|f| below 2^-1023 is scaled only to below 1. */
+/* zuqp#65: 1 when H is given and every entry is 0, an LP by another name. */
+static int all_zero_h(const zqp_problem *p) {
+  const size_t nn = (size_t)p->n * p->n;
+  size_t i;
+  if (p->H == NULL) return 0;
+  for (i = 0; i < nn; i++)
+    if (p->H[i] != 0) return 0;
+  return 1;
+}
+
 static int cost_exponent(const zqp_problem *p) {
   double big = 0;
   int j, e, k;
-  if (p->H != NULL) return 0;
+  /* zuqp#65: an H of zeros is an LP's, and its small costs are scaled as
+   * an LP's are. */
+  if (p->H != NULL && !all_zero_h(p)) return 0;
   for (j = 0; j < p->n; j++)
     if (fabs(p->f[j]) > big) big = fabs(p->f[j]);
   /* f = 0 is left as it is: every feasible point is optimal. */
@@ -76,6 +88,7 @@ static int objective_exponent(const zqp_problem *p) {
   double big = 0;
   int off = 0, i, j, e;
   if (p->H == NULL) return 0;
+  if (all_zero_h(p)) return cost_exponent(p);
   for (i = 0; i < n; i++) {
     for (j = 0; j < n; j++) {
       const double h = fabs(p->H[(size_t)i * n + j]);
@@ -193,10 +206,10 @@ void zqp_form_costs(zqp_problem *p) {
     k = objective_exponent(p);
     scale_objective(p, k);
     p->f_exp = k;
-    p->settings.fval_bound = p->user_fval_bound < DAQP_INF
-                                 ? p->user_fval_bound - c
-                                 : p->user_fval_bound;
-    if (k > 0) p->settings.fval_bound = ldexp(p->settings.fval_bound, k);
+    /* zuqp#58: the constant goes to DAQP as its fval_offset
+     * (zqp_fval_offset()). zuqp#59: DAQP is given no bound, which
+     * zqp_result() checks on the caller's objective instead. */
+    p->settings.fval_bound = HUGE_VAL;
     p->settings.abs_subopt =
         k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
     zqp_form_eta(p);
@@ -215,15 +228,38 @@ void zqp_form_costs(zqp_problem *p) {
   } else {
     for (j = 0; k > 0 && j < p->n; j++) p->f[j] = ldexp(p->f[j], k);
   }
-  /* The objective DAQP sees is the caller's times 2^k, so its bound and its
-   * absolute tolerance are too; rel_subopt is relative. A product past
-   * DBL_MAX is +-Inf, which DAQP compares as the bound it stands for. */
-  p->settings.fval_bound =
-      k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
+  /* The objective DAQP sees is the caller's times 2^k, so its absolute
+   * tolerance is too; rel_subopt is relative. zuqp#59: DAQP compares
+   * fval_bound with its own objective, J + f'H^-1 f / 2 or the proximal
+   * subproblem's (daqp.c), not the caller's J, so it is given no bound;
+   * zqp_result() checks the caller's after the solve. */
+  p->settings.fval_bound = HUGE_VAL;
   p->settings.abs_subopt =
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
   zqp_form_eta(p);
   zqp_form_prox(p);
+}
+
+void zqp_cap_regularisation(zqp_problem *p) {
+  const int n = p->n;
+  int j;
+  if (p->reg == NULL) return;
+  zqp_unscale_objective(p);
+  for (j = 0; j < n; j++) {
+    const double h = fabs(0.5 * p->blower[j] + 0.5 * p->bupper[j]);
+    double cap;
+    if (!(p->reg[j] > 0) || p->f_user[j] == 0 || !(h > 0)) continue;
+    cap = ldexp(fabs(p->f_user[j]), 26) / h;
+    if (!(p->reg[j] > cap)) continue;
+    if (cap < 1e-8) cap = 0;
+    p->reg[j] = cap;
+    p->H[(size_t)j * n + j] = cap;
+  }
+  zqp_form_costs(p);
+}
+
+double zqp_fval_offset(const zqp_problem *p) {
+  return p->reg != NULL ? ldexp(p->reg_const, p->f_exp) : 0;
 }
 
 void zqp_regularise_binaries(zqp_problem *p) {
@@ -353,7 +389,7 @@ void zqp_fix_binaries(const zqp_problem *p, const double *x, zqp_problem *q) {
   zqp_form_prox(q);
   /* DAQP stops a solve whose objective passes fval_bound (daqp.c:37), and
    * the caller's is for the tree, in its terms. */
-  q->settings.fval_bound = DAQP_INF;
+  q->settings.fval_bound = HUGE_VAL;
 }
 
 void zqp_flip_leaf(const zqp_problem *q, int i, double side, zqp_problem *r) {
@@ -452,11 +488,50 @@ int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y) {
          d > ZQP_KKT_TOL * objective_terms(p, y) + user_subopt(p, jx);
 }
 
+/* zuqp#67: an LP's check, per variable. The largest of |g_j| over the
+ * largest term of its own row, |f_j|, |lam_j| and every |A_ij lam_i|,
+ * floored at ZQP_PV_FLOOR of the largest term of the problem, so that a
+ * variable whose terms are all rounding is measured against that. */
+#define ZQP_PV_FLOOR 1e-11
+static double per_variable(const zqp_problem *p, const double *lam,
+                           double *g) {
+  const int n = p->n, r = p->m - p->n;
+  double worst = 0, data = 0, gbig = 0, fl;
+  int i, j;
+  for (j = 0; j < n; j++) {
+    if (fabs(p->f[j]) > gbig) gbig = fabs(p->f[j]);
+    if (fabs(lam[j]) > gbig) gbig = fabs(lam[j]);
+    for (i = 0; i < r; i++) {
+      const double t = fabs(p->A[(size_t)i * n + j] * lam[n + i]);
+      if (t > gbig) gbig = t;
+    }
+  }
+  fl = ZQP_PV_FLOOR * gbig;
+  for (j = 0; j < n; j++) {
+    double big = fabs(p->f[j]);
+    if (big > data) data = big;
+    g[j] = p->f[j] + lam[j];
+    if (fabs(lam[j]) > big) big = fabs(lam[j]);
+    for (i = 0; i < r; i++) {
+      const double t = p->A[(size_t)i * n + j] * lam[n + i];
+      g[j] += t;
+      if (fabs(t) > big) big = fabs(t);
+    }
+    if (!isfinite(g[j])) return NAN;
+    if (big < fl) big = fl;
+    if (big > 0 && fabs(g[j]) / big > worst) worst = fabs(g[j]) / big;
+  }
+  /* f = 0 (zuqp#62): every feasible point is optimal. */
+  if (data == 0) return 0;
+  return worst;
+}
+
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g) {
   const int n = p->n, r = p->m - p->n;
   double big = 0, worst = 0, data = 0;
   int i, j;
+  if (p->H == NULL) return per_variable(p, lam, g);
   for (j = 0; j < n; j++) {
     double hx = 0;
     if (p->H != NULL) {
@@ -495,6 +570,77 @@ double zqp_relative_stationarity(const zqp_problem *p, const double *x,
   if (data == 0) return 0;
   /* Every term 0 sums to 0: nothing to be relative to, and nothing off. */
   return big > 0 ? worst / big : 0;
+}
+
+double zqp_primal_violation(const zqp_problem *p, const double *x) {
+  const int n = p->n, m = p->m;
+  double worst = 0, big = 1;
+  int i, j;
+  for (i = 0; i < m; i++) {
+    double v, d = 0;
+    if (i < n) {
+      v = x[i];
+    } else {
+      const double *Ai = p->A + (size_t)(i - n) * n;
+      v = 0;
+      for (j = 0; j < n; j++) v += Ai[j] * x[j];
+      if (fabs(v) > big) big = fabs(v);
+    }
+    if (!isfinite(v)) return NAN;
+    if (p->blower[i] > -DAQP_INF && fabs(p->blower[i]) > big)
+      big = fabs(p->blower[i]);
+    if (p->bupper[i] < DAQP_INF && fabs(p->bupper[i]) > big)
+      big = fabs(p->bupper[i]);
+    if (v < p->blower[i]) d = p->blower[i] - v;
+    if (v > p->bupper[i]) d = v - p->bupper[i];
+    if (d > worst) worst = d;
+  }
+  return worst / big;
+}
+
+int zqp_psd(const double *H, int n, double *w) {
+  const size_t nn = (size_t)n * n;
+  double hmax = 0, tol;
+  size_t q;
+  int k, i, j;
+  memcpy(w, H, nn * sizeof(double));
+  for (q = 0; q < nn; q++)
+    if (fabs(w[q]) > hmax) hmax = fabs(w[q]);
+  if (hmax == 0) return 1;
+  tol = ZQP_PSD_TOL * hmax;
+  for (k = 0; k < n; k++) {
+    int pk = k;
+    double piv;
+    for (i = k + 1; i < n; i++)
+      if (w[(size_t)i * n + i] > w[(size_t)pk * n + pk]) pk = i;
+    if (pk != k) {
+      /* The largest pivot left first: rows and columns k and pk swapped. */
+      for (j = 0; j < n; j++) {
+        const double t = w[(size_t)k * n + j];
+        w[(size_t)k * n + j] = w[(size_t)pk * n + j];
+        w[(size_t)pk * n + j] = t;
+      }
+      for (i = 0; i < n; i++) {
+        const double t = w[(size_t)i * n + k];
+        w[(size_t)i * n + k] = w[(size_t)i * n + pk];
+        w[(size_t)i * n + pk] = t;
+      }
+    }
+    piv = w[(size_t)k * n + k];
+    if (!(piv > tol)) {
+      /* The largest pivot left is at most the tolerance: what is left
+       * must be 0 to it, as the rest of a semidefinite matrix is. */
+      for (i = k; i < n; i++)
+        for (j = k; j < n; j++)
+          if (!(fabs(w[(size_t)i * n + j]) <= tol)) return 0;
+      return 1;
+    }
+    for (i = k + 1; i < n; i++) {
+      const double l = w[(size_t)i * n + k] / piv;
+      for (j = k + 1; j < n; j++) w[(size_t)i * n + j] -= l * w[(size_t)k * n + j];
+    }
+  }
+  return 1;
 }
 
 int zqp_kkt_passes(double rho, int leaf) {
