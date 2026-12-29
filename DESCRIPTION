@@ -7,7 +7,13 @@ Authors@R: c(
     person("Daniel", "Arnström", role = c("ctb", "cph"),
            comment = "Author of DAQP, the bundled C code in src/vendor/daqp"),
     person("DAQP contributors", role = "ctb",
-           comment = "See inst/COPYRIGHTS")
+           comment = "See inst/COPYRIGHTS"),
+    person("Nick", "Gould", role = "cph",
+           comment = "CUTEst SIF files behind a test fixture, see inst/COPYRIGHTS"),
+    person("Dominique", "Orban", role = "cph",
+           comment = "CUTEst SIF files behind a test fixture"),
+    person("Philippe", "Toint", role = "cph",
+           comment = "CUTEst SIF files behind a test fixture")
   )
 Description: Solves small dense convex quadratic programs, with bounds,
     two-sided linear constraints, equalities, positive semidefinite
@@ -19,7 +25,8 @@ Description: Solves small dense convex quadratic programs, with bounds,
     front end takes the arguments of solve.QP() from 'quadprog' and
     returns its result, so moving from 'quadprog' is a rename.
 License: MIT + file LICENSE
-Copyright: See inst/COPYRIGHTS for DAQP, under src/vendor/daqp.
+Copyright: See inst/COPYRIGHTS for DAQP, under src/vendor/daqp, and for
+    the Maros-Meszaros problems in tests/testthat/fixtures.
 URL: https://pedrobtz.github.io/zuqp/, https://github.com/pedrobtz/zuqp
 BugReports: https://github.com/pedrobtz/zuqp/issues
 Depends:

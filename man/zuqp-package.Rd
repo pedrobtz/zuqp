@@ -29,6 +29,9 @@ Other contributors:
 \itemize{
   \item Daniel Arnström (Author of DAQP, the bundled C code in src/vendor/daqp) [contributor, copyright holder]
   \item DAQP contributors (See inst/COPYRIGHTS) [contributor]
+  \item Nick Gould (CUTEst SIF files behind a test fixture, see inst/COPYRIGHTS) [copyright holder]
+  \item Dominique Orban (CUTEst SIF files behind a test fixture) [copyright holder]
+  \item Philippe Toint (CUTEst SIF files behind a test fixture) [copyright holder]
 }
 
 }
