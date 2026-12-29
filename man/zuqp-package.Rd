@@ -6,7 +6,7 @@
 \alias{zuqp-package}
 \title{zuqp: Dense Quadratic Programming with the 'DAQP' Solver}
 \description{
-Solves small dense convex quadratic programs, with bounds, two-sided linear constraints, equalities, positive semidefinite Hessians (and so linear programs) and binary constraints, through 'DAQP' \url{https://github.com/darnstrom/daqp}, Daniel Arnström's dual active-set solver in plain C (Arnström, Bemporad and Axehill (2022) \doi{10.1109/TAC.2022.3176430}). Models keep the solver's workspace between calls, so sequences of nearby problems are solved warm. A front end takes the arguments of solve.QP() from 'quadprog' and returns its result, so moving from 'quadprog' is a rename.
+Solves small dense convex quadratic programs, with bounds, two-sided linear constraints, equalities, positive semidefinite Hessians (and so linear programs) and binary constraints, through 'DAQP' \url{https://github.com/darnstrom/daqp}, Daniel Arnström's dual active-set solver in plain C, described in Arnström et al. (2022) \doi{10.1109/TAC.2022.3176430}. Models keep the solver's workspace between calls, so sequences of nearby problems are solved warm. A front end takes the arguments of solve.QP() from 'quadprog' and returns its result, so moving from 'quadprog' is a rename.
 }
 \seealso{
 Useful links:
