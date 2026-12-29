@@ -359,15 +359,15 @@ SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   const char *names[] = {"n",      "m",      "ms",    "H",
                          "f",      "A",      "blower", "bupper",
                          "sense",  "settings", "has_binary", "polish",
-                         "f_exp"};
+                         "f_exp",  "fval_offset"};
   SEXP out, nms, v;
   int i, r;
   zqp_pack_problem(s_H, s_f, s_A, s_bl, s_bu, s_lower, s_upper, s_binary,
                    s_settings, &p);
   r = p.m - p.n;
-  out = PROTECT(Rf_allocVector(VECSXP, 13));
-  nms = PROTECT(Rf_allocVector(STRSXP, 13));
-  for (i = 0; i < 13; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
+  out = PROTECT(Rf_allocVector(VECSXP, 14));
+  nms = PROTECT(Rf_allocVector(STRSXP, 14));
+  for (i = 0; i < 14; i++) SET_STRING_ELT(nms, i, Rf_mkChar(names[i]));
   Rf_setAttrib(out, R_NamesSymbol, nms);
   SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(p.n));
   SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(p.m));
@@ -397,6 +397,7 @@ SEXP zqp_test_pack_call(SEXP s_H, SEXP s_f, SEXP s_A, SEXP s_bl, SEXP s_bu,
   SET_VECTOR_ELT(out, 10, Rf_ScalarLogical(p.has_binary));
   SET_VECTOR_ELT(out, 11, Rf_ScalarLogical(p.polish));
   SET_VECTOR_ELT(out, 12, Rf_ScalarInteger(p.f_exp));
+  SET_VECTOR_ELT(out, 13, Rf_ScalarReal(zqp_fval_offset(&p)));
   UNPROTECT(2);
   return out;
 }

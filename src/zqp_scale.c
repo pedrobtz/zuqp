@@ -193,10 +193,10 @@ void zqp_form_costs(zqp_problem *p) {
     k = objective_exponent(p);
     scale_objective(p, k);
     p->f_exp = k;
-    p->settings.fval_bound = p->user_fval_bound < DAQP_INF
-                                 ? p->user_fval_bound - c
-                                 : p->user_fval_bound;
-    if (k > 0) p->settings.fval_bound = ldexp(p->settings.fval_bound, k);
+    /* zuqp#58: the constant goes to DAQP as its fval_offset
+     * (zqp_fval_offset()), so the bound is the caller's, in DAQP's units. */
+    p->settings.fval_bound =
+        k > 0 ? ldexp(p->user_fval_bound, k) : p->user_fval_bound;
     p->settings.abs_subopt =
         k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
     zqp_form_eta(p);
@@ -224,6 +224,10 @@ void zqp_form_costs(zqp_problem *p) {
       k > 0 ? ldexp(p->user_abs_subopt, k) : p->user_abs_subopt;
   zqp_form_eta(p);
   zqp_form_prox(p);
+}
+
+double zqp_fval_offset(const zqp_problem *p) {
+  return p->reg != NULL ? ldexp(p->reg_const, p->f_exp) : 0;
 }
 
 void zqp_regularise_binaries(zqp_problem *p) {

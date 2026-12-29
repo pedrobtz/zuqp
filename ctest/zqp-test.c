@@ -1638,7 +1638,8 @@ static int test_binary(void) {
   /* Exact regularisation: delta = 4, H's largest diagonal entry, for
    * binaries 0 and 3, whose rows and columns of H are zero; binary 1 has
    * curvature of its own. f moves by delta (l + u) / 2, the constant is
-   * delta l u / 2 summed, -6, and fval_bound is the caller's less it. */
+   * delta l u / 2 summed, -6, which DAQP is given as its fval_offset
+   * (zuqp#58), and fval_bound is the caller's. */
   {
     mapping mp;
     const double x[4] = {3, 0.5, 1, 1}, off[4] = {1, 0.5, 1, 1};
@@ -1653,9 +1654,10 @@ static int test_binary(void) {
     check(mp.f[0] == want(1 - 4) && mp.f[1] == 2 && mp.f[2] == 3 &&
               mp.f[3] == 4 - 2 && mp.fu[0] == 1 && mp.fu[3] == 4,
           g, "f: the caller's less delta (l + u) / 2, f_user the caller's");
-    check(mp.p.reg_const == want(-6) && mp.p.settings.fval_bound == 16 &&
+    check(mp.p.reg_const == want(-6) && zqp_fval_offset(&mp.p) == -6 &&
+              mp.p.settings.fval_bound == 10 &&
               mp.p.settings.abs_subopt == 0.25 && mp.p.f_exp == 0,
-          g, "the constant, fval_bound less it, abs_subopt, no exponent");
+          g, "the constant as the offset, the caller's fval_bound, no exponent");
     /* At the binaries' sides DAQP's objective plus the constant is the
      * caller's, 11.5 at x by hand; off them, the term is delta/2 (x - l)
      * (x - u), -8 at x0 = 1. */
