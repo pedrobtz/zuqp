@@ -218,6 +218,9 @@ int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y);
  * and with costs that dwarf H it stopped off the feasible set. Plain C. */
 double zqp_primal_violation(const zqp_problem *p, const double *x);
 
+/* For an LP (H NULL) the check is per variable (zuqp#67): the largest
+ * |g_j| over the largest term of variable j's own row, floored at 1e-11 of
+ * the problem's largest term (zqp_scale.c). */
 #define ZQP_KKT_TOL 1e-4
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g);

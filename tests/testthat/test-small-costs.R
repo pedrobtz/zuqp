@@ -801,3 +801,23 @@ test_that("an H of zeros is scaled as an LP is", {
     list(lp = TRUE, zero = list(TRUE, TRUE), f_exp = c(20L, 20L, 0L))
   )
 })
+
+test_that("an LP's check is per variable, so a small cost beside a large one counts", {
+  # zuqp#67: D23's check divides the largest residual by the largest term
+  # of the whole problem, so an LP with costs 1e-6 and 1 stopped at x1 = 1,
+  # the wrong side for its cost of 1e-6, and passed: the residual 1e-6 is
+  # small beside 1. For an LP the check is now each variable's residual
+  # over its own terms, with a floor of 1e-11 of the largest. The review's
+  # case, with polish and without: the optimum (-1, 0), or no success.
+  right <- function(polish) {
+    r <- qp_solve(
+      NULL,
+      c(1e-6, 1),
+      lower = c(-1, 0),
+      upper = c(1, 1),
+      settings = qp_settings(polish = polish)
+    )
+    !isTRUE(r$success) || isTRUE(all.equal(r$x, c(-1, 0), tolerance = 1e-8))
+  }
+  expect_identical(c(right(FALSE), right(TRUE)), c(TRUE, TRUE))
+})

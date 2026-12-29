@@ -808,6 +808,27 @@ static int test_stationarity(void) {
     rho = zqp_relative_stationarity(&p, xz, lw, gw);
     check(rho == want(0), g, "f = 0 and H x = 0, multipliers left: 0");
   }
+  /* zuqp#67: an LP's check is per variable. f = (1e-6, 1), lam = (0, -1):
+   * g = (1e-6, 0), over variable 1's own term 1e-6, is 1, where the
+   * largest term of the problem made it 1e-6. Its floor, 1e-11 of the
+   * largest term (1): a cost of 1e-4 times the floor, a part in 1e6 either
+   * side, straddles ZQP_KKT_TOL. */
+  {
+    double fp[2] = {1e-6, 1}, xp[2] = {1, 0}, lp[2] = {0, -1}, gp[2];
+    const double edge = ZQP_KKT_TOL * 1e-11;
+    zqp_problem q;
+    problem_of(&q, 2, 2, NULL, fp, NULL, NULL, NULL, NULL);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(rho == want(1), g, "an LP's rho is per variable: 1e-6 over itself");
+    fp[0] = edge * (1 + 1e-6);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(!zqp_kkt_passes(rho, 0) == !perturb, g,
+          "an LP's floor: a cost past 1e-4 of it fails");
+    fp[0] = edge * (1 - 1e-6);
+    rho = zqp_relative_stationarity(&q, xp, lp, gp);
+    check(zqp_kkt_passes(rho, 0), g,
+          "an LP's floor: a cost within 1e-4 of it passes");
+  }
   /* Non-finite: H x overflows. */
   p.f = f;
   rho = zqp_relative_stationarity(&p, xinf, lam, gw);

@@ -470,11 +470,50 @@ int zqp_leaf_worse(const zqp_problem *p, const double *x, const double *y) {
          d > ZQP_KKT_TOL * objective_terms(p, y) + user_subopt(p, jx);
 }
 
+/* zuqp#67: an LP's check, per variable. The largest of |g_j| over the
+ * largest term of its own row, |f_j|, |lam_j| and every |A_ij lam_i|,
+ * floored at ZQP_PV_FLOOR of the largest term of the problem, so that a
+ * variable whose terms are all rounding is measured against that. */
+#define ZQP_PV_FLOOR 1e-11
+static double per_variable(const zqp_problem *p, const double *lam,
+                           double *g) {
+  const int n = p->n, r = p->m - p->n;
+  double worst = 0, data = 0, gbig = 0, fl;
+  int i, j;
+  for (j = 0; j < n; j++) {
+    if (fabs(p->f[j]) > gbig) gbig = fabs(p->f[j]);
+    if (fabs(lam[j]) > gbig) gbig = fabs(lam[j]);
+    for (i = 0; i < r; i++) {
+      const double t = fabs(p->A[(size_t)i * n + j] * lam[n + i]);
+      if (t > gbig) gbig = t;
+    }
+  }
+  fl = ZQP_PV_FLOOR * gbig;
+  for (j = 0; j < n; j++) {
+    double big = fabs(p->f[j]);
+    if (big > data) data = big;
+    g[j] = p->f[j] + lam[j];
+    if (fabs(lam[j]) > big) big = fabs(lam[j]);
+    for (i = 0; i < r; i++) {
+      const double t = p->A[(size_t)i * n + j] * lam[n + i];
+      g[j] += t;
+      if (fabs(t) > big) big = fabs(t);
+    }
+    if (!isfinite(g[j])) return NAN;
+    if (big < fl) big = fl;
+    if (big > 0 && fabs(g[j]) / big > worst) worst = fabs(g[j]) / big;
+  }
+  /* f = 0 (zuqp#62): every feasible point is optimal. */
+  if (data == 0) return 0;
+  return worst;
+}
+
 double zqp_relative_stationarity(const zqp_problem *p, const double *x,
                                  const double *lam, double *g) {
   const int n = p->n, r = p->m - p->n;
   double big = 0, worst = 0, data = 0;
   int i, j;
+  if (p->H == NULL) return per_variable(p, lam, g);
   for (j = 0; j < n; j++) {
     double hx = 0;
     if (p->H != NULL) {
