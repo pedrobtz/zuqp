@@ -357,7 +357,14 @@ each was measured against quadprog 1.5.8:
 - `bvec` may be left out, and is then zeros, as in `solve.QP()`.
 - `unconstrained.solution` is `solve(Dmat, dvec)` through R's `chol()`,
   as quadprog forms it from its own Cholesky factor, and `NA` when
-  `Dmat` is not positive definite.
+  `Dmat` is not positive definite. Amended 2026-12-29 (zuqp#64): a
+  `Dmat` singular to rounding can factor, with a pivot of rounding, and
+  the solution was then of order 1e14. `Dmat` is taken as positive
+  definite only when the factor's smallest pivot, squared, is above
+  `1e-12` of `Dmat`'s largest diagonal entry. Only `chol()`'s own
+  refusal ("the leading minor of order k is not positive", matched in
+  the session's language through `gettext()`) is `NA`; any other error
+  is raised.
 - Any status other than `infeasible` that is not a `success` (D18)
   raises an error of the root class `zuqp_error` alone, naming the
   status: `unbounded` for a semidefinite `Dmat`, or an iteration limit.
@@ -927,6 +934,11 @@ for (t in seq_len(T)) {
     largest term it sums: every `|H_ij x_j|`, `|f_j|`, `|lam_j|` and
     `|A_ij lam_i|`. It is 0 when every term is 0, and a non-finite
     entry fails.
+    - Amended 2026-12-29 (zuqp#62): it is 0, too, when `f` and every
+      `H_ij x_j` are 0. The objective is then 0 at `x`, its minimum for
+      a semidefinite `H`, and the multipliers, which are all the scale
+      had left, are what DAQP's working set left. A model updated to
+      `f = 0` was `optimal_inexact` at its optimum, with `rho` 1.
     - `rho` is taken after the snap and polish, on the problem DAQP
       solved. It is scale-free, so scaling does not change it.
     - Above `1e-4` the status is `optimal_inexact`, `code` stays 1,
@@ -983,6 +995,37 @@ for (t in seq_len(T)) {
 - An unbounded LP returns `unbounded`. Measured 2026-12-27 (Stage 5):
   after three iterations, not one, on `min -x1` s.t. `x1 - x2 <= 1`,
   `x >= 0`, with `x` `NA`.
+- The DAQP retry, decided 2026-12-29 by the maintainer, from the expert
+  recommendation on zuqp#56 and zuqp#61. DAQP v0.12.1 reports a boxed
+  problem `unbounded` (-3) when `H` is semidefinite and a variable
+  without curvature is fixed (`lower == upper`), or blocked after a
+  model's bounds update, with a cost that pushes it off its side, and
+  `f` is 0 on the curved directions. Its proximal step takes the
+  variable's direction for one nothing blocks. `qp_solve(diag(c(0, 1)),
+  c(-0.3, 0), lower = c(1, -3), upper = c(1, 3))` was `unbounded`, with
+  optimum `(1, 0)`; a branch and bound's re-solved leaf takes exactly
+  that shape (§8's re-solve check), and over 1,500 random models with
+  one bounds update, 104 to 188 were `unbounded` for `diag(0, 1, ...)`.
+  - Every solve, `zqp_run_once()`, `zqp_run_leaves()` and
+    `zqp_model_solve()`, goes through `zqp_daqp_solve()`. When DAQP
+    returns `unbounded`, it calls `daqp_solve()` once more, from the
+    first solve's iterate, so that its proximal centre is on the face,
+    and that solve finishes. `iterations`, `nodes` and the time are
+    both solves'.
+  - A problem that is unbounded is so again, at the cost of a second
+    solve: the LP above reports 3 iterations, against 2 before
+    (measured 2026-12-29).
+  - Rejected: refusing `unbounded` for a problem whose every variable is
+    boxed. It names the wrong status but finds no point; the retry finds
+    the optimum.
+  - DAQP stays unpatched (D19). The report for upstream is drafted, not
+    filed.
+  - Measured 2026-12-29 on macOS arm64: of the 4,332 results of the
+    expert's corpus, 12 change, all in the equality-row tier and all to
+    `optimal` with `success`: 11 from `optimal_inexact` (the gap floor
+    and the `f = 0` rule, below) and 1 from `unbounded`. The
+    Maros–Mészáros tier's time is unchanged within noise (19.6 to
+    21.4 s, against 19.6 to 19.9 s, two runs each).
 - `eps_prox`'s three meanings, measured 2026-12-27 (Stage 5): negative
   regularises a singular `H` only (`regularised` is `FALSE` for a
   positive definite one); positive regularises every solve, a positive
@@ -1104,10 +1147,16 @@ for (t in seq_len(T)) {
     - The result is `optimal_inexact` with `success = FALSE` when the
       re-solve fails (no optimum, or D23's check at `1e-8` fails), or when it
       beats DAQP's incumbent by more than 1e-8 of the objective's
-      terms: `(J(x_bnb) - J(x_re)) / max(T(x_bnb), T(x_re)) > 1e-8`,
+      terms: `(J(x_bnb) - J(x_re)) / max(T(x_bnb), T(x_re), B) > 1e-8`,
       with `T(x) = sum |f_j x_j| + sum |H_ij x_i x_j| / 2`, both in the
       caller's terms. `code` stays DAQP's. When the re-solve fails, DAQP's
       point is kept.
+    - The floor `B` (amended 2026-12-29, zuqp#69) is
+      `sum |f_j| min(1, max(|l_j|, |u_j|))` over the variables with two
+      finite bounds. At an optimum at the origin both points' terms are
+      0, the re-solve's rounding (1e-14) was the whole scale, and its sign
+      decided the success: `f = c(-5, 100)` failed where `c(-5, 60)`
+      passed. The `min(1, ...)` keeps a wide box from hiding a real gap.
     - The check is one-sided. An incumbent below its leaf, which can only be
       infeasible, passes, and the leaf's feasible point is reported.
     - Cost: at `n = 20` with 4 binaries, `H` of rank 10 and 6 rows, a
@@ -1208,6 +1257,21 @@ for (t in seq_len(T)) {
       success. With more, it is a success only when the better leaf's own
       multipliers certify every leaf; otherwise it is `optimal_inexact`
       with `success = FALSE`, at the better point.
+    - A leaf the check solves must be known to be no better (amended
+      2026-12-29, zuqp#57). One DAQP calls infeasible is. One that passes
+      the leaf's check and does not beat the incumbent is. One that
+      passes D23's own check, `rho` at most `ZQP_KKT_TOL`, though not the
+      leaf's `ZQP_BNB_TOL`, is when it is worse than the incumbent by
+      more than `ZQP_KKT_TOL` of its own terms plus the caller's
+      suboptimality (`zqp_leaf_worse()`): that close to stationary, its
+      value is that close to its optimum. Any other leaf, one DAQP did
+      not solve (an iteration limit, `unbounded`) or one that fails
+      otherwise, is unknown, and when no leaf beats the incumbent the
+      result is `optimal_inexact` without success. Before, such a leaf
+      was skipped and the incumbent certified.
+      - The `zqp_leaf_worse()` rule keeps the corpus's S1 case 57 a
+        success: its leaf one flip away has `rho` above `1e-8` and is far
+        worse. Without it, that case lost its success.
     - Nothing allocates while DAQP owns memory (§12). The outcomes are
       R's, allocated before the leaves' setup, and the snap, polish and
       checks run after `zqp_run_leaves()` has freed DAQP's workspace. A
@@ -1463,6 +1527,18 @@ root of errors only (D22); `zuqp_large_problem` (§11) is one.
   leaf's bound certifies every leaf within the same (zuqp#40):
   `ctest/zqp-test.c` straddles `zqp_leaf_beats()` by a part in a
   million and checks `zqp_leaf_tol()` by hand.
+- The one-flip check's leaves and the re-solve's gap (zuqp#57, zuqp#69,
+  §8): a leaf that passes only D23's own check is no better when it is
+  worse by more than `ZQP_KKT_TOL` of its terms plus the caller's
+  suboptimality; `ctest/zqp-test.c` (`flips`) straddles
+  `zqp_leaf_worse()` by a part in a million, and checks NaN and the
+  caller's suboptimality. The gap's floor is
+  `sum |f_j| min(1, max(|l_j|, |u_j|))` over boxed variables;
+  `ctest/zqp-test.c` (`binary`) checks it with a bound below 1 and with
+  one variable unboxed.
+- `unconstrained.solution` (zuqp#64, §5): `NA` when the smallest pivot
+  of `chol(Dmat)`, squared, is at most `1e-12` of `max(diag(Dmat))`;
+  `test-quadprog.R` straddles it by a part in a million either side.
 - Binary constraints: `length(binary) + length(binary_rows)` at most
   `n` (D17). Decided 2026-12-27 (Stage 5): the count is of bounds and
   rows named, equal-sided ones included (§6), checked in R as a
@@ -1823,7 +1899,7 @@ Every solver's objective is within 1e-14 of `solve.QP()`'s. Stage 6's
 | D15 | Name | `zuqp`; "DAQP" in the title and description |
 | D16 | Duals and `active` (question 2) | DAQP's signed multipliers, bounds then rows; `active` is DAQP's final working set; both `NA` when `success` is `FALSE` and after branch and bound; `qp_solve_quadprog()` converts with `abs()` and `which()` (§5) |
 | D17 | Binary constraints (question 3) | the general form as two arguments, `binary =` (variables) and `binary_rows =` (rows of `A`); finite sides and the count `<= n` checked by zuqp; the binary set fixed for a model's life (§6, §7) |
-| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5). Amended 2026-12-28 (zuqp#35, zuqp#37): after a branch and bound on the proximal path, the incumbent's leaf is re-solved, and a result it does not certify is `optimal_inexact` without success; binaries with no curvature are regularised exactly (§8). Amended again 2026-12-28 (zuqp#40): the re-solve's leaf passes D23's check only at `1e-8` (§8). Amended a third time 2026-12-28 (zuqp#40): when the leaf's multipliers do not certify every leaf, the leaves one binary away are solved, and a better one is the point reported, a success only with one binary or when its own multipliers certify every leaf (§8) |
+| D18 | `success` (question 4) | `TRUE` for `optimal`, `soft_optimal`, and `optimal_inexact` only with binary constraints; `FALSE` otherwise (§5). Amended 2026-12-28 (zuqp#35, zuqp#37): after a branch and bound on the proximal path, the incumbent's leaf is re-solved, and a result it does not certify is `optimal_inexact` without success; binaries with no curvature are regularised exactly (§8). Amended again 2026-12-28 (zuqp#40): the re-solve's leaf passes D23's check only at `1e-8` (§8). Amended a third time 2026-12-28 (zuqp#40): when the leaf's multipliers do not certify every leaf, the leaves one binary away are solved, and a better one is the point reported, a success only with one binary or when its own multipliers certify every leaf (§8). Amended 2026-12-29 (zuqp#57, zuqp#69): a leaf one binary away that is not known to be no better leaves the incumbent uncertified, and the re-solve's gap has a floor from the costs over the box (§8) |
 | D19 | DAQP release (question 5) | v0.12.1 (`08b456a`) under `src/vendor/daqp/` with `src/vendor/PROVENANCE`, no patches, and the amendments it brings (§2, §4, §5, §6, §8 to §12, §14) |
 | D20 | Exactness at the solution (question 6) | snap `x` to every bound in the final working set; an opt-in `polish` setting (§8) |
 | D21 | Maros–Mészáros (question 7) | a CRAN tier of 26 CUTE-origin problems plus QPTEST, a CI tier of 72 converted in the job, no QPS reader (§14) |
