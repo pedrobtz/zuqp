@@ -667,3 +667,38 @@ test_that("polish's sign and rank tolerances hold at their limits", {
     list(sign = c(TRUE, TRUE, FALSE), rank = c(0.5, 0.3, 0.3))
   )
 })
+
+test_that("polish's sign test is relative to the gradient's terms, unfloored", {
+  # zuqp#66: polish's sign tolerance was 1e-9 of the gradient's scale with
+  # a floor of 1, and never below dual_tol (1e-12), so with terms of 1e-16
+  # a multiplier of the wrong sign passed, and polish moved the point to a
+  # vertex that is not optimal. The tolerance is now 1e-9 of the largest
+  # term the gradient sums, unfloored: the limit test above at scales 1e-16
+  # and 1e6, at the limit, just inside and just past it.
+  sign_case <- function(k, s) {
+    p <- qp_problem(
+      diag(c(2, 0)) * s,
+      c(-2, -2e-9 * k) * s,
+      lower = c(-5, 0),
+      upper = c(5, 3)
+    )
+    res <- made_up_result(
+      p,
+      1L,
+      x = c(1 + 1e-7, 0),
+      lam = c(0, 2e-9 * k * s),
+      active = c(FALSE, TRUE),
+      lower = c(FALSE, TRUE),
+      settings = qp_settings(polish = TRUE)
+    )
+    attr(res, "daqp")$polished
+  }
+  k <- c(1 - 1e-6, 1, 1 + 1e-6)
+  expect_identical(
+    list(
+      tiny = vapply(k, sign_case, TRUE, s = 1e-16),
+      big = vapply(k, sign_case, TRUE, s = 1e6)
+    ),
+    list(tiny = c(TRUE, TRUE, FALSE), big = c(TRUE, TRUE, FALSE))
+  )
+})

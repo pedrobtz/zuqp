@@ -1041,19 +1041,21 @@ static int test_polish(void) {
     outcome_free(&out);
   }
 
-  /* The sign tolerance, max(1e-9 x the gradient's scale, dual_tol): a
-   * multiplier on the wrong side by 1e-7 is kept at DAQP's dual_tol (1e-6)
-   * and refused at 1e-12, where the tolerance is 1e-9 times a scale of 1.
-   * With H = 1e4 the scale is 1e4, the tolerance 1e-5: 5e-6 is kept even at
-   * dual_tol 1e-12, and 2e-5 refused. 1/2 h x^2 + f x with x <= 1 active
-   * at its upper side has the multiplier -(h + f). */
+  /* The sign tolerance, 1e-9 times the largest term the gradient sums,
+   * unfloored (zuqp#66): dual_tol no longer enters. A multiplier on the
+   * wrong side by 1e-7 is refused at a scale of 1, whatever dual_tol. With
+   * H = 1e4 the tolerance is 1e-5: 5e-6 is kept, and 2e-5 refused. With
+   * H = 1e-16 it is 1e-25: 5e-26 is kept and 1e-24 refused, which a floor
+   * of dual_tol kept. 1/2 h x^2 + f x with x <= 1 active at its upper side
+   * has the multiplier -(h + f). */
   {
     const struct {
       double h, wrong, dual_tol;
       int kept;
     } cases[] = {
-        {1, 1e-7, 1e-6, 1},  {1, 1e-7, 1e-12, 0},  {1e4, 5e-6, 1e-12, 1},
-        {1e4, 2e-5, 1e-12, 0}, {1, 2e-6, 1e-6, 0},
+        {1, 1e-7, 1e-6, 0},  {1, 1e-7, 1e-12, 0},  {1e4, 5e-6, 1e-12, 1},
+        {1e4, 2e-5, 1e-12, 0}, {1, 2e-6, 1e-6, 0}, {1e-16, 5e-26, 1e-12, 1},
+        {1e-16, 1e-24, 1e-12, 0},
     };
     int c;
     for (c = 0; c < N_OF(cases); c++) {
@@ -1194,11 +1196,13 @@ static int test_polish(void) {
            up4[2] = {5, 5};
     int sense1[1] = {0}, sense4[2] = {0, 0};
     int side;
-    /* A multiplier wrong by exactly dual_tol, at an upper side (x <= 1,
-     * f = -1 + t, multiplier -t) and at a lower one (x >= -1, f = 1 - t,
-     * multiplier t). */
+    /* A multiplier wrong by exactly the sign tolerance, 1e-9 times the
+     * largest term (1, from H x), at an upper side (x <= 1, f = -1 + w,
+     * multiplier -w) and at a lower one (x >= -1, f = 1 - w, multiplier
+     * w); dual_tol, t here, no longer enters (zuqp#66). */
     for (side = 0; side < 2; side++) {
-      f1[0] = side == 0 ? -1 + t : 1 - t;
+      const double w = 1e-9; /* ZQP_POLISH_SIGN_TOL, zqp_polish.c */
+      f1[0] = side == 0 ? -1 + w : 1 - w;
       lo1[0] = side == 0 ? -5 : -1;
       up1[0] = side == 0 ? 1 : 5;
       problem_of(&p, 1, 1, H1, f1, NULL, lo1, up1, sense1);
@@ -1206,12 +1210,12 @@ static int test_polish(void) {
       outcome_alloc(&out, 1, 1);
       out.polished = 0;
       out.x[0] = side == 0 ? 1 : -1;
-      out.lam[0] = side == 0 ? -t : t;
+      out.lam[0] = side == 0 ? -w : w;
       out.active[0] = 1;
       out.lower[0] = side == 1;
       check(polish(&p, &out) == (perturb ? 0 : 1), g,
-            side == 0 ? "a multiplier wrong by exactly dual_tol at an upper side"
-                      : "a multiplier wrong by exactly dual_tol at a lower side");
+            side == 0 ? "a multiplier wrong by the sign tolerance, upper side"
+                      : "a multiplier wrong by the sign tolerance, lower side");
       outcome_free(&out);
     }
     /* A polished point that violates x <= 1 by exactly primal_tol: the
