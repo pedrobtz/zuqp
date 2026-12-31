@@ -6,10 +6,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
-    # Daily while the roadmap is being implemented; weekly (for example
-    # "43 17 * * 6", in zuqp's slot) once it is released and changes slow
-    # down.
-    - cron: "43 17 * * *"
+    # Weekly, in the package's slot; never daily (maintainer, 2026-12-31).
+    - cron: "43 17 * * 6"
   workflow_dispatch:
 
 name: gctorture

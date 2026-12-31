@@ -360,7 +360,7 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 | `vendor.yaml` | `tools/verify-vendor` with every step: the tree against `PROVENANCE`, a fresh re-vendor compared byte for byte, `nm -u` of each DAQP object, and its canaries; a pull request touching `src/vendor/` must change `PROVENANCE` |
 | `vendor-upstream.yaml` | an issue when DAQP releases a version newer than `PROVENANCE`'s |
 | `platforms.yaml` | `tools/ci/platform.sh` on Ubuntu (gcc and clang), macOS and Windows (Rtools): `ctest/`, its canaries, and ASan and UBSan off Windows; skipped for R-only changes |
-| `gctorture.yaml` | the wide step (`quick-step: 600`) on pull requests under a 10-minute budget; step 100 daily and on dispatch, filing a `gctorture` issue when it fails |
+| `gctorture.yaml` | the wide step (`quick-step: 600`) on pull requests under a 10-minute budget; step 100 weekly and on dispatch, filing a `gctorture` issue when it fails |
 | `coverage.yaml` | covr, and native coverage running `tools/ci-run-tests.R` |
 | `maros-meszaros.yaml` | zuqp's own: the CI tier of Maros–Mészáros (`tools/maros-meszaros/ci-tier.R`), the 72 dense problems of qpbenchmark at a pinned commit, against `00README.QP` and the expected-failure list; gated by `changes.yml` |
 | `assurance.yaml` | `.agents/assurance.md` against the shared rules, `ungated-jobs: fail` |
@@ -372,9 +372,8 @@ pinned by commit (v1.57.0). The package's own per-OS checks are steps of
 zuqp's weekly slot is **Saturday 17:00–18:00 UTC** (R-CMD-check at :03,
 coverage :08, native-checks :13, vendor :18, platforms :23,
 vendor-upstream :28, maros-meszaros :33, assurance :38, alloc-failure :48,
-mutation :53). gctorture runs daily at
-17:43 while the roadmap is implemented; it goes weekly, in the slot, once
-0.1.0 is released.
+mutation :53). gctorture runs at
+:43, weekly like the others.
 
 The roadmap marks Stages 1 (vendored
 DAQP), 2 (the first C that builds R objects around DAQP's memory) and 4
