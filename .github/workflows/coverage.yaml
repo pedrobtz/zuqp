@@ -1,7 +1,6 @@
 on:
-  # `labeled`/`unlabeled` so that adding or removing a CI label reruns it.
-  pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Main only, weekly and on demand: no pull request runs coverage
+  # (maintainer, 2026-12-31).
   # Weekly on main rather than on every push to it, in zuqp's slot
   # (Saturday 17:00-18:00 UTC), and on demand; the badge follows
   # (r-actions README, "Pushes to main").
